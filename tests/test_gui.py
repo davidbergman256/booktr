@@ -10,6 +10,7 @@ from booktr import config as settings
 
 @pytest.fixture
 def app(tmp_path, monkeypatch):
+    monkeypatch.setattr('booktr.credentials.native_vault', lambda: None)
     monkeypatch.setattr(settings, 'app_dir', lambda: tmp_path)
     path = tmp_path / 'config.json'
     path.write_text(json.dumps({'openai_api_key': 'test'}))
@@ -35,7 +36,7 @@ def test_main_actions_are_readable_and_fit_small_window(app):
     app.geometry('780x580')
     app.update()
     buttons = [w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)]
-    assert {w.cget('text') for w in buttons} == {'Nastavení', 'Přeložit knihu', 'Audiokniha'}
+    assert {w.cget('text') for w in buttons} == {'Klíče API', 'Nastavení', 'Přeložit knihu', 'Audiokniha'}
     for button in buttons:
         assert button.winfo_height() >= 44
         assert button.winfo_rooty() + button.winfo_height() <= app.winfo_rooty() + app.winfo_height()
@@ -191,3 +192,369 @@ def test_combined_job_retries_only_audio_after_pdf_is_finished(app, tmp_path, mo
     _finish_audio(app)
     assert app.output_path.is_file() and app.output_path.suffix == '.wav'
     assert app.pdf_path == pdf
+
+
+def test_missing_key_can_start_translation_without_writing_secrets(app, tmp_path, monkeypatch):
+    from booktr.state import Job
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("BOOKTR_ENV_FILE", str(tmp_path / "absent.env"))
+    path = tmp_path / "config.json"
+    path.write_text("{}")
+    job = Job(tmp_path / "new-book")
+    seen = []
+
+    def translate(engine):
+        seen.append(engine.config.openai_api_key)
+        return tmp_path / "translated.pdf"
+
+    monkeypatch.setattr(gui.Engine, "run", translate)
+    app.start_job(job, "pdf")
+    app.update()
+    assert not app.busy
+    entry = next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkEntry))
+    assert entry.cget("show")
+    entry.insert(0, "session-secret")
+    app.focus_set()
+    app.update()
+    assert entry.cget("show")
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == "Pokračovat v překladu").invoke()
+    _finish_audio(app)
+    assert seen == ["session-secret"]
+    assert path.read_text() == "{}"
+    assert "session-secret" not in (job.dir / "progress.json").read_text()
+
+
+def test_pdf_summary_shows_the_cost_of_this_run_and_fits_the_small_window(app, tmp_path):
+    app.geometry("780x580")
+    job = _saved_translation(tmp_path)
+    job.write_json("publication.json", {"pages": 260, "images": 33, "footnotes": 10})
+    job.write_json("usage.json", {"elapsed_seconds": 30.4, "estimated_usd": .2577, "by_stage": [{"calls": 4}]})
+    app.current_job = job
+    app.mode = "pdf"
+    app.show_done(tmp_path / "Příběh.pdf")
+    app.update()
+    labels = [w.cget("text") for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkLabel)]
+    assert any("260 stran" in s and "33 obrázků" in s and "10 poznámek" in s and "0,26 USD" in s for s in labels)
+    for w in widgets(app.frame):
+        if isinstance(w, gui.ctk.CTkButton):
+            assert w.winfo_height() >= 44
+            assert w.winfo_rooty() + w.winfo_height() <= app.winfo_rooty() + app.winfo_height()
+    job.write_json("usage.json", {"estimated_usd": 0, "by_stage": []})
+    assert "Bez nových volání API" in gui.completion_summary(job)
+
+
+def test_api_voice_samples_are_stoppable_without_requests_or_a_setting_change(app, monkeypatch):
+    from booktr.audio import previews
+    from booktr.audio.providers import HttpProvider
+    monkeypatch.setattr(HttpProvider, "_request", lambda *a, **kw: pytest.fail("billed for preview"))
+    played = []
+
+    def play(self, path):
+        assert path.is_file()
+        played.append(path.name)
+        return 10000
+
+    monkeypatch.setattr(previews.PreviewPlayer, "play", play)
+    monkeypatch.setattr(previews.PreviewPlayer, "stop", lambda self: played.append("stopped"))
+    gui.show_settings(app)
+    app.update()
+    controls = list(widgets(app.settings_window))
+    choices = [w for w in controls if isinstance(w, gui.ctk.CTkRadioButton)]
+    assert {w.cget("value") for w in choices} == {"normal", "charon", "advanced", "flash"}
+    buttons = [w for w in controls if isinstance(w, gui.ctk.CTkButton) and w.cget("text") == "Poslechnout"]
+    assert len(buttons) == 4
+    for idx, button in enumerate(buttons):
+        button.invoke()
+        assert button.cget("text") == "Zastavit"
+        assert all(b.cget("text") == "Poslechnout" for b in buttons if b is not button)
+        assert app.config_obj.voice_mode == "normal"
+    buttons[-1].invoke()
+    assert [item for item in played if item != "stopped"] == list(previews.SAMPLES.values())
+    assert played[-1] == "stopped"
+    next(w for w in choices if w.cget("value") == "flash").invoke()
+    next(w for w in controls if isinstance(w, gui.ctk.CTkButton) and w.cget("text") == "Uložit nastavení").invoke()
+    assert app.config_obj.voice_mode == "flash"
+    app.show_audio_sources()
+    app.update()
+    assert any("Flash v2.5" in w.cget("text") for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkLabel))
+
+
+def test_audio_progress_stays_below_complete_during_final_encoding(app):
+    import time
+    app.mode = "audio_saved"
+    app.started_at = time.monotonic()
+    app.show_progress("Kniha")
+    app.update_progress("audio", 10, 10)
+    assert .50 < app.progress_bar.get() < 1
+    app.update_progress("encode", 50, 100)
+    assert "50 %" in app.stage_label.cget("text") and .70 < app.progress_bar.get() < 1
+    app.update_progress("encode", 100, 100)
+    assert app.progress_bar.get() == 1
+
+
+def test_high_dpi_geometry_reserves_room_for_windows_taskbar():
+    from types import SimpleNamespace
+    calls = []
+    window = SimpleNamespace(
+        _get_window_scaling=lambda: 1.5, winfo_screenwidth=lambda: 1366, winfo_screenheight=lambda: 768,
+        minsize=lambda *args: calls.append(args), geometry=lambda value: calls.append(value))
+    width, height = gui.fit_window(window, (900, 660), (780, 580))
+    assert width * 1.5 < 1366 and height * 1.5 <= 768 - 80
+    assert calls[0][1] <= height and calls[1] == f"{width}x{height}"
+
+
+def test_paid_voice_failure_never_substitutes_a_voice_or_retries_unasked(app, tmp_path, monkeypatch):
+    from booktr.errors import BookTrError
+    app.current_job = _saved_translation(tmp_path)
+    app.mode = "audio_saved"
+    started = []
+    monkeypatch.setattr(app, "start_job", lambda j, mode: started.append((j, mode)))
+    app.show_error(BookTrError("audio_payment"))
+    button = next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+                  and w.cget("text") == "Vybrat jiný hlas")
+    button.invoke()
+    app.update()
+    controls = list(widgets(app.settings_window))
+    next(w for w in controls if isinstance(w, gui.ctk.CTkRadioButton) and w.cget("value") == "flash").invoke()
+    next(w for w in controls if isinstance(w, gui.ctk.CTkButton) and w.cget("text") == "Uložit nastavení").invoke()
+    assert not started and app.config_obj.voice_mode == "flash"
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == gui.S.RETRY).invoke()
+    assert started == [(app.current_job, "audio_saved")]
+
+
+@pytest.mark.parametrize("mode, field", [("normal", "google_api_key"), ("flash", "elevenlabs_api_key")])
+def test_voice_credentials_use_masked_session_field_without_touching_settings(app, tmp_path, monkeypatch, mode, field):
+    from booktr.errors import BookTrError
+    app.current_job = _saved_translation(tmp_path)
+    app.mode = "audio_saved"
+    app.config_obj.voice_mode = mode
+    calls = []
+    monkeypatch.setattr(app, "retry", lambda: calls.append(True))
+    app.show_error(BookTrError("auth", "Speech service returned HTTP 401"))
+    app.update()
+    entry = next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkEntry))
+    assert entry.cget("show")
+    entry.insert(0, "synthetic-secret")
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == "Pokračovat v namluvení").invoke()
+    assert calls and app.keys.session == {field: "synthetic-secret"}
+    assert "synthetic-secret" not in (tmp_path / "config.json").read_text()
+    assert not (tmp_path / "preferences.json").exists()
+
+
+def test_audio_library_shows_remaining_estimate_without_starting_narration(app, tmp_path, monkeypatch):
+    import time
+    from booktr.audio.providers import HttpProvider
+    monkeypatch.setattr(HttpProvider, "_request", lambda *a, **k: pytest.fail("network access"))
+    saved = _saved_translation(tmp_path)
+    monkeypatch.setattr(gui, "list_ready_books", lambda: [saved])
+    app.show_audio_sources()
+    app.update()
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == "Odhad ceny").invoke()
+    deadline = time.monotonic() + 3
+    while time.monotonic() < deadline:
+        app.update()
+        if any("USD" in w.cget("text") for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkLabel)):
+            break
+        time.sleep(.01)
+    else:
+        pytest.fail("missing estimate")
+    assert not app.busy and not saved.exists("audio-usage.json")
+
+
+def test_missing_voice_key_allows_changing_voice_without_losing_book_or_billing(app, tmp_path, monkeypatch):
+    app.current_job = job = _saved_translation(tmp_path)
+    app.mode = 'audio_saved'
+    requests = []
+    monkeypatch.setattr(app, 'start_job', lambda *a: requests.append(a))
+    app.show_key_entry(speech=True)
+    def click(root, label):
+        next(w for w in widgets(root) if isinstance(w, gui.ctk.CTkButton) and w.cget('text') == label).invoke()
+        app.update()
+    click(app.frame, 'Vybrat jiný hlas')
+    next(w for w in widgets(app.settings_window) if isinstance(w, gui.ctk.CTkRadioButton)
+         and w.cget("value") == 'flash').invoke()
+    click(app.settings_window, 'Uložit nastavení')
+    assert not requests and app.current_job is job
+    assert any('Flash' in w.cget('text') for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkLabel))
+    click(app.frame, gui.S.RETRY)
+    assert requests == [(job, 'audio_saved')]
+
+
+@pytest.mark.parametrize('mode', ['audio_only', 'audio'])
+def test_translation_or_scan_auth_in_audio_flow_requests_the_openai_key(app, tmp_path, mode):
+    from booktr.errors import BookTrError
+    app.current_job = _saved_translation(tmp_path)
+    app.mode = mode
+    app.show_error(BookTrError('auth', 'Translation authentication failed'))
+    assert any('OpenAI' in w.cget('text') for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkLabel))
+    assert any(w.cget('show') for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkEntry))
+
+
+def test_playback_in_library_uses_recorded_voice_without_new_job(app, tmp_path, monkeypatch):
+    from booktr.audio import player
+    from booktr.audio.providers import HttpProvider
+    from test_audio_player import _edition, _model
+    job = _saved_translation(tmp_path)
+    file, _ = _edition(job, tmp_path)
+    app.config_obj.output_dir = str(tmp_path)
+    app.config_obj.voice_mode = "normal"
+    calls = []
+    monkeypatch.setattr(gui, "list_ready_books", lambda: [job])
+    monkeypatch.setattr(player, "app_dir", lambda: tmp_path / "private")
+    monkeypatch.setattr(HttpProvider, "_request", lambda *a, **kw: pytest.fail("billed for playback"))
+    monkeypatch.setattr(app, "start_job", lambda *a: pytest.fail("started a synthesis job"))
+    monkeypatch.setattr(app, "open_path", calls.append)
+    before = job.progress()
+    app.show_audio_sources()
+    app.update()
+    assert any("ElevenLabs Flash" in w.cget("text") for w in widgets(app.frame)
+               if isinstance(w, gui.ctk.CTkLabel))
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == "Přehrát").invoke()
+    assert len(calls) == 1 and _model(calls[0])["src"] == file.resolve().as_uri()
+    assert job.progress() == before and app.config_obj.voice_mode == "normal"
+
+
+def test_repeated_settings_dialogs_reuse_tk_state_and_remove_widget_traces(app):
+    size = app.settings_size
+    voice = app.settings_voice
+    for _ in range(3):
+        gui.show_settings(app)
+        app.update()
+        assert app.settings_size is size and app.settings_voice is voice
+        assert voice.get() == app.config_obj.voice_mode and int(size.get()) == app.config_obj.font_size
+        voice.set("charon")
+        size.set("22")
+        next(w for w in widgets(app.settings_window) if isinstance(w, gui.ctk.CTkButton)
+             and w.cget("text") == "Zpět").invoke()
+        app.update()
+        assert not voice.trace_info() and not size.trace_info()
+        assert app.config_obj.voice_mode == "normal" and app.config_obj.font_size == 14
+
+
+def test_leaving_library_discards_late_estimate_without_touching_destroyed_widgets(app, tmp_path, monkeypatch):
+    import threading
+    import booktr.audio
+    job = _saved_translation(tmp_path)
+    started, finish = threading.Event(), threading.Event()
+    def block(*args):
+        started.set()
+        assert finish.wait(5)
+        return {"new_requests": 0}
+    monkeypatch.setattr(booktr.audio, "estimate_saved", block)
+    monkeypatch.setattr(gui, "list_ready_books", lambda: [job])
+    app.show_audio_sources()
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == "Odhad ceny").invoke()
+    try:
+        assert started.wait(2) and len(app.pending_estimates) == 1
+        app.show_start()
+        assert not app.pending_estimates
+    finally:
+        finish.set()
+    event = app.queue.get(timeout=2)
+    assert event[0] == "estimate" and not hasattr(event[1], "winfo_exists")
+    app.handle_event(event)
+
+
+def test_selecting_a_renamed_published_pdf_keeps_the_original_translation_job(app, tmp_path, monkeypatch):
+    from booktr.engine import Engine, typeset
+    from booktr.state import Job
+    from test_audio_sources import translated_source
+    root = tmp_path / "jobs"
+    job = Job(root / ("3" * 40))
+    translated_source(job)
+    app.config_obj.output_dir = str(tmp_path)
+    pdf = typeset.run(Engine(job, None, app.config_obj))
+    renamed = tmp_path / "Kopie pro čtenáře.pdf"
+    renamed.write_bytes(pdf.read_bytes())
+    called = []
+    monkeypatch.setattr(gui, "jobs_base_dir", lambda: root)
+    monkeypatch.setattr(gui.filedialog, "askopenfilename", lambda **kw: str(renamed))
+    monkeypatch.setattr(app, "start_job", lambda selected, mode: called.append((selected.dir, mode)))
+    app.pick_czech_book()
+    assert called == [(job.dir, "audio_saved")] and app.pdf_path == renamed
+    assert not (root / "narration").exists()
+
+
+def test_manage_keys_mask_save_verify_remove_without_a_book(app, tmp_path, monkeypatch):
+    import time
+    from booktr import credentials, gui_keys
+    from test_credentials import MemoryVault
+
+    vault = MemoryVault()
+    monkeypatch.setattr(credentials, 'native_vault', lambda: vault)
+    app.keys = credentials.ReaderKeys()
+    calls = []
+    monkeypatch.setattr(gui_keys, 'check_connection',
+                        lambda field, key, cfg: (calls.append((field, key)) is None, "Spojení funguje"))
+    monkeypatch.setattr(gui_keys.messagebox, 'askyesno', lambda *a, **kw: True)
+    links = []
+    monkeypatch.setattr(gui_keys.webbrowser, "open", lambda url: links.append(url) is None)
+
+    def click(root, label):
+        b = next(w for w in widgets(root) if isinstance(w, gui.ctk.CTkButton) and w.cget('text') == label)
+        b.invoke()
+        app.update()
+
+    click(app.frame, 'Klíče API')
+    w = app.key_window
+    for field, name in credentials.NAMES.items():
+        click(w, name)
+        click(w, 'Získat klíč')
+        assert links[-1] == credentials.KEY_PAGES[field]
+        entry = next(c for c in widgets(w) if isinstance(c, gui.ctk.CTkEntry))
+        assert entry.cget("show") and not entry.get()
+        entry.insert(0, 'private-value')
+        click(w, 'Ověřit')
+        deadline = time.monotonic() + 3
+        while not any(isinstance(c, gui.ctk.CTkLabel) and c.cget("text") == "Spojení funguje" for c in widgets(w)):
+            assert time.monotonic() < deadline
+            app.update()
+            time.sleep(.01)
+        assert calls[-1] == (field, 'private-value') and not app.busy
+        assert field not in app.keys.saved
+        click(w, 'Uložit klíč')
+        assert not entry.get() and credentials.ReaderKeys().saved[field] == 'private-value'
+        click(w, 'Zapomenout')
+        assert not credentials.ReaderKeys().saved
+    click(w, "Hotovo")
+    assert not app.busy and not app.worker
+    assert all(b'private-value' not in p.read_bytes() for p in tmp_path.rglob('*') if p.is_file())
+
+
+def test_remember_at_first_prompt_resumes_the_same_book(app, tmp_path, monkeypatch):
+    from booktr import credentials
+    from test_credentials import MemoryVault
+    from booktr.state import Job
+
+    vault = MemoryVault()
+    monkeypatch.setattr(credentials, "native_vault", lambda: vault)
+    app.keys = credentials.ReaderKeys()
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("BOOKTR_ENV_FILE", str(tmp_path / "absent.env"))
+    (tmp_path / "config.json").write_text("{}")
+    job = Job(tmp_path / "fresh")
+    seen = []
+    def translate(engine):
+        seen.append((engine.job.dir, engine.config.openai_api_key))
+        return tmp_path / 'translated.pdf'
+    monkeypatch.setattr(gui.Engine, "run", translate)
+    app.start_job(job, "pdf")
+    app.update()
+    entry = next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkEntry))
+    check = next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkCheckBox))
+    assert not check.get()
+    check.select()
+    entry.insert(0, "temporary-value")
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+         and w.cget("text") == "Pokračovat v překladu").invoke()
+    _finish_audio(app)
+    assert seen == [(job.dir, "temporary-value")]
+    assert credentials.ReaderKeys().saved[credentials.OPENAI] == "temporary-value"
+    assert (tmp_path / "config.json").read_text() == "{}"
+    assert "temporary-value" not in (job.dir / "progress.json").read_text()

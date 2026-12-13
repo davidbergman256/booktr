@@ -3,19 +3,24 @@ from __future__ import annotations
 
 import json
 import logging
+import math
+import re
 
 from ..errors import BookTrError
 from .checkpoints import checkpoint_key, model_settings
-from .validation import immutable_source_entries, normalize_cached_text_map, parse_text_map, validate_text_map
+from .validation import immutable_source_entries, normalize_cached_text_map, parse_text_map, text_schema, validate_text_map
 
 log = logging.getLogger("booktr.translate")
 MAX_CHUNK_WORDS = 1200
-CONTEXT_WORDS = 400
+CONTEXT_WORDS = 72
 
 SYSTEM_TMPL = """[TRANSLATE] You are an experienced literary translator into Czech.
 Translate faithfully and naturally, preserving every detail, dialogue, tone,
 register and era. Never summarize, simplify, censor or omit source material.
 Follow the canonical book style sheet, including names, declensions and ty/vy.
+Keep the same forms of address even in interrupted dialogue. Translate captions
+and all narrative prose. Preserve names and citations but add no English glosses.
+Use Czech quotation marks „…“ and natural Czech word order.
 
 STYLE SHEET:
 {stylesheet}
@@ -52,7 +57,34 @@ def _pack(paragraphs: list[dict], chapter: str, max_words: int, kind: str = "pro
     return chunks
 
 
-def build_chunks(book: dict, max_words: int = MAX_CHUNK_WORDS) -> list[dict]:
+def _split_long(paragraph, limit):
+    """Split oversized prose at sentence boundaries, retaining one public ID."""
+    text, key = paragraph["text"], paragraph["id"]
+    words = list(re.finditer(r"\S+", text))
+    if len(words) <= limit:
+        yield paragraph
+        return
+    start = 0
+    part = 0
+    while start < len(words):
+        end = min(len(words), start + limit)
+        if end < len(words):
+            # Avoid a tiny last fragment. Prefer sentence then clause boundaries.
+            span = len(words) - start
+            target = start + math.ceil(span / math.ceil(span / limit))
+            candidates = range(start + max(1, (target - start) // 2), end + 1)
+            for marks in (".!?", ",;:"):
+                options = [i for i in candidates if words[i-1][0].rstrip("“”’\"')")[-1:] in marks]
+                if options:
+                    end = min(options, key=lambda i: abs(i-target))
+                    break
+        part += 1
+        yield {"id": f"{key}-s{part:03d}", "source_id": key,
+               "text": text[words[start].start():words[end-1].end()]}
+        start = end
+
+
+def build_chunks(book: dict, max_words: int = MAX_CHUNK_WORDS, *, split_long=False) -> list[dict]:
     if max_words < 1:
         raise ValueError("chunk word limit must be positive")
     chunks: list[dict] = []
@@ -64,17 +96,41 @@ def build_chunks(book: dict, max_words: int = MAX_CHUNK_WORDS) -> list[dict]:
             title_pending = False
         if chapter.get("heading"):
             paragraphs.append({"id": f"{chapter['id']}-h000", "text": chapter["heading"]})
-        paragraphs.extend(chapter["paragraphs"])
+        for p in chapter["paragraphs"]:
+            paragraphs.extend(_split_long(p, max_words) if split_long else [p])
         chunks.extend(_pack(paragraphs, chapter["id"], max_words))
     if title_pending:
         chunks.extend(_pack([{"id": "book-title", "text": book["title"]}], "front", max_words))
     notes = [{"id": note["id"], "text": note["text"]} for note in book.get("footnotes", [])]
     if notes:
+        if split_long:
+            notes = [part for note in notes for part in _split_long(note, max_words)]
         chunks.extend(_pack(notes, "footnotes", max_words, "footnotes"))
     return chunks
 
 
-def chunk_user_prompt(chunk: dict, synopses: dict, book: dict) -> str:
+def plan_chunks(book, config):
+    """Fill a wave of parallel work without paying for tiny tail requests.
+
+    The configured size remains a ceiling for the default translation path.
+    Choose the layout independently of transient quota so restarts hit cache.
+    """
+    from . import memory
+
+    cap = getattr(config, "chunk_words", MAX_CHUNK_WORDS)
+    if not memory.enabled(config):
+        return build_chunks(book, cap)
+    total = sum(len(p["text"].split()) for ch in book["chapters"] for p in ch["paragraphs"])
+    target = min(cap, max(350, math.ceil(total / 140))) if cap == MAX_CHUNK_WORDS else cap
+    return build_chunks(book, target, split_long=True)
+
+
+def chunk_context(chunk: dict, synopses: dict, book: dict) -> str:
+    if "passages" in synopses and "summaries" in synopses:
+        lookup = synopses["passages"]
+        indices = sorted({lookup[p.get("source_id", p["id"])] for p in chunk["paragraphs"]})
+        summaries = "\n".join(synopses["summaries"][i] for i in indices)
+        return _format_context(chunk, book, summaries)
     chapter_ids = [chapter["id"] for chapter in book["chapters"]]
     if chunk["chapter"] in chapter_ids:
         index = chapter_ids.index(chunk["chapter"])
@@ -82,15 +138,22 @@ def chunk_user_prompt(chunk: dict, synopses: dict, book: dict) -> str:
     else:
         relevant = []
     summaries = "\n".join(f"{cid}: {synopses[cid]}" for cid in relevant if synopses.get(cid))
-    source = {p["id"]: p["text"] for p in chunk["paragraphs"]}
+    return _format_context(chunk, book, summaries)
+
+
+def _format_context(chunk, book, summaries):
     return (
         f"SOURCE LANGUAGE: {book.get('source_lang', 'unknown')}\n"
         f"ENTRY TYPE: {chunk.get('kind', 'prose')}\n"
         f"CHAPTER CONTEXT:\n{summaries or '(not available)'}\n\n"
         f"NEIGHBORING SOURCE BEFORE (do not translate):\n{chunk.get('context_before', '')}\n\n"
         f"NEIGHBORING SOURCE AFTER (do not translate):\n{chunk.get('context_after', '')}\n\n"
-        f"PARAGRAPHS_JSON:\n{json.dumps(source, ensure_ascii=False)}"
     )
+
+
+def chunk_user_prompt(chunk: dict, synopses: dict, book: dict) -> str:
+    source = {p["id"]: p["text"] for p in chunk["paragraphs"]}
+    return chunk_context(chunk, synopses, book) + "PARAGRAPHS_JSON:\n" + json.dumps(source, ensure_ascii=False)
 
 
 def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict, depth: int = 0) -> dict:
@@ -106,9 +169,32 @@ def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict
     user = chunk_user_prompt(chunk, synopses, book)
     last_error = ""
     for attempt in range(2):
-        raw = engine.api.complete(engine.config.model_draft, system, user, json_mode=True)
         try:
-            translated = validate_text_map(mutable, parse_text_map(raw))
+            raw = engine.api.complete(engine.config.model_draft, system, user, json_mode=text_schema(mutable))
+        except BookTrError as exc:
+            if exc.code != "truncated" or len(mutable) == 1 or depth >= 4:
+                raise
+            break
+        try:
+            translated = parse_text_map(raw)
+            # Keep every independently valid row after a missing entry, blank
+            # string or damaged marker. Unknown and duplicate IDs still reject
+            # the entire response because their alignment cannot be trusted.
+            if len(mutable) > 1 and depth < 4 and translated.keys() <= mutable.keys():
+                rejected = set()
+                for key, original in mutable.items():
+                    try:
+                        validate_text_map({key: original}, {key: translated.get(key)})
+                    except ValueError:
+                        rejected.add(key)
+                if 0 < len(rejected) < len(mutable):
+                    engine.checkpoint_wait()
+                    repair = {**chunk, "paragraphs": [p for p in chunk["paragraphs"] if p["id"] in rejected]}
+                    log.info("retrying %d malformed entries in %s", len(rejected), chunk["key"])
+                    translated.update(translate_chunk(
+                        engine, system + "\nRestore all supplied IDs. Preserve original footnote markers exactly. "
+                        "If an entry has no footnote marker, do not add one.", repair, synopses, book, depth+1))
+            validate_text_map(mutable, translated)
             return validate_text_map(source, {**immutable, **translated})
         except (ValueError, TypeError) as exc:
             last_error = str(exc)
@@ -121,7 +207,7 @@ def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict
         translated = {**translate_chunk(engine, system, first, synopses, book, depth + 1),
                       **translate_chunk(engine, system, second, synopses, book, depth + 1)}
         return validate_text_map(source, {**immutable, **translated})
-    raise BookTrError("unknown", f"Translation validation failed for {chunk['key']}: {last_error}")
+    raise BookTrError("validation", f"Translation validation failed for {chunk['key']}: {last_error}")
 
 
 def run(engine):

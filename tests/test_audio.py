@@ -68,7 +68,8 @@ def test_eleven_v4_uses_dialogue_and_neighboring_context():
         if request.url.path.startswith("/v1/voices/"):
             return httpx.Response(200, json={"voice_id": "czech-narrator"})
         return httpx.Response(200, content=b"\x02\x00" * 100)
-    config = SimpleNamespace(elevenlabs_api_key="secret", elevenlabs_voice_id="czech-narrator")
+    config = SimpleNamespace(elevenlabs_api_key="secret",
+                             elevenlabs_voice_id="czech-narrator")
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         provider = ElevenLabsProvider(config, client=client)
         provider.validate()
@@ -91,7 +92,8 @@ def test_provider_retries_only_transient_http_failures():
         if len(attempts) == 1:
             return httpx.Response(429, headers={"retry-after": "0"})
         return httpx.Response(200, content=b"\x00\x00" * 100)
-    config = SimpleNamespace(elevenlabs_api_key="secret", elevenlabs_voice_id="v")
+    config = SimpleNamespace(elevenlabs_api_key="secret",
+                             elevenlabs_voice_id="v")
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         provider = ElevenLabsProvider(config, client=client, sleep=lambda _: None)
         provider.synthesize("Zkouška.")
@@ -224,7 +226,8 @@ def test_speech_payment_classification_preserves_retries_and_hides_provider_body
             "detail": {"status": "payment_required", "message": f"Account data: {secret}; book: {prose}"},
         })
 
-    config = SimpleNamespace(elevenlabs_api_key=secret, elevenlabs_voice_id="narrator")
+    config = SimpleNamespace(elevenlabs_api_key=secret,
+                             elevenlabs_voice_id="narrator")
     with httpx.Client(transport=httpx.MockTransport(handler)) as client:
         with pytest.raises(BookTrError) as error:
             ElevenLabsProvider(config, client=client, sleep=waits.append).synthesize(prose)

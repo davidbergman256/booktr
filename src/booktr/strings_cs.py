@@ -25,6 +25,7 @@ STAGE_LABELS = {
     "merge": "Skládám knihu dohromady…",
     "typeset": "Sázím knihu do PDF…",
     "audio": "Vytvářím audioknihu… (část {cur} z {tot})",
+    "encode": "Ukládám zvuk a značky kapitol… ({cur} %)",
 }
 
 # Obrazovka 3 — hotovo
@@ -39,9 +40,16 @@ PICK_OTHER = "Vybrat jinou knihu"
 QUIT = "Zavřít"
 
 ERRORS = {
+    "network": "Služba překladu neodpovídá. Zkontrolujte připojení a zkuste to znovu. Hotové části jsou uložené.",
+    "model": "Tento účet nemá přístup ke zvolenému modelu. Zkontrolujte názvy modelů a oprávnění v účtu OpenAI.",
+    "request": "Služba odmítla požadavek. Zkontrolujte modely a nastavení překladu v souboru config.json.",
+    "truncated": "Překlad byl příliš dlouhý. Zkuste to znovu s menšími částmi knihy.",
+    "validation": "Překlad se nepodařilo ověřit. Hotové části jsou uložené. Zkuste prosím pokračovat.",
     "cancelled": "Práci jsme zastavili. Hotové části jsou uložené a můžete pokračovat.",
     "audio_config": "Hlas audioknihy ještě není nastavený.\nZavolejte prosím: {helper_name} {helper_phone}",
-    "audio_payment": "Pro zvolený hlas je potřeba placený tarif nebo kredit služby.\nV Nastavení můžete zkusit Normální hlas.\nPřípadně zavolejte: {helper_name} {helper_phone}",
+    "audio_payment": "Zvolený hlas vyžaduje placený tarif nebo další kredit. Hotové části jsou uložené.\nV Nastavení můžete vybrat jiný hlas. Normální volbou je Google Chirp 3 HD.\nPřípadně zavolejte: {helper_name} {helper_phone}",
+    "audio_uncertain": "Spojení se přerušilo při přenosu zvuku. Služba už mohla tuto část naúčtovat. Hotové části jsou uložené. Při opakování se odešlou jen chybějící části.",
+    "audio_incomplete": "Služba vrátila tichou nebo neúplnou nahrávku. Ostatní části jsou uložené. Zkuste pokračovat. Za nové namluvení této části se může účtovat poplatek.",
     "auth": "Program se nemůže přihlásit ke službě.\nZavolejte prosím: {helper_name} {helper_phone}",
     "quota": "Služba je momentálně vyčerpaná.\nZavolejte prosím: {helper_name} {helper_phone}",
     "config": "Program ještě není nastavený.\nPožádejte prosím o pomoc toho, kdo vám program nainstaloval.",
@@ -54,8 +62,15 @@ ERRORS = {
 
 # Akce nabízená u jednotlivých chyb
 ERROR_ACTIONS = {
+    "network": RETRY,
+    "model": RETRY,
+    "request": RETRY,
+    "truncated": RETRY,
+    "validation": RETRY,
     "cancelled": RETRY,
     "audio_config": RETRY,
+    "audio_uncertain": RETRY,
+    "audio_incomplete": RETRY,
     "audio_payment": RETRY,
     "auth": RETRY,
     "quota": RETRY,

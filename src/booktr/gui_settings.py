@@ -1,12 +1,14 @@
-"""Reader settings: only book typography and the two narration choices."""
+"""Reader settings for book typography and Czech narration."""
 from __future__ import annotations
 
 from dataclasses import replace
-from tkinter import StringVar
+from tkinter import messagebox
+import wave
 
 import customtkinter as ctk
 
 from .config import save_preferences
+from .audio.previews import PreviewPlayer, preview_path, voice_label
 
 BG = '#f5f3ec'
 PAPER = '#ffffff'
@@ -15,15 +17,24 @@ MUTED = '#626c65'
 GREEN = '#27664d'
 
 
-def show_settings(app):
+def fit_window(window, preferred, minimum):
+    """CustomTkinter dimensions are logical pixels. Tk reports physical pixels on Windows."""
+    scale = window._get_window_scaling()
+    width = min(preferred[0], max(1, int(window.winfo_screenwidth() / scale) - 32))
+    height = min(preferred[1], max(1, int(window.winfo_screenheight() / scale) - 84))
+    window.minsize(min(width, minimum[0]), min(height, minimum[1]))
+    window.geometry(f'{width}x{height}')
+    return width, height
+
+
+def show_settings(app, *, after_save=None):
     if app.settings_window is not None and app.settings_window.winfo_exists():
         app.settings_window.focus()
         return
     window = ctk.CTkToplevel(app, fg_color=BG)
     app.settings_window = window
     window.title('Nastavení')
-    window.geometry('640x660')
-    window.minsize(580, 610)
+    fit_window(window, (690, 760), (580, 420))
     window.transient(app)
     window.grid_columnconfigure(0, weight=1)
     window.grid_rowconfigure(0, weight=1)
@@ -34,7 +45,8 @@ def show_settings(app):
                  anchor='w').grid(row=0, column=0, sticky='ew', pady=(0, 24))
     ctk.CTkLabel(panel, text='Velikost písma v PDF', font=app.font_button,
                  text_color=INK, anchor='w').grid(row=1, column=0, sticky='ew')
-    size = StringVar(value=str(app.config_obj.font_size))
+    size = app.settings_size
+    size.set(str(app.config_obj.font_size))
     preview = ctk.CTkLabel(panel, text='Příběh začíná na další stránce…',
                           font=(app.font_family, app.config_obj.font_size),
                           text_color=INK, fg_color=PAPER, corner_radius=12,
@@ -48,22 +60,74 @@ def show_settings(app):
     preview.grid(row=3, column=0, sticky='ew')
     ctk.CTkLabel(panel, text='Hlas audioknihy', font=app.font_button, text_color=INK,
                  anchor='w').grid(row=4, column=0, sticky='ew', pady=(28, 16))
-    voice = StringVar(value=app.config_obj.voice_mode)
-    for row, value, title, description in (
-        (5, 'normal', 'Normální — ~250 Kč / kniha', 'Přirozený český hlas.'),
-        (7, 'advanced', 'Pokročilý — ~700 Kč / kniha', 'Výraznější a jemnější přednes.'),
+    voice = app.settings_voice
+    voice.set(app.config_obj.voice_mode)
+    player = PreviewPlayer()
+    active = None
+    reset = None
+
+    def stop():
+        nonlocal active, reset
+        if reset is not None:
+            window.after_cancel(reset)
+            reset = None
+        player.stop()
+        if active is not None and active.winfo_exists():
+            active.configure(text='Poslechnout')
+        active = None
+
+    def listen(button, path):
+        nonlocal active, reset
+        was_playing = active is button
+        stop()
+        if was_playing:
+            return
+        try:
+            duration = player.play(path)
+        except (OSError, RuntimeError, EOFError, wave.Error):
+            messagebox.showerror('Ukázka hlasu', 'Ukázku se nepodařilo přehrát.', parent=window)
+            return
+        active = button
+        button.configure(text='Zastavit')
+        reset = window.after(duration + 100, stop)
+
+    def close():
+        stop()
+        window.destroy()
+
+    window.protocol('WM_DELETE_WINDOW', close)
+    window.bind('<Destroy>', lambda event: player.stop() if event.widget is window else None, add='+')
+    ctk.CTkLabel(panel, text='Ukázky jsou už nahrané. Poslech nic nestojí.',
+                 font=(app.font_family, 16), text_color=MUTED, anchor='w').grid(
+                     row=5, column=0, sticky='ew', pady=(0, 8))
+    for row, mode, description in (
+        (6, 'normal', 'Výchozí hlas pro delší knihy.'),
+        (7, 'charon', 'Mužský hlas se stejnou cenou za znak.'),
+        (8, 'advanced', 'Výrazné podání dialogů a emocí.'),
+        (9, 'flash', 'Rychlejší čtení s nižší spotřebou kreditů.'),
     ):
-        ctk.CTkRadioButton(panel, text=title, variable=voice, value=value, font=app.font_body,
-                           text_color=INK, fg_color=GREEN, hover_color=GREEN,
-                           radiobutton_width=26, radiobutton_height=26,
-                           height=44).grid(row=row, column=0, sticky='w')
-        ctk.CTkLabel(panel, text=description, font=(app.font_family, 16), text_color=MUTED,
-                     anchor='w').grid(row=row + 1, column=0, sticky='ew', padx=(36, 0), pady=(0, 12))
-    ctk.CTkLabel(panel, text='Cena je orientační. Záleží na délce knihy a tarifu služby.',
+        item = ctk.CTkFrame(panel, fg_color=BG)
+        item.grid(row=row, column=0, sticky='ew', pady=(0, 10))
+        item.grid_columnconfigure(0, weight=1)
+        ctk.CTkRadioButton(item, text=voice_label(app.config_obj, mode), variable=voice, value=mode,
+                           font=app.font_body, text_color=INK, fg_color=GREEN, hover_color=GREEN,
+                           radiobutton_width=26, radiobutton_height=26, height=40).grid(
+                               row=0, column=0, sticky='w')
+        path = preview_path(app.config_obj, mode)
+        if path:
+            button = app.button(item, 'Poslechnout', None, width=150, height=44, secondary=True)
+            button.configure(command=lambda b=button, p=path: listen(b, p))
+            button.grid(row=0, column=1, rowspan=2, sticky='e', padx=(8, 0))
+        if mode in ('advanced', 'flash') and path:
+            description = 'George. ' + description
+        ctk.CTkLabel(item, text=description, font=(app.font_family, 15), text_color=MUTED,
+                     wraplength=330, anchor='w', justify='left').grid(
+                         row=1, column=0, sticky='ew', padx=(36, 0))
+    ctk.CTkLabel(panel, text='Namluvení knihy se účtuje podle délky textu a tarifu služby. Překlad se účtuje zvlášť.',
                  font=(app.font_family, 15), text_color=MUTED, wraplength=520,
-                 anchor='w', justify='left').grid(row=9, column=0, sticky='ew', pady=(4, 8))
+                 anchor='w', justify='left').grid(row=11, column=0, sticky='ew', pady=(4, 8))
     error = ctk.CTkLabel(panel, text='', text_color='#a23832', font=(app.font_family, 15), wraplength=520)
-    error.grid(row=10, column=0, sticky='ew')
+    error.grid(row=12, column=0, sticky='ew')
     def save():
         try:
             updated = replace(app.config_obj, font_size=int(size.get()), voice_mode=voice.get())
@@ -72,11 +136,11 @@ def show_settings(app):
             error.configure(text='Nastavení se nepodařilo uložit. Zkuste to prosím znovu.')
             return
         app.config_obj = updated
-        window.destroy()
+        close()
         if not app.busy:
-            app.show_start()
+            (after_save or app.show_start)()
     footer = ctk.CTkFrame(window, fg_color=BG)
     footer.grid(row=1, column=0, sticky='ew', padx=34, pady=(8, 26))
     app.button(footer, 'Uložit nastavení', save).pack(side='right')
-    app.button(footer, 'Zpět', window.destroy, secondary=True).pack(side='left')
+    app.button(footer, 'Zpět', close, secondary=True).pack(side='left')
     window.after(50, window.grab_set)

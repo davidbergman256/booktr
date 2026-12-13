@@ -6,7 +6,8 @@ import logging
 
 from ..errors import BookTrError
 from .checkpoints import cached_call, checkpoint_key, model_settings
-from .translate import _pack
+from .translate import MAX_CHUNK_WORDS, _pack
+from .validation import source_entries
 
 log = logging.getLogger("booktr.stylesheet")
 PROFILE_WORDS = 6000
@@ -104,7 +105,8 @@ def _complete_profile(engine, system: str, user: str, *, synopsis: bool = True, 
                       validate=None) -> dict:
     error = ""
     for attempt in range(2):
-        raw = engine.api.complete(model or engine.config.model_draft, system, user, json_mode=True)
+        raw = engine.api.complete(model or engine.config.model_draft, system, user, json_mode=True,
+                                  reasoning_effort=engine.config.reasoning_effort if model else None)
         try:
             data = json.loads(raw)
             return validate(data) if validate is not None else _validate_profile(data, synopsis=synopsis)
@@ -122,7 +124,7 @@ def _complete_profile(engine, system: str, user: str, *, synopsis: bool = True, 
                 'guidance for changing relationships or uncertainty. Preserve all valid evidence '
                 'and entries while correcting the invalid fields.'
             )
-    raise BookTrError("unknown", f"Book profile failed validation: {error}")
+    raise BookTrError("validation", f"Book profile failed validation: {error}")
 
 
 def _group_evidence(profiles: list[dict]) -> dict:
@@ -219,7 +221,7 @@ def _validate_canonical_batch(expected: dict, data: dict) -> dict:
 def reduce_profiles(engine, profiles: list[dict], title: str) -> dict:
     """Bound canonical output latency while preserving whole-book entity evidence."""
     evidence = _group_evidence(profiles)
-    settings = model_settings(engine.config, engine.config.model_review)
+    settings = model_settings(engine.config, engine.config.model_review, review=True)
     guide_user = "GLOBAL_CONTEXT_JSON:\n" + json.dumps(_guide_input(profiles, evidence, title), ensure_ascii=False)
     guide_key = checkpoint_key("canonical-guide", reduction_signature(), settings, guide_user)
     guide = cached_call(engine, "stylesheet", guide_key,
@@ -241,7 +243,8 @@ def reduce_profiles(engine, profiles: list[dict], title: str) -> dict:
                                  validate=lambda result: validate_batch(item, result))
 
     parts = engine.run_chunks("stylesheet", items, reduce_batch, validate=validate_batch)
-    canonical = {"glossary": [], "register": [], "style": guide["style"]}
+    canonical = {"glossary": [], "register": [], "style": guide["style"],
+                 "character_context": guide["character_context"]}
     for kind, identity in (("glossary", "term"), ("register", "pair")):
         choices = {entry[identity]: entry for key, _ in items for entry in parts[key][kind]}
         canonical[kind] = [choices[group[identity]] for group in evidence[kind]]
@@ -255,7 +258,46 @@ def profile_user(book: dict, chunk: dict) -> str:
     return f"SOURCE LANGUAGE: {book.get('source_lang', 'unknown')}\nCHAPTER {chunk['chapter']} ({chunk['heading']}):\n{text}"
 
 
+WHOLE_BOOK_STYLE = """You have the whole book. Keep names, dialogue register and
+ty/vy consistent throughout. Harmonize the title and all chapter headings.
+Entries with IDs ending in -h000 are chapter headings. Translate author notes
+separately and preserve every marker."""
+
+
+def fits_one_request(entries: dict[str, str], max_words: int) -> bool:
+    return (len(entries) <= 100 and sum(map(len, entries.values())) <= 12000
+            and sum(len(text.split()) for text in entries.values()) <= min(max_words, 1200))
+
+
+SINGLE_PROFILE = SYSTEM + """
+This is the COMPLETE book, in order, including headings and author notes.
+Return one canonical decision per distinct term and pair. Keep notes brief.
+Include only names, terms and address rules that matter for consistency."""
+
+
+def _single_profile(engine, book, entries):
+    """A short work needs one shared analysis, with no cross-profile conflicts."""
+    engine.report("stylesheet", 0, 1)
+    user = f"SOURCE LANGUAGE: {book.get('source_lang', 'unknown')}\n" + json.dumps(entries, ensure_ascii=False)
+    key = checkpoint_key("complete-book", SINGLE_PROFILE,
+                         model_settings(engine.config, engine.config.model_draft), user)
+
+    def validate(data):
+        _validate_profile(data)
+        return _validate_profile(data, synopsis=False)
+
+    profile = cached_call(engine, "stylesheet", key,
+                          lambda: _complete_profile(engine, SINGLE_PROFILE, user, validate=validate), validate)
+    engine.job.write_json("profiles.json", [profile])
+    style = profile.get("style", "") + "\nSynopsis: " + profile["synopsis"]
+    engine.job.write_text("stylesheet.md", _render(profile["glossary"], profile["register"], style))
+    engine.job.write_json("synopses.json", {})
+    engine.report("stylesheet", 1, 1)
+
+
 def run(engine):
+    from . import memory
+
     job = engine.job
     book = job.read_json("book.json")
     if book.get("source_lang") == "cs":
@@ -263,6 +305,17 @@ def run(engine):
         job.write_json("synopses.json", {})
         engine.report("stylesheet", 1, 1)
         return
+    entries = source_entries(book)
+    if fits_one_request(entries, getattr(engine.config, "chunk_words", MAX_CHUNK_WORDS)):
+        job.write_text("stylesheet.md", WHOLE_BOOK_STYLE)
+        job.write_json("synopses.json", {})
+        engine.report("stylesheet", 1, 1)
+        return
+    if memory.enabled(engine.config):
+        return memory.run(engine, book, entries)
+    if (sum(map(len, entries.values())) <= 32000 and len(entries) <= 500
+            and sum(len(text.split()) for text in entries.values()) <= 4500):
+        return _single_profile(engine, book, entries)
     items: list[tuple[str, dict]] = []
     for chapter in book["chapters"]:
         for chunk in _pack(chapter["paragraphs"], chapter["id"], PROFILE_WORDS):
@@ -295,6 +348,7 @@ def run(engine):
     job.write_json("profiles.json", profiles)
     canonical = (reduce_profiles(engine, profiles, book.get("title", "")) if profiles
                  else {"glossary": [], "register": [], "style": ""})
+    job.write_json("chapter-guides.json", chapter_guides(book, profiles, canonical))
     job.write_text("stylesheet.md", _render(canonical["glossary"], canonical["register"], canonical.get("style", "")))
     job.write_json("synopses.json", synopses)
 
@@ -314,3 +368,33 @@ def _render(glossary: list[dict], register: list[dict], style: str = "") -> str:
         note = f" — {entry['note']}" if entry.get("note") else ""
         lines.append(f"- {entry.get('pair', '')}: {entry.get('form', '')}{note}")
     return "\n".join(lines) + "\n"
+
+
+def chapter_guides(book: dict, profiles: list[dict], canonical: dict) -> dict[str, str]:
+    """Use chapter evidence and literal mentions to select canonical decisions.
+
+    Each chapter gets the same global voice and alias guidance. Retain every
+    changing relationship even in scenes which only refer to people by pronoun.
+    Short guides need no filtering. Author notes use the full cross-book guide.
+    """
+    style = canonical["style"]
+    if canonical.get("character_context"):
+        style += "\n" + canonical["character_context"]
+    glossary, register = canonical["glossary"], canonical["register"]
+    if len(_render(glossary, register, style)) <= 8000:
+        return {}
+    guides = {}
+    for chapter in book["chapters"]:
+        cid = chapter["id"]
+        local = [p for p in profiles if p["chapter"] == cid]
+        terms = {entry["term"].strip() for p in local for entry in p["glossary"]}
+        pairs = {entry["pair"].strip() for p in local for entry in p["register"]}
+        text = "\n".join([book.get("title", ""), chapter.get("heading", ""),
+                          *(p["text"] for p in chapter["paragraphs"])]).casefold()
+        names = [g for g in glossary if g["term"] in terms or g["term"].casefold() in text]
+        def relevant(rule):
+            participants = rule["pair"].casefold().split("->")
+            return (rule["form"] == "contextual" or rule["pair"] in pairs
+                    or len(participants) != 2 or all(name.strip() in text for name in participants))
+        guides[cid] = _render(names, [r for r in register if relevant(r)], style)
+    return guides

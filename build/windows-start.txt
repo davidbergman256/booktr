@@ -1,0 +1,28 @@
+BookTr 0.3 · Windows 10 a 11 · 64bitové počítače Intel a AMD
+
+1. Klikněte pravým tlačítkem na ZIP a vyberte Extrahovat vše.
+   V rozbalené složce spusťte BookTr.exe. Ponechte vedle něj složku runtime.
+2. V Nastavení si můžete zdarma poslechnout čtyři hlasy přes Poslechnout.
+   Vyberte hlas a klikněte na Uložit nastavení. Ukázky žádný klíč nevyžadují.
+3. Na hlavní obrazovce klikněte na Klíče API. Zvolte jen službu, kterou
+   potřebujete. Překlad a čtení skenů používají OpenAI. Hlasy Gacrux
+   a Charon používají Google Cloud. Hlasy Flash a Eleven v4 používají ElevenLabs.
+4. Přes Získat klíč otevřete správnou stránku. Vložte svůj klíč do skrytého
+   pole. Ověřit zkontroluje přístup bez překladu a namlouvání. Uložit klíč
+   ho uloží do Správce pověření Windows. Pokud nechcete klíč trvale uložit,
+   vyberte Použít do zavření. Zapomenout jej odstraní z BookTr.
+5. Přeložit knihu vytvoří české PDF. Audiokniha nabídne uložené knihy
+   a vlastní české PDF nebo text. Odhad ceny nic neúčtuje. Namluvit odešle
+   text zvolené službě a využije její tarif. Překlad se účtuje zvlášť.
+6. Výsledky najdete na ploše nebo ve zvolené výstupní složce. Ponechte
+   vedle audioknihy soubor .chapters.json pro rychlé ověření a otevření.
+7. Přehrát u uložené nahrávky otevře přehrávač v prohlížeči bez další platby.
+   Vyberte kapitolu nebo stiskněte Přehrát. Při povoleném místním úložišti
+   si prohlížeč pamatuje místo poslechu a rychlost.
+
+Klíče nikomu neposílejte. Do složky programu nevkládejte soubory s klíči.
+Podrobný návod najdete na https://github.com/davidbergman256/booktr/blob/main/docs/rychly-start.md
+
+Při potížích spusťte Verify.cmd. Ověří instalaci, čtyři zvukové ukázky,
+překlad s testovacími odpověďmi, PDF a audioknihu bez použití kreditu.
+Tato verze nemá digitální podpis.

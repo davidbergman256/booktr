@@ -5,19 +5,23 @@ keeps the accepted draft checkpoint, so resuming spends no tokens redrafting it.
 """
 from __future__ import annotations
 
+from collections import defaultdict
+
 from ..errors import BookTrError
 from . import review, translate
+from .stylesheet import WHOLE_BOOK_STYLE, fits_one_request
 from .checkpoints import cached_call, checkpoint_key, model_settings
-from .validation import normalize_cached_text_map, source_entries, validate_text_map
+from .validation import normalize_cached_text_map, source_entries, suspect_entries, validate_text_map
 
 
 def run(engine):
     job = engine.job
     book = job.read_json("book.json")
+    language = book.get("source_lang", "unknown")
     try:
         source = source_entries(book)
     except ValueError as exc:
-        raise BookTrError("unknown", f"Invalid source document: {exc}") from exc
+        raise BookTrError("bad_pdf", f"Invalid source document: {exc}") from exc
     if book.get("source_lang") == "cs":
         job.write_json("draft.json", source)
         job.write_json("patches.json", {})
@@ -26,18 +30,30 @@ def run(engine):
 
     synopses = job.read_json("synopses.json")
     style = job.read_text("stylesheet.md") if job.exists("stylesheet.md") else ""
-    draft_system = translate.SYSTEM_TMPL.format(stylesheet=style)
-    review_system = review.SYSTEM_TMPL.format(stylesheet=style)
-    chunks = translate.build_chunks(book, getattr(engine.config, "chunk_words", translate.MAX_CHUNK_WORDS))
+    guides = job.read_json("chapter-guides.json") if job.exists("chapter-guides.json") else {}
+    max_words = getattr(engine.config, "chunk_words", translate.MAX_CHUNK_WORDS)
+    whole = style == WHOLE_BOOK_STYLE and fits_one_request(source, max_words)
+    if whole:
+        chunks = [{"key": "whole", "chapter": "whole", "kind": "complete book",
+                   "paragraphs": [{"id": key, "text": text} for key, text in source.items()]}]
+    else:
+        chunks = translate.plan_chunks(book, engine.config)
     draft_settings = model_settings(engine.config, engine.config.model_draft)
-    review_settings = model_settings(engine.config, engine.config.model_review)
-    keyed = [(checkpoint_key(chunk["key"], draft_system, review_system, draft_settings,
-                             review_settings, translate.chunk_user_prompt(chunk, synopses, book)), chunk)
-             for chunk in chunks]
+    review_settings = model_settings(engine.config, engine.config.model_review, review=True)
+    keyed = []
+    for chunk in chunks:
+        guide = guides.get(chunk["chapter"], style)
+        chunk["draft_system"] = translate.SYSTEM_TMPL.format(stylesheet=guide)
+        chunk["review_system"] = review.SYSTEM_TMPL.format(stylesheet=guide)
+        chunk["context"] = translate.chunk_user_prompt(chunk, synopses, book)
+        key = checkpoint_key(chunk["key"], chunk["draft_system"], chunk["review_system"],
+                             draft_settings, review_settings, chunk["context"])
+        keyed.append((key, chunk))
 
     def work(chunk):
         original = {p["id"]: p["text"] for p in chunk["paragraphs"]}
-        context = translate.chunk_user_prompt(chunk, synopses, book)
+        draft_system, review_system = chunk["draft_system"], chunk["review_system"]
+        context = chunk["context"]
         draft_key = checkpoint_key(chunk["key"], draft_system, draft_settings, context)
         draft = cached_call(engine, "translate", draft_key,
                             lambda: translate.translate_chunk(engine, draft_system, chunk, synopses, book),
@@ -45,9 +61,24 @@ def run(engine):
                             normalize=lambda data: normalize_cached_text_map(original, data))
         review_key = checkpoint_key(chunk["key"], review_system, review_settings, context, draft)
         patches = cached_call(engine, "review", review_key,
-                              lambda: review.review_chunk(engine, review_system, chunk, draft, context),
+                              lambda: review.review_chunk(engine, review_system, chunk, draft,
+                                                          translate.chunk_context(chunk, synopses, book)),
                               lambda data: validate_text_map(original, data, partial=True),
                               normalize=lambda data: normalize_cached_text_map(original, data, partial=True))
+        suspects = suspect_entries(original, {**draft, **patches}, language)
+        if suspects:
+            # Do not bill an entire chapter again for a single copied paragraph.
+            repair = {**chunk, "paragraphs": [p for p in chunk["paragraphs"] if p["id"] in suspects]}
+            instruction = ("\nA prior translation left source prose untranslated or severely shortened. "
+                           "Render every sentence in full Czech including captions and author notes.")
+            engine.checkpoint_wait()
+            corrected = translate.translate_chunk(engine, draft_system + instruction, repair, synopses, book)
+            engine.checkpoint_wait()
+            corrected.update(review.review_chunk(engine, review_system + instruction, repair, corrected,
+                                                  translate.chunk_context(repair, synopses, book)))
+            patches = {**patches, **corrected}
+            if suspect_entries(original, {**draft, **patches}, language):
+                raise BookTrError("validation", f"Untranslated or incomplete prose in {suspects[:5]}")
         return {"draft": draft, "patches": patches}
 
     # One worker performs one API call at a time; the total draft+review request
@@ -56,24 +87,34 @@ def run(engine):
         original = {p["id"]: p["text"] for p in chunk["paragraphs"]}
         validate_text_map(original, data["draft"])
         validate_text_map(original, data["patches"], partial=True)
+        if suspect_entries(original, {**data["draft"], **data["patches"]}, language):
+            raise ValueError("incomplete translation checkpoint")
 
     def normalize_chunk(chunk, data):
         original = {p["id"]: p["text"] for p in chunk["paragraphs"]}
         return {**data, "draft": normalize_cached_text_map(original, data["draft"]),
                 "patches": normalize_cached_text_map(original, data["patches"], partial=True)}
 
-    parts = engine.run_chunks("translate", keyed, work, validate=validate_chunk, normalize=normalize_chunk)
-    draft: dict[str, str] = {}
-    patches: dict[str, str] = {}
-    for key, _ in keyed:
-        draft.update(parts[key]["draft"])
-        patches.update(parts[key]["patches"])
+    # Start the longest draft/review pairs first. Accumulate in book order.
+    scheduled = sorted(keyed, key=lambda pair: -sum(len(p["text"]) for p in pair[1]["paragraphs"]))
+    parts = engine.run_chunks("translate", scheduled, work, validate=validate_chunk, normalize=normalize_chunk)
+    drafted = defaultdict(list)
+    reviewed = defaultdict(list)
+    for key, chunk in keyed:
+        for p in chunk["paragraphs"]:
+            ident = p.get("source_id", p["id"])
+            text = parts[key]["draft"][p["id"]]
+            drafted[ident].append(text)
+            reviewed[ident].append(parts[key]["patches"].get(p["id"], text))
+    draft = {key: " ".join(values) for key, values in drafted.items()}
+    patches = {key: " ".join(values) for key, values in reviewed.items() if values != drafted[key]}
     try:
         validate_text_map(source, draft)
         validate_text_map(source, patches, partial=True)
     except ValueError as exc:
         raise BookTrError("unknown", f"Invalid translation checkpoint: {exc}") from exc
-    patches.update(review.review_headings(engine, book, draft, patches))
+    if not whole:
+        patches.update(review.review_headings(engine, book, draft, patches))
     validate_text_map(source, {**draft, **patches})
     job.write_json("draft.json", draft)
     job.write_json("patches.json", patches)

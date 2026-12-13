@@ -1,4 +1,4 @@
-"""Small HTTP adapters for Czech Chirp 3 HD and Eleven v4 narration.
+"""HTTP adapters for Czech Chirp 3 HD, Eleven v4 and Eleven Flash narration.
 
     Requests never put secrets in query strings or exception text. Provider
     errors are reported with a status code; neither book text nor response
@@ -9,6 +9,7 @@ from __future__ import annotations
 import base64
 import io
 import random
+import re
 import threading
 import time
 import wave
@@ -21,6 +22,10 @@ import httpx
 from ..errors import BookTrError
 
 SAMPLE_RATE = 24000
+DEFAULT_GOOGLE_VOICE = "cs-CZ-Chirp3-HD-Gacrux"
+CHARON_VOICE = "cs-CZ-Chirp3-HD-Charon"
+GEORGE_VOICE = "JBFqnCBsd6RMkjVDRZzb"
+FLASH_MODEL = "eleven_flash_v2_5"
 _TRANSIENT_STATUSES = {408, 429, 500, 502, 503, 504}
 
 
@@ -41,24 +46,94 @@ class PcmAudio:
     @classmethod
     def from_wav(cls, data: bytes) -> "PcmAudio":
         with wave.open(io.BytesIO(data), "rb") as reader:
-            return cls(reader.readframes(reader.getnframes()), reader.getframerate(),
-                       reader.getnchannels(), reader.getsampwidth())
+            count = reader.getnframes()
+            frames = reader.readframes(count)
+            if len(frames) != count * reader.getnchannels() * reader.getsampwidth():
+                raise ValueError("Truncated WAV response")
+            return cls(frames, reader.getframerate(), reader.getnchannels(), reader.getsampwidth())
 
 
 class HttpProvider:
+    auto_workers = 8
+    spoken_pauses = True
+    starting_limit = 8
+    request_interval = 0.0
+
     def __init__(self, *, client: httpx.Client | None = None, sleep=time.sleep, cancel_event=None):
         self.client = client or httpx.Client(timeout=httpx.Timeout(240, connect=20))
         self._owns_client = client is None
         self._sleep = sleep
         self.cancel_event = cancel_event
+        self._gate = threading.Condition()
+        self._active = 0
+        self._limit = self.starting_limit
+        self._next_start = 0.0
+        self._fatal = None
+        self.pause_event = None
+        self.stop_event = None
+        self._attempts = self._successes = self._credits = self._reported = 0
+
+    def usage(self):
+        with self._gate:
+            return {"requests": self._attempts, "responses": self._successes,
+                    "credits": self._credits if self._successes == self._reported else None,
+                    "concurrency": self._limit}
+
+    def _admit(self):
+        # All workers share one rate gate. A retry also consumes a request.
+        with self._gate:
+            while True:
+                self._check_cancelled()
+                if self._fatal:
+                    raise BookTrError(*self._fatal)
+                if self.pause_event is not None and not self.pause_event.is_set():
+                    self._gate.wait(.2)
+                    continue
+                now = time.monotonic()
+                if self._active < self._limit and now >= self._next_start:
+                    self._active += 1
+                    self._attempts += 1
+                    self._next_start = now + self.request_interval
+                    return
+                self._gate.wait(min(.2, max(.005, self._next_start - now))
+                                if self._active < self._limit else .2)
+
+    def _release(self, response, error):
+        with self._gate:
+            self._active -= 1
+            if error is not None:
+                self._fatal = (error.code, error.detail)
+            if response is not None:
+                limit = response.headers.get("maximum-concurrent-requests", "")
+                if limit.isascii() and limit.isdecimal() and len(limit) <= 6 and int(limit) > 0:
+                    self._limit = min(self.auto_workers, int(limit))
+                if response.status_code == 429:
+                    self._limit = max(1, self._limit - 1)
+                    retry = response.headers.get("retry-after")
+                    if retry:
+                        self._next_start = max(self._next_start, time.monotonic() + _retry_delay(retry, 0))
+                if response.is_success:
+                    self._successes += 1
+                    cost = response.headers.get("character-cost", "")
+                    if cost.isascii() and cost.isdecimal() and len(cost) <= 10:
+                        self._credits += int(cost)
+                        self._reported += 1
+            self._gate.notify_all()
 
     def _check_cancelled(self):
-        if self.cancel_event is not None and self.cancel_event.is_set():
+        if any(event is not None and event.is_set() for event in (self.cancel_event, self.stop_event)):
             raise BookTrError("cancelled", "Audiobook generation cancelled")
 
     def _wait(self, seconds):
         self._check_cancelled()
-        if self.cancel_event is not None:
+        if self.stop_event is not None:
+            # A different worker may have hit an account error while this
+            # one is backing off. Don't delay shutdown for the full retry.
+            deadline = time.monotonic() + seconds
+            while (remaining := deadline - time.monotonic()) > 0:
+                self.stop_event.wait(min(.2, remaining))
+                self._check_cancelled()
+        elif self.cancel_event is not None:
             if self.cancel_event.wait(seconds):
                 self._check_cancelled()
         else:
@@ -69,24 +144,48 @@ class HttpProvider:
             self.client.close()
 
     def _request(self, method: str, url: str, *, json=None, params=None) -> httpx.Response:
+        generation = method == "POST"
         for attempt in range(6):
             self._check_cancelled()
+            headers = self._headers()
+            if generation:
+                self._admit()
+            response = error = None
             try:
-                response = self.client.request(method, url, headers=self._headers(), json=json, params=params)
-            except httpx.TransportError:
-                if attempt == 5:
-                    raise BookTrError("unknown", "Speech service connection failed after retries") from None
-                self._wait(min(30, 2 ** attempt) + random.random())
-                continue
-            if response.is_success:
-                return response
-            if response.status_code in _TRANSIENT_STATUSES and attempt < 5:
-                delay = _retry_delay(response.headers.get("retry-after"), attempt)
-                self._wait(delay)
-                continue
-            code = {401: "auth", 403: "auth", 402: "audio_payment", 429: "quota"}.get(
-                response.status_code, "unknown")
-            raise BookTrError(code, f"Speech service returned HTTP {response.status_code}")
+                response = self.client.request(method, url, headers=headers, json=json, params=params)
+                if response.is_success:
+                    return response
+                if response.status_code in _TRANSIENT_STATUSES and attempt < 5:
+                    delay = _retry_delay(response.headers.get("retry-after"), attempt)
+                else:
+                    code = {401: "auth", 403: "auth", 402: "audio_payment", 429: "quota"}.get(
+                        response.status_code, "unknown")
+                    if response.status_code in (400, 401):
+                        # ElevenLabs can return 401 for a valid key with no
+                        # remaining credits. Never log the account's message.
+                        try:
+                            reason = response.json()["detail"]["status"]
+                            if reason == "quota_exceeded":
+                                code = "audio_payment"
+                            elif reason == "voice_not_found":
+                                code = "audio_config"
+                        except (KeyError, TypeError, ValueError):
+                            pass
+                    error = BookTrError(code, f"Speech service returned HTTP {response.status_code}")
+            except httpx.TransportError as exc:
+                if generation and not isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)):
+                    # A lost response may already have spent the reader's credits.
+                    error = BookTrError("audio_uncertain", "Speech response lost after sending a request")
+                elif attempt == 5:
+                    error = BookTrError("network", "Speech service connection failed after retries")
+                else:
+                    delay = min(30, 2 ** attempt) + random.random()
+            finally:
+                if generation:
+                    self._release(response, error)
+            if error:
+                raise error
+            self._wait(delay)
         raise AssertionError("unreachable")
 
 
@@ -105,19 +204,20 @@ def _retry_delay(header: str | None, attempt: int) -> float:
 
 class GoogleProvider(HttpProvider):
     """Google's synchronous API returns a WAV container for LINEAR16."""
+    uses_context = False
+    request_interval = 1 / 3  # 180 starts/minute, including retries.
     max_chars = None
     max_bytes = 4500  # 5,000 byte API maximum; leave headroom.
 
     def __init__(self, config, **kwargs):
         super().__init__(**kwargs)
-        self.voice = getattr(config, "google_voice", "cs-CZ-Chirp3-HD-Gacrux")
+        self.voice = (CHARON_VOICE if getattr(config, "voice_mode", "") == "charon"
+                      else getattr(config, "google_voice", DEFAULT_GOOGLE_VOICE))
         self.project = getattr(config, "google_cloud_project", "")
         self._api_key = getattr(config, "google_api_key", "")
         self._credentials_file = getattr(config, "google_credentials_file", None)
         self._credentials = None
         self._auth_lock = threading.Lock()
-        self._rate_lock = threading.Lock()
-        self._next_request = 0.0
         self.identity = {"provider": "google", "voice": self.voice, "model": "chirp3-hd",
                          "language": "cs-CZ", "sample_rate": SAMPLE_RATE}
 
@@ -144,7 +244,7 @@ class GoogleProvider(HttpProvider):
                         self._credentials.refresh(Request())
                     headers["Authorization"] = f"Bearer {self._credentials.token}"
                 except Exception:
-                    raise BookTrError("config", "Google Cloud credentials are unavailable or expired") from None
+                    raise BookTrError("audio_config", "Google Cloud credentials unavailable") from None
         # A standard API key already selects its owning billing/quota project.
         # A user-project override requires an authenticated IAM principal and
         # should only accompany OAuth/ADC credentials, never an API key.
@@ -163,13 +263,6 @@ class GoogleProvider(HttpProvider):
     def synthesize(self, text: str, **_) -> PcmAudio:
         if len(text.encode("utf-8")) > 5000:
             raise ValueError("Google speech input exceeds 5,000 UTF-8 bytes")
-        # 180 starts/minute stays below the documented 200 Chirp requests/min.
-        with self._rate_lock:
-            now = time.monotonic()
-            wait = max(0, self._next_request - now)
-            self._next_request = max(now, self._next_request) + 1 / 3
-        if wait:
-            self._wait(wait)
         response = self._request("POST", "https://texttospeech.googleapis.com/v1/text:synthesize", json={
             "input": {"text": text},
             "voice": {"languageCode": "cs-CZ", "name": self.voice},
@@ -177,7 +270,7 @@ class GoogleProvider(HttpProvider):
         })
         try:
             audio = PcmAudio.from_wav(base64.b64decode(response.json()["audioContent"], validate=True))
-        except (KeyError, ValueError, wave.Error):
+        except (KeyError, ValueError, EOFError, wave.Error):
             raise BookTrError("unknown", "Google returned invalid speech audio") from None
         if (audio.sample_rate, audio.channels, audio.sample_width) != (SAMPLE_RATE, 1, 2):
             raise BookTrError("unknown", "Google returned an unexpected speech audio format")
@@ -185,45 +278,59 @@ class GoogleProvider(HttpProvider):
 
 
 class ElevenLabsProvider(HttpProvider):
-    # Model maximum is 10,000 characters. The dialogue endpoint recommends
-    # <=2,000 to prevent early termination; use its stricter reliable limit.
+    # Start with one request, then follow this account's model-specific
+    # maximum-concurrent-requests header. The dialogue endpoint recommends
+    # <=2,000 characters to prevent early termination.
+    starting_limit = 1
     max_chars = 1800
     max_bytes = None
 
     def __init__(self, config, **kwargs):
         super().__init__(**kwargs)
         self._api_key = getattr(config, "elevenlabs_api_key", "")
-        self.voice = getattr(config, "elevenlabs_voice_id", "")
-        self.model = getattr(config, "elevenlabs_model", "eleven_v4")
+        self.voice = getattr(config, "elevenlabs_voice_id", "") or GEORGE_VOICE
+        self.flash = getattr(config, "voice_mode", "") == "flash"
+        self.model = FLASH_MODEL if self.flash else getattr(config, "elevenlabs_model", "eleven_v4")
+        if self.flash:
+            self.max_chars = 3000
         self.identity = {"provider": "elevenlabs", "voice": self.voice, "model": self.model,
                          "language": "cs", "sample_rate": SAMPLE_RATE}
 
     def _headers(self) -> dict:
-        if not self._api_key or not self.voice:
-            raise BookTrError("config", "ElevenLabs API key and Czech narrator voice are required")
+        if not self._api_key:
+            raise BookTrError("audio_config", "ElevenLabs credentials unavailable")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{1,128}", self.voice):
+            raise BookTrError("audio_config", "Invalid ElevenLabs voice ID")
         return {"xi-api-key": self._api_key, "Content-Type": "application/json"}
 
     def validate(self):
-        if self.model != "eleven_v4":
+        if not self.flash and self.model != "eleven_v4":
             raise BookTrError("config", "Advanced narration requires the Eleven v4 model")
         models = self._request("GET", "https://api.elevenlabs.io/v1/models").json()
         if not any(model.get("model_id") == self.model and model.get("can_do_text_to_speech") for model in models):
-            raise BookTrError("config", "Eleven v4 is not available to this account")
+            raise BookTrError("audio_config", "The selected ElevenLabs model is unavailable")
         voice = self._request("GET", f"https://api.elevenlabs.io/v1/voices/{self.voice}").json()
         if voice.get("voice_id") != self.voice:
             raise BookTrError("config", "The configured ElevenLabs narrator voice is unavailable")
 
     def synthesize(self, text: str, *, previous_text: str = "", future_text: str = "") -> PcmAudio:
-        if len(text) > 2000:
-            raise ValueError("Eleven v4 dialogue input exceeds the reliable 2,000 character limit")
-        body = {"inputs": [{"text": text, "voice_id": self.voice}], "model_id": self.model,
-                "language_code": "cs", "apply_text_normalization": "on"}
+        if len(text) > (self.max_chars if self.flash else 2000):
+            raise ValueError("ElevenLabs speech input exceeds the chunk limit")
+        body = {"model_id": self.model, "language_code": "cs"}
+        if self.flash:
+            endpoint = f"text-to-speech/{self.voice}"
+            body.update(text=text, apply_text_normalization="auto")
+        else:
+            endpoint = "text-to-dialogue"
+            body.update(inputs=[{"text": text, "voice_id": self.voice}], apply_text_normalization="on")
         if previous_text:
             body["previous_text"] = previous_text[-100:]
         if future_text:
-            body["future_text"] = future_text[:100]
-        response = self._request("POST", "https://api.elevenlabs.io/v1/text-to-dialogue", json=body,
+            body["next_text" if self.flash else "future_text"] = future_text[:100]
+        response = self._request("POST", f"https://api.elevenlabs.io/v1/{endpoint}", json=body,
                                  params={"output_format": "pcm_24000"})
+        if "json" in response.headers.get("content-type", "").lower() or response.content.startswith(b"RIFF"):
+            raise BookTrError("unknown", "Expected raw ElevenLabs PCM audio")
         try:
             return PcmAudio(response.content)
         except ValueError:
@@ -232,8 +339,8 @@ class ElevenLabsProvider(HttpProvider):
 
 def make_provider(config, **kwargs):
     mode = getattr(config, "voice_mode", "normal")
-    if mode == "normal":
+    if mode in ("normal", "charon"):
         return GoogleProvider(config, **kwargs)
-    if mode == "advanced":
+    if mode in ("advanced", "flash"):
         return ElevenLabsProvider(config, **kwargs)
     raise BookTrError("config", "Unknown audiobook voice mode")

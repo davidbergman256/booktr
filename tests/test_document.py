@@ -34,6 +34,7 @@ def _page_texts(pdf_path: Path) -> list[str]:
 
 
 def test_digital_pdf_preserves_cover_illustration_and_footnote(fake_engine):
+    fake_engine.api.ocr_text = '{"blocks":[],"footnotes":[],"figures":[]}'
     directory = fake_engine.job.dir
     Image.new("RGB", (600, 800), "#233d57").save(directory / "front.png")
     Image.new("RGB", (240, 140), "#eabb57").save(directory / "figure.png")
@@ -215,7 +216,8 @@ Final prose after the second occurrence is retained in reading order.
                 page.close()
     finally:
         pdf.close()
-    assert count == 3  # exact original cover + both repeated figure occurrences
+    assert book["cover"] is None  # Page one contains prose, not artwork.
+    assert count == 2  # both repeated figure occurrences
 
 
 def test_untrusted_typography_cannot_hide_source_prose(tmp_path):
@@ -241,7 +243,7 @@ def test_long_book_repeated_margin_headers_and_reset_notes(fake_engine):
 Source section {n} begins with original prose and a footnote#footnote[Original note for section {n}, with the exact date 1842 and full punctuation.]. The same note is referenced again#footnote(<original-{n}>).
 
 {"This is a complete sentence about the journey and its people. " * 14}
-]'''.replace(f'full punctuation.].', f'full punctuation.] <original-{n}>.'))
+]'''.replace('full punctuation.].', f'full punctuation.] <original-{n}>.'))
     source.write_text("\n".join(parts), encoding="utf-8")
     compile_typ(source, fake_engine.job.source_pdf)
     pages = ingest.run(fake_engine)

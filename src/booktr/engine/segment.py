@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import logging
 import re
+from collections import Counter, defaultdict
 
 from ..errors import BookTrError
 from .document import SCHEMA_VERSION
@@ -64,6 +65,81 @@ def looks_like_heading(paragraph: str) -> bool:
     return False
 
 
+def _is_cover(page: dict) -> bool:
+    """A first-page bitmap is evidence for OCR, not necessarily cover art."""
+    if page.get("index", 1) != 1 or not page.get("cover") or page.get("footnotes"):
+        return False
+    # Do not reproduce native or scanned prose, headings, or captions as an
+    # untranslated picture. A genuine art-only front page can stay intact.
+    return not page.get("blocks") and not page.get("text", "").strip()
+
+
+def _place_images(chapters, images, cover):
+    """Order art by its printed position, including pages with multiple sections."""
+    units = defaultdict(list)
+    for chapter in chapters:
+        if chapter["heading"]:
+            units[chapter.get("source_page", 1)].append(
+                ("heading", chapter["id"] + "-h000", chapter.get("bbox"), chapter["heading"]))
+        for p in chapter["paragraphs"]:
+            for page in p["source_pages"]:
+                units[page].append(("paragraph", p["id"], p["source_bboxes"].get(str(page)), p["text"]))
+
+    def order(image):
+        box = image.get("bbox") or [0, 0]
+        return image["source_page"], box[1], box[0]
+
+    images.sort(key=order)
+    captions = set()
+    plate_counts = Counter(image["source_page"] for image in images if image.get("role") != "scan_background")
+    for image in images:
+        page = image["source_page"]
+        if page == 1 and cover:
+            image["role"] = "cover_artwork"
+            continue
+        if image.get("role") == "scan_background":
+            continue
+        box = image.get("bbox")
+        local = units.get(page, [])
+        before = [unit for unit in local if box and unit[2] and unit[2][3] <= box[1] + 2]
+        after = [unit for unit in local if box and unit[2] and unit[2][1] >= box[3] - 2]
+        if before:
+            kind, ident, _, _ = before[-1]
+            image["after_" + kind] = ident
+        elif local:
+            kind, ident, _, _ = local[0]
+            image["before_" + kind] = ident
+        else:
+            # A plate on a page of its own belongs between its actual neighbors.
+            earlier = max((n for n in units if n < page), default=None)
+            later = min((n for n in units if n > page), default=None)
+            if earlier is not None:
+                kind, ident, _, _ = units[earlier][-1]
+                image["after_" + kind] = ident
+            elif later is not None:
+                kind, ident, _, _ = units[later][0]
+                image["before_" + kind] = ident
+        if (not local and box and plate_counts[page] == 1
+                and box[2] - box[0] > image.get("page_width", 540) * .3):
+            image["standalone"] = True
+        if not after or not box:
+            continue
+        kind, ident, bounds, text = after[0]
+        # A caption remains an ordinary translated entry. Only typesetting
+        # joins it to its picture, so it cannot turn into an orphan next page.
+        gap = bounds[1] - box[3]
+        centered = abs((bounds[0] + bounds[2]) - (box[0] + box[2])) < 18
+        labelled = re.match(r"^(?:fig(?:ure)?\.?|plate|obr(?:ázek)?\.?)\s+\d", text, re.I)
+        if (kind == "paragraph" and ident not in captions and len(text) <= 180
+                and gap <= 24 and (labelled or (centered and len(text) <= 95))
+                and local.index(after[0]) == len(before)):
+            image["caption_id"] = ident
+            captions.add(ident)
+            if (len(local) == 1 and plate_counts[page] == 1
+                    and box[2] - box[0] > image.get("page_width", 540) * .3):
+                image["standalone"] = True
+
+
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
     """Postaví book.json: kapitoly a odstavce se stabilními ID."""
     chapters: list[dict] = []
@@ -94,7 +170,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                     raise BookTrError("bad_pdf", f"Missing original footnote for continuation: {continuation['id']}")
                 previous = note["text"].rstrip()
                 continued = continuation["text"].strip()
-                if previous.endswith("-") and continued[:1].islower():
+                if previous.endswith("\u00ad") or (previous.endswith("-") and continued[:1].islower()):
                     note["text"] = previous[:-1] + continued
                 else:
                     note["text"] = (previous + " " + continued).strip()
@@ -102,8 +178,13 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 continuation_page = continuation.get("source_page", page_no)
                 if continuation_page not in source_pages:
                     source_pages.append(continuation_page)
-            images.extend(dict(image) for image in page.get("images", []))
-            cover = cover or page.get("cover")
+            for image in page.get("images", []):
+                asset = dict(image)
+                if page.get("width"):
+                    asset["page_width"] = page["width"]
+                images.append(asset)
+            if page_no == 1 and _is_cover(page):
+                cover = page["cover"]
             warnings.extend(page.get("warnings", []))
             blocks = page.get("blocks") or [
                 {"type": "paragraph", "text": p} for p in split_paragraphs(page.get("text", ""))
@@ -128,10 +209,23 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 new_chapter("")  # text před první kapitolou
                 current["heading"] = ""
             para = para.lstrip("# ").strip()  # zamítnutý ## nadpis je běžný odstavec
-            if (first_in_page and current["paragraphs"] and para[:1].islower()
-                    and not re.search(r'[.!?:;][”"\u2019]?$', current["paragraphs"][-1]["text"])):
+            previous = current["paragraphs"][-1]["text"] if current["paragraphs"] else ""
+            # Page turns often fall before a capitalized name (even between
+            # "Mr." and its surname). Do not join across a plate or caption.
+            carries = (previous.endswith("\u00ad")
+                       or para[:1].islower() and not re.search(r'[.!?:;][”"\u2019]?$', previous)
+                       or para[:1].isupper() and re.search(
+                           r"\b(?:(?:Mr|Mrs|Ms|Dr|Prof|St|Mme)\.|the|of|from|into|at|with|by|to|in|and|for)$",
+                           previous))
+            if (first_in_page and previous and carries
+                    and current["paragraphs"][-1]["source_pages"][-1] == page_no - 1
+                    and not any(a.get("source_page") == page_no and a.get("role") != "scan_background"
+                                and (a.get("bbox") or [0, 0])[1] < (block.get("bbox") or [0, 0])[1]
+                                for a in images)):
                 # odstavec rozříznutý koncem stránky — pokračování malým písmenem
-                current["paragraphs"][-1]["text"] += " " + para
+                current["paragraphs"][-1]["text"] = (
+                    previous[:-1] + para if previous.endswith("\u00ad") else previous + " " + para
+                )
                 current["paragraphs"][-1]["source_pages"].append(page_no)
                 if block.get("bbox"):
                     current["paragraphs"][-1]["source_bboxes"][str(page_no)] = block["bbox"]
@@ -148,34 +242,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
     for ch in chapters:
         for n, p in enumerate(ch["paragraphs"], start=1):
             p["id"] = f"{ch['id']}-p{n:03d}"
-    paragraphs = [p for ch in chapters for p in ch["paragraphs"]]
-    source_units = []
-    for chapter in chapters:
-        if chapter["heading"]:
-            source_units.append((chapter.get("source_page", 1), "before_heading", f"{chapter['id']}-h000"))
-        source_units.extend((p["source_page"], "before_paragraph", p["id"]) for p in chapter["paragraphs"])
-    for image in images:
-        if image["source_page"] == 1 and cover:
-            image["role"] = "cover_artwork"  # already appears in the exact original cover
-            continue
-        on_page = [p for p in paragraphs if image["source_page"] in p["source_pages"]]
-        if not on_page:
-            earlier = [p for p in paragraphs if p["source_page"] < image["source_page"]]
-            if earlier:
-                image["after_paragraph"] = earlier[-1]["id"]
-            else:
-                following = next((unit for unit in source_units if unit[0] >= image["source_page"]), None)
-                if following:
-                    _, placement, ident = following
-                    image[placement] = ident
-            continue
-        preceding = [p for p in on_page if p.get("source_bboxes", {}).get(str(image["source_page"]))
-                     and image.get("bbox") and
-                     p["source_bboxes"][str(image["source_page"])][3] <= image["bbox"][1] + 2]
-        if preceding:
-            image["after_paragraph"] = preceding[-1]["id"]
-        else:
-            image["before_paragraph"] = on_page[0]["id"]
+    _place_images(chapters, images, cover)
     return {"schema_version": SCHEMA_VERSION, "title": title, "source_lang": source_lang,
             "chapters": chapters, "footnotes": footnotes, "images": images,
             "cover": cover, "extraction_warnings": warnings}
@@ -219,24 +286,59 @@ def language_samples(pages: list[str | dict], max_chars: int = 2000) -> list[str
     return [text[start:start + max_chars] for start in starts]
 
 
+_ENGLISH_WORDS = frozenset("""
+the and of to in was were for from that they them this with which is are at by
+she her he his him their there would should could had have been did not but who
+what when then said about into you your you will shall how both after before
+""".split())
+
+
+def _clearly_english(sample):
+    words = re.findall(r"[^\W\d_]+", sample.lower())
+    matches = _ENGLISH_WORDS.intersection(words)
+    return (len(words) >= 90 and len(matches) >= 14
+            and sum(w in matches for w in words) >= .16 * len(words))
+
+
 def _source_language(engine, pages: list[str | dict]) -> str:
     samples = language_samples(pages)
     if not samples:
         return "unknown"
+    # A positive local match still goes through full translation and review.
+    # Only unanimous provider evidence can ever bypass them for Czech books.
+    engine.checkpoint_wait()
+    if all(_clearly_english(sample) for sample in samples):
+        return "en"
+    from .checkpoints import cached_call, checkpoint_key, model_settings
+
+    settings = model_settings(engine.config, engine.config.model_draft)
+    key = checkpoint_key("samples", settings, LANG_SYSTEM, samples)
+
+    def validate(result):
+        if not isinstance(result, str) or not re.fullmatch(r"[a-z]{2}|unknown", result):
+            raise ValueError("Invalid language checkpoint")
+
+    return cached_call(engine, "language", key, lambda: _detect_samples(engine, samples), validate)
+
+
+def _detect_samples(engine, samples):
     languages = []
     for sample in samples:
         engine.checkpoint_wait()
         try:
             answer = engine.api.complete(engine.config.model_draft, LANG_SYSTEM, sample).strip().lower()
             languages.append(answer if re.fullmatch(r"[a-z]{2}", answer) else "unknown")
-        except Exception as exc:  # Metadata failure must still route the book through translation.
-            if isinstance(exc, BookTrError) and exc.code == "cancelled":
-                raise
+        except BookTrError:
+            # An account or transport failure affects every subsequent call.
+            raise
+        except (ValueError, TypeError, AttributeError):
             languages.append("unknown")
     return languages[0] if all(lang == languages[0] for lang in languages) else "unknown"
 
 
 def run(engine):
+    from .validation import source_entries, suspect_entries
+
     job = engine.job
     engine.report("segment", 0, 1)
     pages = job.read_json("pages.json")
@@ -244,6 +346,14 @@ def run(engine):
     lang = _source_language(engine, pages)
 
     book = build_book(pages, title=job.title, source_lang=lang)
+    try:
+        entries = source_entries(book)
+    except ValueError as exc:
+        raise BookTrError("bad_pdf", str(exc)) from exc
+    if lang == "cs" and suspect_entries(entries, entries, "unknown"):
+        # Front, middle and end samples can be Czech in a bilingual book
+        # while an unsampled chapter or note still contains English prose.
+        book["source_lang"] = "unknown"
     job.write_json("book.json", book)
     engine.report("segment", 1, 1)
     return book

@@ -1,16 +1,44 @@
 # Czech audiobook providers
 
-BookTr's Normal mode uses Google Cloud `cs-CZ-Chirp3-HD-Gacrux`. Advanced uses
-ElevenLabs `eleven_v4` through `POST /v1/text-to-dialogue`, with one chosen Czech
-narrator. It does not silently substitute an older ElevenLabs model.
+## Choose a narrator
+
+Open **Nastavení → Hlas audioknihy** and use **Poslechnout** to compare
+four recordings of the same Czech passage, including dialogue, a year and a
+footnote. The recordings are bundled with the app. Playing one costs nothing
+and leaves your selection unchanged. Select the radio button for the narrator
+you want and click **Uložit nastavení**.
+
+| Mode | API narrator | Best starting point |
+| --- | --- | --- |
+| `normal` | Google Chirp 3 HD · Gacrux | Default for long books |
+| `charon` | Google Chirp 3 HD · Charon | A second voice at the same list rate |
+| `advanced` | ElevenLabs Eleven v4 · George | Expressive dialogue |
+| `flash` | ElevenLabs Flash v2.5 · George | Fastest in our [chapter test](research/2026-12-13-narration.md) |
+
+The selected model and narrator stay fixed throughout each job. If access
+fails, BookTr saves finished segments, explains the issue and lets you choose
+another voice. Selecting a new voice after an error waits for **Zkusit znovu**.
+Different voices keep separate editions. Configured custom narrators replace
+the applicable defaults. A mismatched demo is hidden.
 
 ## Private credentials
 
-The desktop app and `scripts/cloud_setup.py` automatically read a private `.env`
+See the [Windows quick start in Czech](rychly-start.md). Click **Klíče API**,
+select one service and use **Získat klíč**. Paste your key in the masked field.
+**Ověřit** only checks the model or voice list. **Uložit klíč** saves it in
+Windows Credential Manager. **Použít do zavření** keeps it in memory until quit.
+**Zapomenout** removes the app's saved entry without revoking the provider key.
+In the GUI a session key overrides a saved key, which overrides the private file
+and environment settings. The CLI never reads the GUI vault.
+
+Only the selected speech service needs a key for an existing Czech book.
+If its key is missing, the app can prompt for it in a masked field and keep
+it in memory until quit. Translation and scan OCR also require OpenAI access.
+For persistent setup, the app and `scripts/cloud_setup.py` read a private `.env`
 file from `%APPDATA%\BookTr\.env` on Windows,
 `~/Library/Application Support/BookTr/.env` on macOS, or `~/.booktr/.env` on Linux.
 Set `BOOKTR_ENV_FILE` to choose another private file. The app does not search the
-checkout for credentials. Keep this file outside the repository; on macOS/Linux,
+checkout for credentials. Keep this file outside the repository. On macOS/Linux,
 restrict it to its owner with `chmod 600`.
 
 Supported entries are:
@@ -59,10 +87,10 @@ python scripts/cloud_setup.py --config config.json --project YOUR_PROJECT_ID --p
 
 Alternatively, set `google_credentials_file` to a dedicated service account's
 JSON file, or use Application Default Credentials. Set `google_cloud_project`
-to the billing/quota project. Keep private config and credentials outside Git;
+to the billing/quota project. Keep private config and credentials outside Git.
 BookTr reads `BOOKTR_CONFIG_FILE`, `GOOGLE_API_KEY`, `GOOGLE_CLOUD_PROJECT`, and
-`GOOGLE_APPLICATION_CREDENTIALS` environment variables too. No credentials go
-into the reader settings dialog or command output.
+`GOOGLE_APPLICATION_CREDENTIALS` environment variables too. Reader preferences and
+command output never contain API keys.
 
 Verify availability without generating paid audio:
 
@@ -72,17 +100,18 @@ python scripts/cloud_setup.py --config config.json --provider google
 
 ## ElevenLabs
 
-Create an ElevenLabs API key with Text-to-Speech, voice-read, and model-read access.
-Choose a Czech narrator from the voice library, audition it, and set
-`elevenlabs_api_key` and `elevenlabs_voice_id` in private config, or set
-`ELEVENLABS_API_KEY` and `ELEVENLABS_VOICE_ID`. Leave `elevenlabs_model` as
-`eleven_v4`. Validation checks that this account can use that exact model and voice.
+For George, configure `ELEVENLABS_API_KEY` with text-to-speech, voice-read and
+model-read access. Leave `ELEVENLABS_VOICE_ID` unset to use the default
+multilingual voice George (`JBFqnCBsd6RMkjVDRZzb`). To use another voice, set
+`elevenlabs_voice_id` in your private config or set `ELEVENLABS_VOICE_ID`.
+Keep `elevenlabs_model` at `eleven_v4`. Choosing Flash explicitly selects
+`eleven_flash_v2_5` instead. BookTr checks access to the selected model and
+voice before sending any text.
 
-Library voices can require a paid plan even when voice/model lookup succeeds.
-A speech HTTP 402 now explains this in Czech and suggests **Nastavení → Normální**.
-The included multilingual narrator George (`JBFqnCBsd6RMkjVDRZzb`) can generate
-Czech with v4 within the account’s available allowance. A full book needs enough
-included or purchased credits; BookTr does not purchase plans or credits automatically.
+Voice-library fees and account permissions vary. A successful voice lookup
+alone cannot guarantee a paid generation. For insufficient credit or a
+[quota error](https://elevenlabs.io/docs/help-center/technical/api-error-code-400-or-401),
+BookTr offers a retry or a change of voice. It never purchases credits.
 
 ```sh
 python scripts/cloud_setup.py --config config.json --provider elevenlabs
@@ -94,10 +123,15 @@ The sample commands generate short Czech samples and therefore incur the
 providers' normal character-based charges. Listen to these before a whole book.
 `--verify-encoding` also checks the PCM format and encodes/decodes a chaptered
 M4B locally without making additional provider requests.
-Default audio concurrency is 3; choose a value within the account's concurrency
-limit. The [ElevenLabs model documentation](https://elevenlabs.io/docs/overview/models)
-lists Starter at 3 HTTP generations and Creator at 5. Voice availability and
-actual account limits must be verified with the account credentials.
+
+With `audio_workers` set to `auto`, Google can run up to eight requests at a
+time. ElevenLabs starts with one request and follows the concurrency limit
+reported by the account for the selected model, up to eight. Set an integer
+from 1 to 8 for a lower worker ceiling. BookTr limits how far the workers
+can get ahead of the progress display. Stopping blocks new requests.
+Requests already sent may still be billed. The app slows down on rate limits
+and stops on a rejected key. A lost response after sending text stops the
+job for manual retry because the service may already have charged for it.
 
 ## Read and listen to the same Czech book
 
@@ -110,27 +144,31 @@ available while audio is generated. This path does not run language detection,
 translation, review, OCR, or PDF layout and does not require an OpenAI key.
 
 To narrate an already Czech PDF or TXT, select that file as the audio source.
-The program treats this choice as Czech; it does not decide to translate it.
-Native PDFs with selectable text need no OpenAI key. Scanned body pages can use
-transcription-only OCR when an OpenAI key is configured; this adds an OCR charge
-and still never runs translation or review. Uncertain native footnote references
+BookTr treats these files as Czech and skips translation.
+Native PDFs with selectable text need no OpenAI key. Scanned body pages can use transcription-only OCR with an OpenAI key. This
+adds an OCR charge and never runs translation or review. Uncertain native footnote references
 stop for correction. Plain text accepts UTF-8 (with or without a byte-order
 mark), or UTF-16 with a byte-order mark.
 
 The same choices are available without the desktop interface:
 
 ```sh
-python -m booktr --audiobook-only "/path/to/saved-translation-job" --config config.json --voice-mode normal
+python -m booktr --estimate-audio "/path/to/saved-translation-job" --voice-mode flash
+python -m booktr --audiobook-only "/path/to/saved-translation-job" --voice-mode flash
+python -m booktr --audiobook-only "Kniha česky.txt" --voice-mode charon
 python -m booktr --audiobook-only "Kniha česky.pdf" --config config.json --voice-mode normal
 python -m booktr --audiobook-only "Kniha česky.txt" --config config.json --voice-mode advanced
 ```
 
 Saved translation jobs are directories under the app's `jobs` folder containing
 `book.json` and the complete `final.json`. BookTr validates every paragraph,
-chapter title, and footnote before requesting speech. Imported Czech sources
-have separate narration jobs, so they cannot overwrite a translation job for
-the same PDF. Re-select the same source to resume interrupted speech generation.
-Changing the narrator uses a separate audio cache.
+chapter title, and footnote before requesting speech. If you select a PDF
+printed by BookTr, even a renamed copy, BookTr checks the file and the reviewed
+manuscript against the checksums saved at publication. An exact match reopens
+the saved translation, including any speech segments you already paid for.
+An existing independent import takes priority so you can resume a partial
+recording. New or modified files have separate narration jobs. Changing the
+narrator uses a separate audio cache.
 
 `--headless original.pdf --audiobook` remains the combined translate-then-narrate
 command. `--audiobook-only` selects narration alone and cannot be combined with
@@ -138,43 +176,73 @@ command. `--audiobook-only` selects narration alone and cannot be combined with
 
 ## Generation and exports
 
-Chirp requests are bounded at 4,500 UTF-8 bytes, below Google's 5,000-byte limit,
-and spaced below the default 200 Chirp requests per minute. Eleven v4's model
-limit is 10,000 characters, but the dialogue endpoint recommends at most 2,000
-for reliable generation; BookTr uses 1,800 and provides neighboring text for
-prosodic continuity. Chunks stop at sentence boundaries where possible.
+Chirp requests stay under 4,500 UTF-8 bytes and start at most 180 times
+per minute. Eleven v4 uses the dialogue endpoint with at most 1,800
+characters per request. Flash uses the speech endpoint with at most 3,000
+characters. Both pass neighboring context for continuity. The splitter
+prefers complete sentences.
 
-Each chunk is checkpointed as valid 24 kHz, 16-bit mono PCM in a WAV container.
-Content, neighboring context, voice, and model determine its cache key. Changing
-a paragraph regenerates affected chunks; changing the voice regenerates narration.
-Repeated requests do not needlessly regenerate unchanged paid audio. Footnote
-markers are removed and the translated note is read once after its first owning
-paragraph. Unanchored notes are read at the end of the owning chapter.
+The narrator reads each footnote once, after the paragraph or heading with
+its first reference. Internal markers are removed. The speech text includes
+a pause after headings and captions and expands Roman chapter numbers.
+The PDF and player keep the printed titles. Saved translations pass the same
+checks for missing text and likely copied English prose as PDF output.
 
-BookTr streams all completed chunks into one WAV atomically, records precise
-chapter offsets in `.chapters.json`, and creates a compact M4B with embedded
-chapter navigation through bundled `imageio-ffmpeg` or a local `ffmpeg`. If
-encoding is unavailable, the complete WAV remains usable. An existing final
-audio file survives an interrupted or failed assembly. WAV has a 4 GB limit;
-very large source books should be split.
+Each segment is saved as mono 16-bit PCM at 24 kHz. Voice, model and text
+determine the checkpoint. ElevenLabs also uses the surrounding context.
+Identical requests share a single checkpoint. BookTr rejects silent and
+clearly incomplete long responses. This check cannot detect every omission.
 
-## Cost labels
+FFmpeg encodes incoming audio in reading order as it arrives. When joining
+clips, BookTr preserves all speech, smooths abrupt edges and adds only the
+missing trailing quiet up to 220 ms at sentence breaks and one second at
+chapter breaks. Chapter positions include these pauses. The app writes M4B
+atomically and can rebuild from the cached segments after an encoding failure.
+If AAC is unavailable, the fallback is a single WAV subject to the 4 GB
+WAV limit. Streaming M4B bypasses that limit.
 
-The requested ~250 Kč Normal / ~700 Kč Advanced labels are approximate book
-estimates, not fixed prices. Characters, exchange rates, provider plans, included
-usage, and retries affect actual charges. For 400,000 characters, Google's list
-price is $12 and Eleven v4's standard list price is $32 before any included usage.
-Eleven v4 currently advertises $0.022 per 1,000 characters through October 12,
-2026, down from $0.08; this temporary rate should not determine a permanent label.
+Keep the adjacent `.chapters.json` file. BookTr verifies the manifest against
+a local receipt, then checks the audio checksum, book text, title and voice
+before skipping a repeat export. The same library can recognize the finished
+Czech PDF as the source of an existing, identical recording. Moving or damaging
+the output still allows a local rebuild from intact checkpoints in the
+original job.
 
-Official sources checked October 1, 2026:
+## Listening
+
+**Přehrát** in the library opens the last saved recording in your browser.
+**Přehrát audioknihu** opens the same player immediately after export. Click
+the play button or choose a chapter. The player reads the audio file directly
+without a server, new speech requests or another copy of the audio. It saves
+the position and speed in the current browser when local storage is available.
+The small player page in BookTr's private `players` folder contains the audio
+path and chapter names. Use **Otevřít v přehrávači** for the default media app.
+
+To make a self-contained comparison of the four bundled voices, run
+`python scripts/build_voice_comparison.py`. The resulting `dist/BookTr-Hlasy.html`
+embeds the recordings. With the matching local M4B test editions available,
+add `--examples dist/narrator/Audio` to include the longer readings too.
+
+## Pricing
+
+Use **Odhad ceny** in the library or `--estimate-audio` before generating a
+saved book. The estimate counts distinct, uncached requests. Google shows
+the list price in USD before free allowances. For George, ElevenLabs shows
+estimated credits, with Flash rounded up per request. A custom narrator
+shows remaining characters because library rates can vary. BookTr saves
+the latest run in `audio-usage.json`, including actual credits when every
+successful response supplied them. Your plan, retries and allowances
+determine the invoice. Translation and OCR charges are separate.
+
+## Service references
 
 - [Google Chirp 3 HD and Czech voices](https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd)
 - [Google voice inventory](https://docs.cloud.google.com/text-to-speech/docs/list-voices-and-types)
 - [Google quotas and 5,000-byte request limit](https://docs.cloud.google.com/text-to-speech/quotas)
-- [Google pricing: $30 per million Chirp 3 HD characters](https://cloud.google.com/text-to-speech/pricing)
+- [Google speech pricing](https://cloud.google.com/text-to-speech/pricing)
 - [Google authentication](https://docs.cloud.google.com/text-to-speech/docs/authentication)
 - [Google API-key creation](https://docs.cloud.google.com/api-keys/docs/reference/rest/v2/projects.locations.keys/create)
 - [Eleven v4, Czech language support, and concurrency](https://elevenlabs.io/docs/overview/models)
 - [ElevenLabs dialogue API and reliability limit](https://elevenlabs.io/docs/api-reference/text-to-dialogue/convert)
+- [ElevenLabs speech API for Flash](https://elevenlabs.io/docs/api-reference/text-to-speech/convert)
 - [ElevenLabs current API pricing](https://elevenlabs.io/pricing/api)

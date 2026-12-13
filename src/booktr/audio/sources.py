@@ -7,13 +7,15 @@ pages may need vision transcription. Neither path detects or translates language
 from __future__ import annotations
 
 import hashlib
+import json
+import re
 import threading
 from pathlib import Path
 
 from ..errors import BookTrError
 from ..engine import Engine
 from ..engine.checkpoints import fingerprint, model_settings
-from ..engine.validation import parse_text_map, source_entries, validate_text_map
+from ..engine.validation import parse_text_map, source_entries, validate_publication
 from .service import AudiobookService
 
 _SOURCE_VERSION = 2
@@ -30,8 +32,7 @@ def _validated_source(book: object, final: object) -> tuple[dict, dict[str, str]
             raise ValueError("invalid chapter ID")
         if len(chapter_ids) != len(set(chapter_ids)):
             raise ValueError("duplicate chapter ID")
-        originals = source_entries(book)
-        validate_text_map(originals, final)
+        validate_publication(book, final)
         if not any(chapter.get("heading") or chapter.get("paragraphs") for chapter in book["chapters"]):
             raise ValueError("No text available for narration")
         return book, final
@@ -47,6 +48,41 @@ def load_saved(job) -> tuple[dict, dict[str, str]]:
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise BookTrError("bad_pdf", "Audiobook requires a complete saved translation") from exc
     return _validated_source(book, final)
+
+
+def published_translation(source: Path, library: Path):
+    """Recognize a byte-identical checked PDF, including a renamed copy.
+
+    Reopen its reviewed text and paid checkpoints. An existing independent
+    narration job takes priority, especially if it has only partially finished.
+    Never select by title or by a path from a document.
+    """
+    from ..state import Job
+
+    receipts = [p for p in library.glob("*/publication.json")
+                if re.fullmatch("[0-9a-f]{40}", p.parent.name)
+                and not p.parent.is_symlink() and not p.is_symlink()]
+    if not receipts:
+        return None
+    with source.open("rb") as stream:
+        digest = hashlib.file_digest(stream, "sha256").hexdigest()
+    for receipt in receipts:
+        try:
+            data = json.loads(receipt.read_text(encoding="utf-8"))
+            if data["pdf_sha256"] != digest or not data.get("manuscript_sha256"):
+                continue
+            if (library / "narration").is_dir():
+                with source.open("rb") as stream:
+                    prior = hashlib.file_digest(stream, "sha1").hexdigest()
+                if (library / "narration" / prior).is_dir():
+                    return None
+            job = Job(receipt.parent)
+            book, final = load_saved(job)
+            if fingerprint(book, final) == data["manuscript_sha256"]:
+                return job
+        except (BookTrError, OSError, KeyError, TypeError, ValueError):
+            continue  # Fall back to reading the actual PDF.
+    return None
 
 
 class _LazyOcrApi:
@@ -107,7 +143,8 @@ def _import_signature(job, config, kind):
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
     except OSError as exc:
         raise BookTrError("bad_pdf", "Audiobook source file is unavailable") from exc
-    settings = [SCHEMA_VERSION, ingest.EXTRACTION_VERSION, ingest.OCR_SYSTEM, ingest.ANCHOR_SYSTEM,
+    settings = ["native-narration-layout-v4", SCHEMA_VERSION, ingest.EXTRACTION_VERSION,
+                ingest.OCR_SYSTEM, ingest.ANCHOR_SYSTEM,
                 model_settings(config, config.model_draft)] if kind == "czech_pdf" else []
     return fingerprint("narration-source", _SOURCE_VERSION, kind, digest, job.title, *settings)
 
@@ -122,6 +159,28 @@ def _read_text(path: Path) -> str:
         raise BookTrError("bad_pdf", "Czech text must use UTF-8 or UTF-16 encoding") from exc
     except OSError as exc:
         raise BookTrError("bad_pdf", "Audiobook source text is unavailable") from exc
+
+
+def _printed_title(pages):
+    """Recognize an isolated, centered title leaf preceding a real chapter."""
+    if len(pages) < 2 or not all(isinstance(p, dict) for p in pages[:2]):
+        return None
+    first, second = pages[:2]
+    blocks = first.get("blocks", [])
+    if (len(blocks) != 1 or first.get("cover") or first.get("images") or first.get("footnotes")
+            or not second.get("blocks") or second["blocks"][0].get("type") != "heading"):
+        return None
+    block = blocks[0]
+    text = block.get("text", "").strip()
+    box = block.get("bbox")
+    if (block.get("type") != "paragraph" or not text or len(text) > 150 or "[[FN:" in text
+            or not box or not first.get("width") or not first.get("height")):
+        return None
+    x0, y0, x1, y1 = box
+    if (abs(x0 + x1 - first["width"]) < .08 * first["width"]
+            and .3 < (y0 + y1) / (2 * first["height"]) < .7 and y1 - y0 >= 18):
+        return text
+    return None
 
 
 def _import_owned(job) -> bool:
@@ -164,6 +223,8 @@ def prepare_source(job, config, progress_cb=None, pause_event=None, cancel_event
                 "text_fingerprint": fingerprint(book, final),
             }:
                 raise ValueError("Changed narration source checkpoint")
+            context.report("ingest", 1, 1)
+            context.report("segment", 1, 1)
             return book, final
         except (BookTrError, OSError, ValueError, TypeError, KeyError):
             # Rebuild only the independent import; completed speech checkpoints
@@ -182,7 +243,9 @@ def prepare_source(job, config, progress_cb=None, pause_event=None, cancel_event
     context.report("segment", 0, 1)
     # Explicit import is the user's language choice. Calling segment.run would
     # detect language, so use only its deterministic document constructor.
-    book = segment.build_book(pages, title=job.title, source_lang="cs")
+    printed_title = _printed_title(pages) if kind == "czech_pdf" else None
+    book = segment.build_book(pages[1:] if printed_title else pages,
+                              title=printed_title or job.title, source_lang="cs")
     final = source_entries(book)
     _validated_source(book, final)
     job.write_json("book.json", book)
@@ -213,13 +276,24 @@ def _saved_import_kind(job, book: dict, final: dict[str, str]) -> str | None:
     return None
 
 
-def run_saved(job, config, progress_cb=None, pause_event=None, cancel_event=None, *, provider=None):
-    """Narrate completed Czech text, retaining its translation or import origin."""
+def _checked_saved(job):
     book, final = load_saved(job)
     kind = _saved_import_kind(job, book, final)
     if _import_owned(job) and kind is None:
         raise BookTrError("bad_pdf", "Saved narration text no longer matches its original Czech source; "
                           "import the original Czech source again")
+    return book, final, kind
+
+
+def estimate_saved(job, config):
+    """Compute the remaining speech cost from the validated library copy."""
+    book, final, _ = _checked_saved(job)
+    return AudiobookService(job, config).estimate(book, final)
+
+
+def run_saved(job, config, progress_cb=None, pause_event=None, cancel_event=None, *, provider=None):
+    """Narrate completed Czech text, retaining its translation or import origin."""
+    book, final, kind = _checked_saved(job)
     job.set_progress(output_mode="audio_saved", audio_source_kind=kind or "translation", status="running")
     return AudiobookService(job, config, progress_cb=progress_cb, pause_event=pause_event,
                             cancel_event=cancel_event, provider=provider, output_mode="audio_saved").run(book, final)

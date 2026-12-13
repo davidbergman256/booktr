@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from .errors import BookTrError
+from .paths import desktop
 
 
 def app_dir() -> Path:
@@ -29,17 +30,18 @@ def app_dir() -> Path:
 class Config:
     openai_api_key: str = field(default="", repr=False)
     model_draft: str = "gpt-6-luna"
-    model_review: str = "gpt-6.1-sol"
+    model_review: str = "gpt-6-luna"
+    pin_models: bool = False
     helper_name: str = ""
     helper_phone: str = ""
     output_dir: str | None = None
     page_format: str = "a4"
     font_size: int = 14
     voice_mode: str = "normal"
-    translation_workers: int = 12
+    translation_workers: int | str = "auto"
     chunk_words: int = 1200
     api_timeout: float = 120.0
-    reasoning_effort: str = "low"
+    reasoning_effort: str = "none"
     draft_reasoning_effort: str = "none"
     google_cloud_project: str = ""
     google_credentials_file: str = ""
@@ -48,23 +50,27 @@ class Config:
     elevenlabs_api_key: str = field(default="", repr=False)
     elevenlabs_voice_id: str = ""
     elevenlabs_model: str = "eleven_v4"
-    audio_workers: int = 3
+    audio_workers: int | str = "auto"
     extra: dict = field(default_factory=dict)
 
     def __post_init__(self):
         # Older private configs may change the model without knowing its new
         # reasoning floor. Sol/Astra do not support the no-reasoning setting.
         for model, effort in ((self.model_draft, 'draft_reasoning_effort'), (self.model_review, 'reasoning_effort')):
-            if model.startswith(('gpt-6-sol', 'gpt-6.1-sol', 'gpt-6-astra')) and getattr(self, effort) in ('none', 'minimal'):
+            if not isinstance(model, str) or not model.strip():
+                raise ValueError("missing translation model")
+            if model.startswith("gpt-6") and ("-sol" in model or "-astra" in model) and getattr(self, effort) in ("none", "minimal"):
                 setattr(self, effort, 'low')
         if isinstance(self.font_size, bool) or not isinstance(self.font_size, int) or not 12 <= self.font_size <= 24:
             raise ValueError("font_size must be an integer from 12 to 24")
-        if self.voice_mode not in ("normal", "advanced"):
-            raise ValueError("voice_mode must be normal or advanced")
+        if self.voice_mode not in ("normal", "charon", "advanced", "flash"):
+            raise ValueError("voice_mode must be normal, charon, advanced or flash")
         if self.page_format not in ("a4", "a5"):
             raise ValueError("page_format must be a4 or a5")
-        for name, low, high in (("translation_workers", 1, 32), ("chunk_words", 200, 6000), ("audio_workers", 1, 8)):
+        for name, low, high in (("translation_workers", 1, 160), ("chunk_words", 200, 6000), ("audio_workers", 1, 8)):
             value = getattr(self, name)
+            if name in ("translation_workers", "audio_workers") and value == "auto":
+                continue
             if isinstance(value, bool) or not isinstance(value, int) or not low <= value <= high:
                 raise ValueError(f"{name} must be an integer from {low} to {high}")
         if not isinstance(self.api_timeout, (int, float)) or not 10 <= self.api_timeout <= 600:
@@ -74,15 +80,14 @@ class Config:
                 raise ValueError(f"invalid {name}")
 
     def require_translation(self) -> None:
-        if not self.openai_api_key or "VLOZTE" in self.openai_api_key:
+        if not isinstance(self.openai_api_key, str) or not self.openai_api_key.strip() or "VLOZTE" in self.openai_api_key:
             raise BookTrError("config", "openai_api_key missing")
 
     @property
     def output_path(self) -> Path:
         if self.output_dir:
             return Path(self.output_dir)
-        desktop = Path.home() / "Desktop"
-        return desktop if desktop.is_dir() else Path.home()
+        return desktop()
 
 
 def config_path() -> Path:
@@ -92,18 +97,18 @@ def config_path() -> Path:
 
 
 _TEMPLATE = {
-    "openai_api_key": "sk-SEM-VLOZTE-KLIC",
-    "model_draft": "gpt-6-luna",
-    "model_review": "gpt-6.1-sol",
+    "openai_api_key": "",
+    "model_draft": Config.model_draft,
+    "model_review": Config.model_review,
     "helper_name": "",
     "helper_phone": "",
     "output_dir": None,
     "page_format": "a4",
     "font_size": 14,
-    "voice_mode": "normal",
-    "translation_workers": 12,
+    "voice_mode": Config.voice_mode,
+    "translation_workers": Config.translation_workers,
     "chunk_words": 1200,
-    "reasoning_effort": "low",
+    "reasoning_effort": Config.reasoning_effort,
     "draft_reasoning_effort": "none",
     "google_cloud_project": "",
     "google_credentials_file": "",
@@ -112,7 +117,7 @@ _TEMPLATE = {
     "elevenlabs_api_key": "",
     "elevenlabs_voice_id": "",
     "elevenlabs_model": "eleven_v4",
-    "audio_workers": 3,
+    "audio_workers": Config.audio_workers,
 }
 
 
@@ -154,6 +159,19 @@ def load_config(validate: bool = True) -> Config:
 
     known = {f for f in Config.__dataclass_fields__ if f != "extra"}
     kwargs = {k: v for k, v in raw.items() if k in known}
+    # 0.2 wrote both model names even when the reader never chose one.
+    # Keep custom settings and allow an explicit pin without rewriting secrets.
+    if (not kwargs.get("pin_models") and kwargs.get("model_draft") == "gpt-6-luna"
+            and kwargs.get("model_review") in ("gpt-6.1-sol", "gpt-6.1-terra")
+            and kwargs.get("draft_reasoning_effort", "none") == "none"
+            and kwargs.get("reasoning_effort", "low") == "low"):
+        kwargs["model_review"] = Config.model_review
+        kwargs["reasoning_effort"] = Config.reasoning_effort
+        if kwargs.get("translation_workers") == 12:
+            kwargs["translation_workers"] = "auto"
+    for field_name in ("model_draft", "model_review"):
+        if kwargs.get(field_name) == "gpt5.4-mini":
+            kwargs[field_name] = "gpt-5.4-mini"
     env_fields = {
         "openai_api_key": "OPENAI_API_KEY", "google_cloud_project": "GOOGLE_CLOUD_PROJECT",
         "google_credentials_file": "GOOGLE_APPLICATION_CREDENTIALS",
@@ -172,9 +190,15 @@ def load_config(validate: bool = True) -> Config:
             prefs = json.loads(prefs_path.read_text(encoding="utf-8"))
             if not isinstance(prefs, dict):
                 raise ValueError("preferences must be an object")
+            # An early development build saved a removed voice choice. Keep
+            # the configured API narrator and the other reader preferences.
+            if prefs.get("voice_mode") == "offline":
+                prefs.pop("voice_mode")
             kwargs.update({k: prefs[k] for k in ("font_size", "voice_mode", "page_format") if k in prefs})
         except (OSError, ValueError) as exc:
             raise BookTrError("config", "unreadable reader preferences") from exc
+    if kwargs.get("voice_mode") == "offline":
+        kwargs.pop("voice_mode")
     try:
         cfg = Config(**kwargs, extra={k: v for k, v in raw.items() if k not in known})
     except (TypeError, ValueError) as exc:

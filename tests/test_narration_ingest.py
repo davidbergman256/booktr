@@ -218,11 +218,11 @@ Krátký konec.
     assert [page["text"] for page in pages] == ["Krátký začátek.", "", "Krátký konec."]
 
 
-def test_translation_mode_keeps_existing_short_page_transcription_policy(job, config):
+def test_translation_mode_reads_short_native_text_without_paid_ocr(job, config):
     _compile(job, '#set page(paper: "a5", margin: 18mm)\nKonec.')
     api = TranscriptionOnlyApi({1: {"blocks": [{"text": "Konec."}], "footnotes": [], "figures": []}})
     pages = ingest.run(_engine(job, config, api, narration_only=False))
-    assert len(api.calls) == 1
+    assert not api.calls
     assert pages[0]["text"] == "Konec."
 
 
@@ -253,3 +253,62 @@ Přesné znění již přeložené knihy má původní poznámku#footnote[Celé 
     assert [note["text"] for note in pages[0]["footnotes"]] == ["Celé původní znění poznámky autora."]
     assert "poznámku[[FN:fn-p0001-001]]." in pages[0]["text"]
     assert pages[0]["warnings"] == []
+
+
+def test_printed_book_and_saved_translation_have_the_same_narration(job, config, tmp_path):
+    from booktr.audio.providers import GoogleProvider, ElevenLabsProvider
+    from booktr.audio.service import _plan
+    from booktr.audio.sources import prepare_source
+    from booktr.engine import typeset
+    from booktr.engine.validation import source_entries
+    from booktr.state import Job
+
+    config.output_dir = str(tmp_path / "export")
+    Image.new("RGB", (200, 90), "#28642f").save(job.dir / "park.png")
+    book = {
+        "title": "Ranní vycházka", "source_lang": "cs",
+        "chapters": [{"id": "ch01", "heading": "První kapitola", "paragraphs": [
+            {"id": "a", "text": "Půjdete-li kolem parku[[FN:x]][[FN:y]], uvidíte starou bránu. "
+                                "K ní vede dlouhá cesta mezi vysokými stromy."},
+            {"id": "pic", "text": "Brána do parku"},
+            {"id": "b", "text": "Podél parku[[FN:x]] vede úzká stezka. "
+                                "Každého rána po ní chodím se svým psem."}]}],
+        "footnotes": [{"id": "x", "text": "Park založili v roce 1840.", "source_page": 1},
+                      {"id": "y", "text": "Dnes je přístupný veřejnosti.", "source_page": 1}],
+        "images": [{"id": "park", "path": "park.png", "source_page": 1, "bbox": [70, 100, 270, 190],
+                    "after_paragraph": "a", "caption_id": "pic"}],
+    }
+    final = source_entries(book)
+    job.write_json("book.json", book)
+    job.write_json("final.json", final)
+    pdf = typeset.run(Engine(job, None, config))
+    imported = Job.from_pdf(pdf, base_dir=tmp_path / "narration")
+    imported.set_progress(audio_source_kind="czech_pdf")
+    rebuilt, spoken = prepare_source(imported, config)
+    assert rebuilt["title"] == book["title"]
+    assert len(rebuilt["chapters"]) == 1 and len(rebuilt["footnotes"]) == 2
+    assert rebuilt["images"][0]["caption_id"]
+    for factory in (GoogleProvider, ElevenLabsProvider):
+        provider = factory(config)
+        try:
+            assert _plan(rebuilt, spoken, provider) == _plan(book, final, provider)
+        finally:
+            provider.close()
+
+
+def test_typst_hyphenation_preserves_czech_compounds_and_page_breaks():
+    from booktr.engine.document import extract_layout
+
+    def page(lines, index):
+        chars = [{"text": c, "x0": 50 + i * 6, "x1": 56 + i * 6, "size": 12,
+                  "top": 50 + j * 16, "bottom": 62 + j * 16}
+                 for j, line in enumerate(lines) for i, c in enumerate(line)]
+        return {"index": index, **extract_layout(chars, 420, 600, index,
+                                                  narration_only=True, typst_text=True)}
+
+    first = page(["Cestu\u00ad", "jete\u00ad", "\u00adli s patnácti\u00ad ", "či šestnácti dětmi, zkus\u00ad"], 1)
+    second = page(["te\u00adli to bez přípravy", "—bude to těžké."], 2)
+    book = build_book([first, second], "Příběh", "cs")
+    [paragraph] = book["chapters"][0]["paragraphs"]
+    assert paragraph["text"] == "Cestujete-li s patnácti- či šestnácti dětmi, zkuste-li to bez přípravy—bude to těžké."
+    assert paragraph["source_pages"] == [1, 2]

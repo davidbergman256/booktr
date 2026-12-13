@@ -1,0 +1,558 @@
+{
+  "same_349_pages": {
+    "source_pdf_sha256": "b6fe24b6a00d800861e60a44cad1d7071def8c539b7191c47189007c42878ac1",
+    "source_code_sha256": "5c64e1e11c7e6bb4673f5c3f4f705beef4722b28cd7afec79f7c2dbbb3e7e0d4",
+    "cached_chunk_files_at_start": 0,
+    "status": "done",
+    "elapsed_seconds": 34.011,
+    "source_words": 121733,
+    "source_pages": 349,
+    "chapters": 62,
+    "paragraphs": 2199,
+    "chunks": 177,
+    "final_entries": 2261,
+    "footnotes": 0,
+    "images": 0,
+    "original_cover": false,
+    "model_draft": "gpt-6-luna",
+    "model_review": "gpt-6-luna",
+    "draft_reasoning_effort": "none",
+    "review_reasoning_effort": "none",
+    "workers": "auto",
+    "peak_requests": 160,
+    "api_calls": 440,
+    "stage_timings": {
+      "ingest": 0.662,
+      "segment": 0.038,
+      "stylesheet": 6.294,
+      "translate": 26.346,
+      "merge": 0.019,
+      "typeset": 0.632
+    },
+    "usage": {
+      "estimated_usd": 0.2607742,
+      "input_tokens": 1100682,
+      "output_tokens": 301412,
+      "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+      "by_stage": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "REVIEW",
+          "calls": 237,
+          "input": 617042,
+          "output": 66501,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0949547
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "STYLESHEET",
+          "calls": 24,
+          "input": 154550,
+          "output": 3699,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0173045
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "STYLE_REDUCE",
+          "calls": 1,
+          "input": 3632,
+          "output": 213,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0004697
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "TRANSLATE",
+          "calls": 178,
+          "input": 325458,
+          "output": 230999,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.1480453
+        }
+      ]
+    }
+  },
+  "illustrated_novel": {
+    "source_pdf_sha256": "7a3ee3c841f4f63dcb653a162c38c7e8a8194adc2872008fc0ac5dfe5e244f0e",
+    "source_code_sha256": "84a2f10f20278a19f38d42a42432b000ed287bd0532c3259b19e6ad6263bc4ab",
+    "cached_chunk_files_at_start": 0,
+    "status": "done",
+    "elapsed_seconds": 30.375,
+    "source_words": 121607,
+    "source_pages": 364,
+    "chapters": 61,
+    "paragraphs": 2072,
+    "chunks": 176,
+    "final_entries": 2134,
+    "footnotes": 0,
+    "images": 33,
+    "original_cover": false,
+    "model_draft": "gpt-6-luna",
+    "model_review": "gpt-6-luna",
+    "draft_reasoning_effort": "none",
+    "review_reasoning_effort": "none",
+    "workers": "auto",
+    "peak_requests": 160,
+    "api_calls": 436,
+    "stage_timings": {
+      "ingest": 2.738,
+      "segment": 0.035,
+      "stylesheet": 6.122,
+      "translate": 20.457,
+      "merge": 0.018,
+      "typeset": 0.984
+    },
+    "usage": {
+      "estimated_usd": 0.2577417,
+      "input_tokens": 1094952,
+      "output_tokens": 296493,
+      "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+      "by_stage": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "REVIEW",
+          "calls": 235,
+          "input": 615615,
+          "output": 64751,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.093937
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "STYLESHEET",
+          "calls": 24,
+          "input": 152999,
+          "output": 3791,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0171954
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "STYLE_REDUCE",
+          "calls": 1,
+          "input": 3724,
+          "output": 226,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0004854
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "TRANSLATE",
+          "calls": 176,
+          "input": 322614,
+          "output": 227725,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.1461239
+        }
+      ]
+    },
+    "prepared_source_archive_sha256": "1e49bde60e809d75acf76239029758723c543de287d6303f5d942d302d8b8488",
+    "verified_pdf": {
+      "pages": 259,
+      "images": 33,
+      "captions": 7,
+      "characters": 496960,
+      "footnotes": 0,
+      "links": 0,
+      "art_match_count": 33,
+      "max_visual_difference": 1.906,
+      "translated_captions": 7,
+      "sha256": "0aabc263bafd7585c0e9cfd2467503586ce1bc2310df465cc7d5a6a203b0947e"
+    },
+    "proofreading": "The final PDF includes one manual agreement correction in chapter 33 after review."
+  },
+  "three_chapters": {
+    "source_pdf_sha256": "86e33cf73e4975a4befc9cdbdc474e8f53db18716e40242dc9284a83b6dda592",
+    "source_code_sha256": "0ceed610304fee4f0ba32c2ae9696bfdb9016b0e39f1afe95b084ffecf3d0cc8",
+    "cached_chunk_files_at_start": 0,
+    "status": "done",
+    "elapsed_seconds": 10.829,
+    "source_words": 3360,
+    "source_pages": 12,
+    "chapters": 3,
+    "paragraphs": 77,
+    "chunks": 13,
+    "final_entries": 81,
+    "footnotes": 0,
+    "images": 0,
+    "original_cover": false,
+    "model_draft": "gpt-6-luna",
+    "model_review": "gpt-6-luna",
+    "draft_reasoning_effort": "none",
+    "review_reasoning_effort": "none",
+    "workers": "auto",
+    "peak_requests": 13,
+    "api_calls": 29,
+    "stage_timings": {
+      "ingest": 0.157,
+      "segment": 0.002,
+      "stylesheet": 3.258,
+      "translate": 7.319,
+      "merge": 0.003,
+      "typeset": 0.083
+    },
+    "usage": {
+      "estimated_usd": 0.0085036,
+      "input_tokens": 39671,
+      "output_tokens": 9073,
+      "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+      "by_stage": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "REVIEW",
+          "calls": 15,
+          "input": 21511,
+          "output": 2422,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0033621
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "STYLESHEET",
+          "calls": 1,
+          "input": 4472,
+          "output": 213,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0005537
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "TRANSLATE",
+          "calls": 13,
+          "input": 13688,
+          "output": 6438,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0045878
+        }
+      ]
+    }
+  },
+  "translated_notes": {
+    "source_pdf_sha256": "27e62ca07e5f0adbf7c2c924b61ec310513fea882812075845395736176807b6",
+    "source_code_sha256": "84a2f10f20278a19f38d42a42432b000ed287bd0532c3259b19e6ad6263bc4ab",
+    "cached_chunk_files_at_start": 0,
+    "status": "done",
+    "elapsed_seconds": 4.973,
+    "source_words": 163,
+    "source_pages": 2,
+    "chapters": 2,
+    "paragraphs": 8,
+    "chunks": 1,
+    "final_entries": 14,
+    "footnotes": 3,
+    "images": 2,
+    "original_cover": false,
+    "model_draft": "gpt-6-luna",
+    "model_review": "gpt-6-luna",
+    "draft_reasoning_effort": "none",
+    "review_reasoning_effort": "none",
+    "workers": "auto",
+    "peak_requests": 1,
+    "api_calls": 2,
+    "stage_timings": {
+      "ingest": 0.127,
+      "segment": 0.001,
+      "stylesheet": 0.0,
+      "translate": 4.734,
+      "merge": 0.003,
+      "typeset": 0.101
+    },
+    "usage": {
+      "estimated_usd": 0.0004791,
+      "input_tokens": 2131,
+      "output_tokens": 532,
+      "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+      "by_stage": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "REVIEW",
+          "calls": 1,
+          "input": 1253,
+          "output": 40,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0001453
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "TRANSLATE",
+          "calls": 1,
+          "input": 878,
+          "output": 492,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0003338
+        }
+      ]
+    },
+    "verified_pdf": {
+      "pages": 3,
+      "images": 2,
+      "captions": 2,
+      "characters": 774,
+      "footnotes": 3,
+      "links": 5,
+      "art_match_count": 2,
+      "max_visual_difference": 0.555,
+      "translated_captions": 2,
+      "sha256": "4f213d1db563e081c4392958e591fe781242467790c3f18113781793a7fc68ac"
+    }
+  },
+  "czech_scan": {
+    "source_pdf_sha256": "383d37ae2ee04ba7ad2ba2e7a41bf74bc0a3b66957545176a3e199fbd8cb93d4",
+    "source_code_sha256": "84a2f10f20278a19f38d42a42432b000ed287bd0532c3259b19e6ad6263bc4ab",
+    "cached_chunk_files_at_start": 0,
+    "status": "done",
+    "elapsed_seconds": 6.897,
+    "source_words": 174,
+    "source_pages": 3,
+    "chapters": 2,
+    "paragraphs": 5,
+    "chunks": 3,
+    "final_entries": 11,
+    "footnotes": 3,
+    "images": 4,
+    "original_cover": true,
+    "model_draft": "gpt-6-luna",
+    "model_review": "gpt-6-luna",
+    "draft_reasoning_effort": "none",
+    "review_reasoning_effort": "none",
+    "workers": "auto",
+    "peak_requests": 3,
+    "api_calls": 4,
+    "stage_timings": {
+      "ingest": 6.266,
+      "segment": 0.53,
+      "stylesheet": 0.001,
+      "translate": 0.001,
+      "merge": 0.001,
+      "typeset": 0.09
+    },
+    "usage": {
+      "estimated_usd": 0.0015209,
+      "input_tokens": 10874,
+      "output_tokens": 867,
+      "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+      "by_stage": [
+        {
+          "model": "gpt-6-luna",
+          "stage": "LANG",
+          "calls": 1,
+          "input": 422,
+          "output": 4,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 4.42e-05
+        },
+        {
+          "model": "gpt-6-luna",
+          "stage": "OCR",
+          "calls": 3,
+          "input": 10452,
+          "output": 863,
+          "cached": 0,
+          "cache_write": 0,
+          "estimated_usd": 0.0014767
+        }
+      ]
+    },
+    "verified_pdf": {
+      "pages": 4,
+      "images": 2,
+      "captions": 1,
+      "characters": 1051,
+      "footnotes": 3,
+      "links": 4,
+      "sha256": "c03e38fcc9b8b3aa1ce4c6eddfee5bd6893b226d4606a1c207711b10ac944866"
+    }
+  },
+  "packaged_notes": {
+    "estimated_usd": 0.0005263,
+    "input_tokens": 2133,
+    "output_tokens": 626,
+    "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+    "by_stage": [
+      {
+        "model": "gpt-6-luna",
+        "stage": "REVIEW",
+        "calls": 1,
+        "input": 1255,
+        "output": 132,
+        "cached": 0,
+        "cache_write": 0,
+        "estimated_usd": 0.0001915
+      },
+      {
+        "model": "gpt-6-luna",
+        "stage": "TRANSLATE",
+        "calls": 1,
+        "input": 878,
+        "output": 494,
+        "cached": 0,
+        "cache_write": 0,
+        "estimated_usd": 0.0003348
+      }
+    ],
+    "elapsed_seconds": 5.718,
+    "publication": {
+      "input_sha256": "57547edac25e29bd5f175036c338929e6ebc346a75a8147ebca6158bba4b9752",
+      "pdf_sha256": "ce33c677980d7e1a6b1d89f9b27bc17106ade3e9f3d9f4f55c665a712ebdc415",
+      "pages": 3,
+      "images": 2,
+      "captions": 2,
+      "characters": 765,
+      "footnotes": 3,
+      "links": 5
+    }
+  },
+  "packaged_illustrated_opening": [
+    {
+      "wall": 15.915,
+      "stage": "translate",
+      "source_pages": 15,
+      "entries": 93,
+      "chapters": 3,
+      "source_words": 3376,
+      "checks": {
+        "pages": 12,
+        "images": 7,
+        "captions": 7,
+        "characters": 13418,
+        "footnotes": 0,
+        "links": 0
+      },
+      "usage": {
+        "estimated_usd": 0.0087139,
+        "input_tokens": 40234,
+        "output_tokens": 9381,
+        "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+        "by_stage": [
+          {
+            "model": "gpt-6-luna",
+            "stage": "REVIEW",
+            "calls": 15,
+            "input": 21992,
+            "output": 2627,
+            "cached": 0,
+            "cache_write": 0,
+            "estimated_usd": 0.0035127
+          },
+          {
+            "model": "gpt-6-luna",
+            "stage": "STYLESHEET",
+            "calls": 1,
+            "input": 4439,
+            "output": 202,
+            "cached": 0,
+            "cache_write": 0,
+            "estimated_usd": 0.0005449
+          },
+          {
+            "model": "gpt-6-luna",
+            "stage": "TRANSLATE",
+            "calls": 13,
+            "input": 13803,
+            "output": 6552,
+            "cached": 0,
+            "cache_write": 0,
+            "estimated_usd": 0.0046563
+          }
+        ],
+        "elapsed_seconds": 15.765
+      },
+      "source_pdf_sha256": "f1d890b72b7426d592bd4ad18eb8ef9306483b027438a9c8450ed23f63d6952f",
+      "pdf_sha256": "44617584ac7a10e3a4abd85833f75105ea21c1086a6fa3b4766b407b55106304"
+    },
+    {
+      "wall": 0.09,
+      "stage": "reprint",
+      "source_pages": 15,
+      "entries": 93,
+      "chapters": 3,
+      "source_words": 3376,
+      "checks": {
+        "pages": 12,
+        "images": 7,
+        "captions": 7,
+        "characters": 13418,
+        "footnotes": 0,
+        "links": 0
+      },
+      "usage": {
+        "estimated_usd": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+        "by_stage": [],
+        "elapsed_seconds": 0.014
+      },
+      "source_pdf_sha256": "f1d890b72b7426d592bd4ad18eb8ef9306483b027438a9c8450ed23f63d6952f",
+      "pdf_sha256": "44617584ac7a10e3a4abd85833f75105ea21c1086a6fa3b4766b407b55106304"
+    },
+    {
+      "wall": 0.427,
+      "stage": "largeprint",
+      "source_pages": 15,
+      "entries": 93,
+      "chapters": 3,
+      "source_words": 3376,
+      "checks": {
+        "pages": 40,
+        "images": 7,
+        "captions": 7,
+        "characters": 13418,
+        "footnotes": 0,
+        "links": 0
+      },
+      "usage": {
+        "estimated_usd": 0,
+        "input_tokens": 0,
+        "output_tokens": 0,
+        "basis": "Reported tokens, Standard short context, USD, 2026-12-12",
+        "by_stage": [],
+        "elapsed_seconds": 0.308
+      },
+      "source_pdf_sha256": "f1d890b72b7426d592bd4ad18eb8ef9306483b027438a9c8450ed23f63d6952f",
+      "pdf_sha256": "9c3afae5030b854bc2e56821921cf44907589e1c0cf80a2918d79d4dd896d6fa"
+    }
+  ],
+  "footnote_layout_tests": {
+    "paper_sizes": [
+      "a4",
+      "a5"
+    ],
+    "font_sizes_pt": [
+      12,
+      13,
+      14,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24
+    ],
+    "runs": 26,
+    "pages": 488,
+    "links": 1248,
+    "adjacent_notes_flowing_to_next_page": 11,
+    "notes_before_first_reference": 0
+  }
+}

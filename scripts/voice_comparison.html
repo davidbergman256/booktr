@@ -1,0 +1,254 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<link rel="icon" href="data:,">
+<title>Hlasy audioknih | BookTr</title>
+<style>
+:root{
+  --ink:#103a37;--text:#395b57;--leaf:#0b6556;--paper:#f9fbf8;--rule:#ccdcd5;--sun:#ffdc8e;
+  font:18px/1.45 'Segoe UI', 'Helvetica Neue', Arial, sans-serif;color:var(--ink);background:var(--paper)
+}
+*{box-sizing:border-box}
+body{margin:0 auto;padding:28px 5vw 30px;max-width:1336px}
+button,a,select{font:inherit;cursor:pointer;touch-action:manipulation;color:inherit}
+button{border:0;padding:0;background:none}
+:focus-visible{outline:3px solid #ac5200;outline-offset:4px}
+header,.brand,.rate,nav,.row,.info,footer{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:12px}
+.brand{gap:10px;font-size:1.38rem;font-weight:700;letter-spacing:-.7px}
+.rate{gap:10px;font-size:.94rem;color:var(--text)}
+select{font-weight:600;background:transparent;padding:8px 10px;border-radius:8px;border:1px solid #9bb7ab;color:var(--ink)}
+h1,h2,blockquote{font-family:Georgia,'Palatino Linotype',serif;font-weight:normal}
+h1{margin:35px 0 10px;font-size:clamp(2.5rem,5.1vw,4rem);letter-spacing:-.045em;line-height:1.15}
+.intro{margin:0 0 24px;color:var(--text);font-size:1.07rem}
+nav{gap:30px;border-bottom:1px solid var(--rule);margin-bottom:26px}
+nav button{padding:12px 1px 13px;color:var(--text);border-bottom:4px solid transparent;font-weight:600}
+nav button[aria-pressed=true]{border-color:var(--leaf);color:var(--leaf)}
+nav button:hover{text-decoration:underline}
+.content{display:grid;grid-template-columns:minmax(290px,.8fr) 1.4fr;gap:clamp(28px,5vw,74px)}
+article{border-radius:3px 12px 12px 3px;background:var(--ink);color:white;overflow:hidden;display:flex;flex-direction:column;min-height:382px;position:relative}
+article:after{content:"";display:block;position:absolute;inset:0 auto 0 9px;width:1px;background:#ffffff42}
+h2{font-size:clamp(1.5rem,2.5vw,1.83rem);margin:28px 22px 16px 35px;line-height:1.2;color:var(--sun)}
+blockquote{font-size:clamp(1.04rem,1.52vw,1.19rem);line-height:1.52;margin:0 27px 10px 35px;text-wrap:pretty}
+#view{margin-top:auto;display:block;width:100%;height:auto}
+#tracks{align-self:center}
+.row{gap:20px;min-height:112px;padding:12px 0}
+.row+.row{border-top:1px solid var(--rule)}
+.play{display:grid;flex-shrink:0;place-items:center;width:64px;height:64px;border-radius:50%;background:var(--leaf);color:white}
+.play:hover{background:var(--ink)}
+.play svg{width:28px;height:28px}
+.is-playing .play{color:var(--ink);background:var(--sun)}
+.details{flex:1;min-width:0}
+.info{gap:4px 10px;flex-wrap:wrap}
+strong{font-size:1.25rem;letter-spacing:-.5px}
+.model{font-size:.96rem;color:var(--text)}
+time{font-size:.9rem;margin-left:auto;font-variant-numeric:tabular-nums;font-weight:600}
+.wave{position:relative;margin:5px 0 0;height:44px;display:flex;align-items:center;gap:2px}
+.bar{height:var(--height);background:#89aba0;flex:1;min-width:0;border-radius:4px;pointer-events:none}
+.heard{background:var(--leaf)}
+input{position:absolute;inset:0;width:100%;height:100%;margin:0;cursor:pointer;opacity:0}
+.wave:focus-within{outline:2px solid var(--leaf);outline-offset:2px;border-radius:2px}
+.wave:hover .bar:not(.heard){background:#638f84}
+footer{font-size:.92rem;color:var(--text);margin-top:22px}
+footer p{margin:0}
+#download{padding:10px 0;color:var(--leaf);font-weight:600}
+#message{margin:0;color:#8c321d}
+[hidden]{display:none}
+@media(max-width:920px){
+  body{padding:20px 4vw}
+  .content{gap:26px;grid-template-columns: minmax(255px,.75fr) 1.25fr}
+  .row{gap:12px}
+  .play{width:54px;height:54px}
+  .model{font-size:.88rem}
+  .wave{gap:1.5px}
+}
+@media(max-width:780px){
+  body{padding:16px 5vw 28px}
+  h1{margin-top:24px;font-size:2.36rem}
+  .brand{font-size:1.2rem;gap:7px}
+  .intro{font-size:1rem;margin-bottom:10px}
+  .rate{font-size:.85rem;gap:6px}
+  .content{display:flex;flex-direction:column-reverse;gap:14px}
+  nav{justify-content:space-between;gap:10px;margin:0 0 6px}
+  nav button{font-size:.93rem;line-height:1.3;flex:1;align-self:stretch}
+  #tracks{width:100%}
+  .row{min-height:90px;padding:8px 0}
+  .info{gap:0 8px}
+  .wave{margin:1px 0 0}
+  article{min-height:0}
+  #view{max-height:165px}
+  footer{align-items:start;flex-direction:column;margin-top:14px}
+}
+@media(max-width:520px){
+  .model{width:100%;order:2;font-size:.88rem}
+  .row{gap:14px}
+  .wave{gap:1px;height:40px}
+  .info{line-height:1.25}
+  .brand svg{width:34px}
+  h1{font-size:2.02rem}
+  strong{font-size:1.15rem}
+  .wave .bar{max-height:28px}
+  nav button{font-size:.87rem}
+}
+</style>
+<header>
+  <div class="brand"><svg width="42" height="35" viewBox="0 0 42 35" aria-hidden="true" fill="none" stroke="#0b6556" stroke-width="3.3" stroke-linecap="round">
+    <path d="M3 9v18l13 4M39 9v18l-13 4M9 12v10M15 7v18M21 3v26M27 9v15M33 12v10"/>
+  </svg>BookTr</div>
+  <label class="rate">Rychlost
+    <select id="rate" aria-label="Rychlost přehrávání"><option value="0.8">0,8×</option><option selected value="1">1×</option><option value="1.15">1,15×</option><option value="1.3">1,3×</option><option value="1.5">1,5×</option></select>
+  </label>
+</header>
+<main>
+  <h1>Vyberte si hlas</h1>
+  <p class="intro">Poslechněte si stejný příběh v různých podáních. Všechny nahrávky jsou zdarma.</p>
+  <nav aria-label="Vyberte nahrávku"></nav>
+  <div class="content">
+    <article aria-label="Úryvek z knihy">
+      <h2></h2><blockquote></blockquote>
+      <svg id="view" viewBox="0 0 400 152" role="img" aria-label="Venkovské sídlo za soumraku" preserveAspectRatio="xMidYMax slice">
+        <defs>
+          <pattern id="etch" patternUnits="userSpaceOnUse" width="5" height="5" patternTransform="rotate(22)"><path d="M1 0v6" stroke="#66968a" stroke-width="1.5"/></pattern>
+          <g id="tree"><path fill="#529585" d="M0 0C-22-7-9-74 0-92C12-70 19-9 0 0Z"/><path d="M0 7V-70M0-18l-8-12M0-30l6-10M0-46l-5-9" fill="none" stroke="#103a37" stroke-width="2"/></g>
+          <g id="window"><path fill="#ffdc8e" d="M0 0h6v12H0z"/><path d="M3 0v12M0 5h6" stroke="#103a37" stroke-width=".9"/></g>
+          <g id="wing"><path fill="#92bfb0" d="M0 0h61v41H0z"/><path fill="url(#etch)" d="M-7 0 4-17h54L69 0Z"/><path d="M-7 0 4-17h54L69 0Z" stroke="#92bfb0" fill="none"/><use href="#window" x="9" y="5"/><use href="#window" x="25" y="5"/><use href="#window" x="41" y="5"/><use href="#window" x="9" y="23"/><use href="#window" x="25" y="23"/><use href="#window" x="41" y="23"/></g>
+        </defs>
+        <circle cx="308" cy="51" r="29" fill="#ffdc8e"/>
+        <path fill="none" stroke="#b4d2bb" stroke-width="2" d="M100 35q6-2 11 5q2-8 10-9M125 20q4 0 8 4q1-6 7-7M83 23q5 0 7 4q2-6 8-7"/>
+        <path fill="#326b61" d="M0 82Q104 46 188 83Q242 113 400 60V154H0Z"/>
+        <path fill="url(#etch)" d="M0 86Q104 52 188 89Q242 119 400 66V154H0Z"/>
+        <use href="#tree" transform="translate(61 114) scale(.9)"/><use href="#tree" transform="translate(90 110) scale(.63)"/>
+        <use href="#tree" transform="translate(346 113) scale(.95)"/><use href="#tree" transform="translate(375 118) scale(1.2)"/>
+        <path fill="#103a37" d="M131 65h18V43h-11v16M253 65h18V44h-11v16"/>
+        <use href="#wing" x="115" y="76"/><use href="#wing" x="224" y="76"/>
+        <path d="M168 115V64l32-23 32 23v51" fill="#c0dccc"/>
+        <path d="M160 65l40-29 40 29Z" fill="#103a37" stroke="#c0dccc" stroke-width="2"/>
+        <circle cx="200" cy="53" r="5" fill="#ffdc8e"/>
+        <use href="#window" x="178" y="72"/><use href="#window" x="197" y="72"/><use href="#window" x="216" y="72"/>
+        <use href="#window" x="178" y="93"/><use href="#window" x="216" y="93"/>
+        <path fill="#103a37" d="M193 116v-18a7 7 0 0 1 14 0v18ZM0 121q90-16 198-10t202-7v48H0Z"/>
+        <path fill="#8fc1ad" d="M172 152q-47-12 24-26t0-15h12q57 7-6 21t21 20"/>
+        <path d="M0 132q84-21 159-12M0 142q61-19 142-14M0 152q60-15 135-16M250 126q71-3 150 15M240 134q96 5 160 21M258 118q66-2 142 12" stroke="#51877a" fill="none" stroke-width="2"/>
+      </svg>
+    </article>
+    <section id="tracks" aria-label="Hlasy pro vybranou nahrávku"></section>
+  </div>
+  <p role="alert" id="message"></p>
+</main>
+<footer>
+  <p>Vybraný hlas nastavíte v BookTr v části Nastavení → Hlas audioknihy.</p>
+  <a id="download" hidden>Uložit nahrávku</a>
+</footer>
+<noscript>Pro přehrání otevřete soubor v prohlížeči se zapnutým JavaScriptem.</noscript>
+<script type="application/json" id="data">/*RECORDINGS*/</script>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const library = JSON.parse($("#data").textContent);
+$("#data").remove();
+const rate = $("#rate"), download = $("#download"), player = new Audio();
+const play = '<svg viewBox="0 0 30 30" aria-hidden="true"><path fill="currentColor" d="M8 3L27 15 8 27Z"/></svg>';
+const pause = '<svg viewBox="0 0 30 30" aria-hidden="true"><path fill="currentColor" d="M6 4h6v22H6zM18 4h6v22h-6z"/></svg>';
+let current = null;
+function clock(seconds){
+  const t = Math.floor(seconds);
+  return Math.floor(t/60)+":"+String(t%60).padStart(2,"0");
+}
+function update(row){
+  const live = current === row && !player.paused;
+  const {track,btn,seek,clockLabel,el} = row;
+  el.classList.toggle("is-playing",live);
+  if (btn.dataset.live !== String(live)){
+    btn.dataset.live=String(live);
+    btn.innerHTML = live ? pause : play;
+    btn.setAttribute("aria-label", (live ? "Pozastavit " : "Přehrát ") + track.narrator + ", "+track.model);
+  }
+  const t = row.seconds;
+  clockLabel.textContent = (t>0 ? clock(t)+" / " : "")+clock(track.seconds);
+  seek.value = t;
+  seek.setAttribute("aria-valuetext",clock(t)+" z "+clock(track.seconds));
+  row.bars.forEach((b,i)=>b.classList.toggle("heard", i < row.bars.length*t/track.seconds));
+}
+function stop(){
+  if (!current) return;
+  player.pause();
+  const saved=current;
+  current=null;
+  update(saved);
+}
+function start(row){
+  if(row.seconds>=row.track.seconds-.1) row.seconds=0;
+  if (current !== row){
+    stop();
+    current=row;
+    player.src=row.track.uri;
+    download.href=row.track.uri;
+    download.download=row.track.name;
+    download.hidden=false;
+  }
+  $("#message").textContent="";
+  player.playbackRate = Number(rate.value);
+  player.currentTime = row.seconds;
+  player.play().catch(error=>{
+    if (current === row && error.name !== "AbortError"){
+      $("#message").textContent="Soubor se nepodařilo přehrát. Klikněte na Uložit nahrávku a otevřete ji v přehrávači.";
+      update(row);
+    }
+  });
+}
+player.ontimeupdate=()=>{
+  if (current && player.readyState>0){
+    current.seconds=Math.min(player.currentTime,current.track.seconds);
+    update(current);
+  }
+};
+player.onplay=player.onpause=()=>{if(current) update(current)};
+player.onended=()=>{if(current){current.seconds=0;update(current)}};
+rate.onchange=()=>{player.playbackRate=Number(rate.value)};
+function show(story){
+  stop();
+  download.hidden=true;
+  $("#message").textContent="";
+  document.querySelectorAll("nav button").forEach((b,i)=>b.setAttribute("aria-pressed",library[i]===story));
+  $("h2").textContent=story.title;
+  $("blockquote").textContent=story.text;
+  $("#tracks").replaceChildren();
+  for(const track of story.tracks){
+    const el=document.createElement("div");
+    el.className="row";
+    el.innerHTML='<button class="play"></button><div class="details"><div class="info"><strong></strong><span class="model"></span><time></time></div><div class="wave"><input type="range" min="0" step="0.1"></div></div>';
+    el.querySelector("strong").textContent=track.narrator;
+    el.querySelector(".model").textContent=track.model;
+    const wave=el.querySelector(".wave"), seek=el.querySelector("input"), btn=el.querySelector("button");
+    const bars=track.levels.map(h=>{
+      const b=document.createElement("span");
+      b.className="bar";
+      b.style.setProperty("--height",h+"px");
+      wave.append(b);
+      return b;
+    });
+    seek.max=track.seconds;
+    seek.setAttribute("aria-label","Poloha v nahrávce "+track.narrator+", "+track.model);
+    const row={track,btn,seek,bars,el,seconds:0,clockLabel:el.querySelector("time")};
+    seek.oninput=()=>{
+      row.seconds=Number(seek.value);
+      if(row===current) player.currentTime=row.seconds;
+      update(row);
+    };
+    btn.onclick=()=>current===row && !player.paused ? player.pause() : start(row);
+    $("#tracks").append(el);
+    update(row);
+  }
+}
+$("nav").hidden=library.length===1;
+library.forEach(story=>{
+  const b=document.createElement("button");
+  b.textContent=story.tab;
+  b.onclick=()=>show(story);
+  $("nav").append(b);
+});
+show(library[0]);
+</script>
+</html>

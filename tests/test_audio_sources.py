@@ -361,3 +361,69 @@ def test_regular_saved_translation_can_narrate_corrected_czech_prose(job, tmp_pa
     run_saved(job, Config(output_dir=str(tmp_path)), provider=narrator)
     assert "Řeka byla tmavě modrá." in " ".join(narrator.calls)
     assert job.progress()["audio_source_kind"] == "translation"
+
+
+def test_published_pdf_reopens_only_exact_manuscript_and_keeps_prior_import(tmp_path, monkeypatch):
+    from booktr.audio.sources import published_translation
+    from booktr.engine import Engine, typeset
+    from booktr.state import Job
+
+    library = tmp_path / "jobs"
+    job = Job(library / ("a" * 40))
+    _, final = translated_source(job)
+    config = Config(output_dir=str(tmp_path))
+    pdf = typeset.run(Engine(job, None, config))
+    copy = tmp_path / "Přejmenovaná kopie.pdf"
+    copy.write_bytes(pdf.read_bytes())
+    before = job.progress()
+    assert published_translation(copy, library).dir == job.dir
+    assert before == job.progress()
+
+    copy.write_bytes(pdf.read_bytes() + b"\n% edited")
+    assert published_translation(copy, library) is None
+    copy.write_bytes(pdf.read_bytes())
+    job.write_json("final.json", {**final, "ch01-p002": "Řeka byla zelená."})
+    assert published_translation(copy, library) is None
+    job.write_json("final.json", final)
+    receipt = job.read_json("publication.json")
+    job.write_json("publication.json", {k: v for k, v in receipt.items() if k != "manuscript_sha256"})
+    assert published_translation(copy, library) is None
+    monkeypatch.setattr(typeset, "compile_typ", lambda *_: pytest.fail("recompiled a verified PDF"))
+    typeset.run(Engine(job, None, config))
+    assert published_translation(copy, library).dir == job.dir
+
+    imported = Job.from_pdf(copy, base_dir=library / "narration")
+    imported.set_progress(audio_source_kind="czech_pdf", status="running")
+    assert published_translation(copy, library) is None
+    assert imported.progress()["status"] == "running"
+
+
+def test_cli_reopening_printed_book_reuses_paid_checkpoints_without_pdf_extraction(
+        tmp_path, monkeypatch, capsys):
+    import sys
+    import booktr.config
+    import booktr.state
+    from booktr import __main__ as cli
+    from booktr.engine import Engine, typeset
+    from booktr.state import Job
+
+    library = tmp_path / "jobs"
+    job = Job(library / ("9" * 40))
+    translated_source(job)
+    cfg = Config(output_dir=str(tmp_path))
+    pdf = typeset.run(Engine(job, None, cfg))
+    provider = Narrator()
+    monkeypatch.setattr("booktr.audio.service.find_ffmpeg", lambda: None)
+    audio = run_saved(job, cfg, provider=provider)
+    assert len(provider.calls) == 1
+    provider.close = lambda: None
+    monkeypatch.setattr("booktr.audio.service.make_provider", lambda *a, **kw: provider)
+    monkeypatch.setattr(cli, "setup_logging", lambda: None)
+    monkeypatch.setattr(booktr.config, "load_config", lambda **kw: cfg)
+    monkeypatch.setattr(booktr.state, "jobs_base_dir", lambda: library)
+    monkeypatch.setattr(Job, "from_pdf", lambda *a, **kw: pytest.fail("ran extraction on a checked PDF"))
+    monkeypatch.setattr(sys, "argv", ["booktr", "--audiobook-only", str(pdf)])
+    assert cli.main() == 0
+    assert str(audio) in capsys.readouterr().out and len(provider.calls) == 1
+    assert job.read_json("audio-usage.json")["requests"] == 0
+    assert not (library / "narration").exists()

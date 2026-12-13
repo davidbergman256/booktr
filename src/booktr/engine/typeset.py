@@ -4,18 +4,22 @@ Typst binárka je přibalená v .exe (PyInstaller), případně se vezme z PATH.
 """
 from __future__ import annotations
 
-import logging
 import json
+import logging
 import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
+from collections import defaultdict
 from pathlib import Path
 
 from ..errors import BookTrError
+from ..paths import safe_filename
 from .document import NOTE_TOKEN
+from .publication import compile_checked, title_page_entries
+from .validation import validate_publication
 
 log = logging.getLogger("booktr.typeset")
 
@@ -49,7 +53,8 @@ def compile_typ(typ_file: Path, out_pdf: Path) -> None:
     if typst_bin is not None:
         proc = subprocess.run(
             [str(typst_bin), "compile", str(typ_file), str(out_pdf)],
-            capture_output=True, text=True, timeout=600,
+            capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=600,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
         )
         if proc.returncode != 0 or not out_pdf.is_file():
             log.error("typst failed: %s", proc.stderr[-2000:])
@@ -71,12 +76,30 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
     notes = {note["id"]: note for note in book.get("footnotes", [])}
     used_notes: set[str] = set()
     shown_images: set[str] = set()
+    shown_captions: set[str] = set()
+    assets = book.get("images", [])
+    # Some text-only exports literally print "[Illustration]" in place of a
+    # missing file and leave unmatched closing brackets. Suppress just those
+    # artifacts in display, retaining every original entry in the manuscript.
+    sources = {p["id"]: p.get("text", "") for ch in book["chapters"] for p in ch["paragraphs"]}
+    placeholders = {k for k, s in sources.items() if s.strip().casefold() == "[illustration]"}
+    strip_orphans = (not assets and len(placeholders) >= 2
+                     and not any("[" in text for k, text in sources.items() if k not in placeholders))
+    placements = defaultdict(list)
+    for asset in assets:
+        for placement in ("before_heading", "after_heading", "before_paragraph", "after_paragraph"):
+            if asset.get(placement):
+                placements[placement, asset[placement]].append(asset)
+                break
 
     def content(text: str) -> str:
         result = []
         last = 0
         for match in NOTE_TOKEN.finditer(text):
             result.append(escape_typst(text[last:match.start()]))
+            if last and last == match.start():
+                # Without spacing the adjacent superscripts 1 and 2 read as 12.
+                result.append("#super[,]")
             ident = match[1]
             if ident not in notes or ident not in final:
                 raise BookTrError("typeset", f"Footnote {ident} has no translated body")
@@ -87,7 +110,13 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                 used_notes.add(ident)
             last = match.end()
         result.append(escape_typst(text[last:]))
-        return "".join(result)
+        content = "".join(result)
+        if last:
+            # Typst can reserve the note and subsequently move its reference
+            # to the next page to avoid a single line. Relax this constraint
+            # only for prose carrying a note. Keep ordinary paragraphs intact.
+            return f"#text(costs: (widow: 0%, orphan: 0%))[{content}]"
+        return content
 
     def image(asset: dict):
         if asset["id"] in shown_images or asset.get("role") in ("scan_background", "cover_artwork"):
@@ -95,60 +124,78 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
         shown_images.add(asset["id"])
         path = json.dumps(asset["path"], ensure_ascii=False)
         bbox = asset.get("bbox")
-        sizing = "width: 100%"
+        width_percent = 100
         if bbox:
-            source_width, source_height = bbox[2] - bbox[0], bbox[3] - bbox[1]
-            width_percent = max(20, min(100, round(source_width / 420 * 100)))
-            # Set only one dimension to retain intrinsic aspect ratio without
-            # reserving an enormous empty box around a small illustration.
-            sizing = ("height: 65%" if source_height > 0 and
-                      width_percent / max(.01, source_width / source_height) > 90
-                      else f"width: {width_percent}%")
-        parts.append(f'#block(width: 100%, breakable: false, above: 1em, below: 1em)[#align(center)[#image({path}, {sizing})]]')
+            width, height = bbox[2] - bbox[0], bbox[3] - bbox[1]
+            # Preserve the source's fraction of the type area across A4/A5.
+            # A tall plate must leave room for its caption. A single dimension
+            # keeps the embedded art's aspect ratio intact.
+            area_width = .78 * asset.get("page_width", 540)
+            width_percent = min(100, 100 * width / max(1, area_width),
+                                86 * width / max(1, height))
+            if asset.get("standalone"):
+                width_percent = min(92, max(width_percent, min(78, 110 * width / max(1, height))))
+        sizing = f"width: {max(1, width_percent):.2f}%"
+        caption = ""
+        if ident := asset.get("caption_id"):
+            if ident not in final or ident in shown_captions:
+                raise BookTrError("typeset", "Invalid picture caption")
+            caption = f'\n#v(0.45em)\n#text(size: 0.9em, style: "italic")[{content(final[ident])}]'
+            shown_captions.add(ident)
+        if asset.get("standalone"):
+            parts.append(f'#page[#align(center + horizon)[#image({path}, {sizing}){caption}]]')
+        else:
+            parts.append(f'#block(width: 100%, breakable: false, above: 0.9em, below: 0.9em)'
+                         f'[#align(center)[#image({path}, {sizing}){caption}]]')
         parts.append("")
+
+    def place(position, ident):
+        for asset in placements[position, ident]:
+            image(asset)
 
     cover = book.get("cover")
     if cover:
         path = json.dumps(cover["path"], ensure_ascii=False)
         parts.append(f'#page(margin: 0pt, numbering: none)[#image({path}, width: 100%, height: 100%, fit: "contain")]')
-    title = escape_typst(final.get("book-title") or book.get("title", "Kniha"))
-    parts.append(f'#page(numbering: none)[#align(center + horizon)[#text(size: 26pt, weight: "bold")[{title}]]]')
+    front = title_page_entries(book)
+    title = content(final.get("book-title") or book.get("title", "Kniha"))
+    byline = "".join(f'\n#v(1.1em)\n#text(size: 16pt, style: "italic")[{content(final[key])}]'
+                     for key in front[1:])
+    parts.append(f'#set document(title: [{title}])')
+    parts.append('#page(numbering: none)[#align(center + horizon)['
+                 f'#text(size: 26pt, weight: "bold")[{title}]{byline}'
+                 '\n#v(1.25em)\n#line(length: 14%, stroke: 0.7pt)]]')
     parts.append("#counter(page).update(1)")
-    assets = book.get("images", [])
     for ch in book["chapters"]:
         if ch.get("heading"):
-            for asset in assets:
-                if asset.get("before_heading") == f"{ch['id']}-h000":
-                    image(asset)
-            heading = final.get(f"{ch['id']}-h000") or ch["heading"]
-            parts.append(f"= {content(heading)}")
-        parts.append("")
-        for p in ch["paragraphs"]:
-            for asset in assets:
-                if asset.get("before_paragraph") == p["id"]:
-                    image(asset)
-            parts.append(content(final[p["id"]]))
+            ident = f"{ch['id']}-h000"
+            place("before_heading", ident)
+            parts.append(f"= {content(final[ident])}")
             parts.append("")
-            for asset in assets:
-                if asset.get("after_paragraph") == p["id"]:
-                    image(asset)
-    # Image-only pages and orphan note bodies are retained even when the source
-    # PDF does not provide enough geometry to place them confidently.
+            place("after_heading", ident)
+        for p in ch["paragraphs"]:
+            ident = p["id"]
+            place("before_paragraph", ident)
+            if ident not in shown_captions and ident not in placeholders and ident not in front:
+                text = final[ident]
+                if strip_orphans and "]" in sources[ident] and "[" not in text:
+                    text = re.sub(r"(?<!\S)\](?!\S)\s*", "", text).strip()
+                if text:
+                    body = content(text)
+                    if strip_orphans:
+                        # Plain-text editions often mark italics with paired
+                        # underscores. Only convert balanced textual spans.
+                        body = re.sub(r"(?<!\w)\\_([^_\n#\[\]]{1,120}?)\\_(?!\w)", r"#emph[\1]", body)
+                    parts.append(body)
+                    parts.append("")
+            place("after_paragraph", ident)
+    # An image-only document may have no text anchors at all.
     for asset in assets:
         image(asset)
-    unused = [note for ident, note in notes.items() if ident not in used_notes]
+    unused = set(notes) - used_notes
     if unused:
-        parts.extend(["= Poznámky", ""])
-        for note in unused:
-            if note["id"] not in final:
-                raise BookTrError("typeset", f"Untranslated source footnote {note['id']}")
-            parts.append(f"{escape_typst(note['label'])}. {escape_typst(final[note['id']])}")
-            parts.append("")
+        raise BookTrError("bad_pdf", f"Cannot locate source footnote anchors: {sorted(unused)[:5]}")
     return "\n".join(parts)
-
-
-def safe_filename(name: str) -> str:
-    return re.sub(r'[\\/:*?"<>|]+', "", name).strip() or "kniha"
 
 
 def run(engine) -> Path:
@@ -157,6 +204,11 @@ def run(engine) -> Path:
 
     book = job.read_json("book.json")
     final = job.read_json("final.json")
+    if book.get("chapters"):
+        try:
+            validate_publication(book, final)
+        except ValueError as exc:
+            raise BookTrError("validation", f"PDF publication stopped: {exc}") from exc
 
     preamble_path = Path(__file__).resolve().parent.parent / "assets" / "book.typ"
     preamble = preamble_path.read_text(encoding="utf-8")
@@ -168,10 +220,14 @@ def run(engine) -> Path:
     typ_file.write_text(render_typ(book, final, preamble), encoding="utf-8")
 
     out_tmp = job.dir / "book.pdf"
-    compile_typ(typ_file, out_tmp)
+    if book.get("chapters"):
+        compile_checked(job, book, final, typ_file, out_tmp, compile_typ)
+    else:
+        compile_typ(typ_file, out_tmp)
 
-    cfg.output_path.mkdir(parents=True, exist_ok=True)
-    dest = cfg.output_path / f"Kniha – {safe_filename(book.get('title', 'kniha'))} (česky).pdf"
+    output_dir = cfg.output_path
+    output_dir.mkdir(parents=True, exist_ok=True)
+    dest = output_dir / f"Kniha – {safe_filename(book.get('title', 'kniha'), output_dir)} (česky).pdf"
     publication_tmp = None
     try:
         with tempfile.NamedTemporaryFile(prefix=".booktr-", suffix=".pdf", dir=dest.parent,

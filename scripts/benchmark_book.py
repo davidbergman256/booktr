@@ -9,6 +9,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import statistics
 import threading
 import time
@@ -17,9 +18,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from booktr.api import ApiClient
-from booktr.config import Config
+from booktr.config import load_config
 from booktr.engine import Engine
-from booktr.engine.translate import build_chunks
+from booktr.engine.stylesheet import WHOLE_BOOK_STYLE
+from booktr.engine.translate import plan_chunks
 from booktr.state import Job
 
 
@@ -34,7 +36,7 @@ class MeasuredApi(ApiClient):
         self.model_peaks = Counter()
         self.origin = time.monotonic()
 
-    def _request(self, model, system, user, images, json_mode):
+    def _request(self, model, system, user, images, json_mode, reasoning_effort=None):
         started = time.monotonic()
         with self.lock:
             self.active += 1
@@ -44,7 +46,7 @@ class MeasuredApi(ApiClient):
         status = 'success'
         error_type = None
         try:
-            return super()._request(model, system, user, images, json_mode)
+            return super()._request(model, system, user, images, json_mode, reasoning_effort)
         except BaseException as exc:
             status = 'failed'
             error_type = type(exc).__name__
@@ -98,16 +100,17 @@ def code_fingerprint() -> str:
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('pdf', type=Path)
-    parser.add_argument('--config', required=True, type=Path)
+    parser.add_argument('--config', type=Path)
     parser.add_argument('--output-dir', required=True, type=Path)
     parser.add_argument('--title', help='Original book title when benchmarking a cached source.pdf')
     args = parser.parse_args()
     args.output_dir.mkdir(parents=True, exist_ok=True)
-    raw = json.loads(args.config.read_text())
-    fields = Config.__dataclass_fields__
-    cfg = Config(**{k:v for k,v in raw.items() if k in fields and k != 'extra'})
+    if args.config:
+        os.environ["BOOKTR_CONFIG_FILE"] = str(args.config)
+    # Match the app's offline reprint behavior. The first actual provider
+    # request will still require credentials.
+    cfg = load_config(validate=False)
     cfg.output_dir = str(args.output_dir)
-    cfg.require_translation()
     job = Job.from_pdf(args.pdf, base_dir=args.output_dir / 'jobs')
     if args.title:
         job.set_progress(title=args.title)
@@ -127,16 +130,18 @@ def main():
     common = {'started_utc': started_utc, 'source_code_sha256': source_snapshot,
               'source_pdf_sha256': source_pdf_hash,
               'cached_chunk_files_at_start': initial_chunks,
-              'model_draft': cfg.model_draft, 'model_review': cfg.model_review,
+              'model_draft': cfg.model_draft,
               'draft_reasoning_effort': cfg.draft_reasoning_effort, 'review_reasoning_effort': cfg.reasoning_effort,
               'workers': cfg.translation_workers, 'chunk_words': cfg.chunk_words,
               'scope': 'complete translation, source-based review and PDF; audiobook excluded'}
 
     def write_report(report):
         report = {**common, **report, 'completed_utc': datetime.now(timezone.utc).isoformat(),
-                  'peak_requests': api.peak, 'peak_requests_by_model': dict(api.model_peaks),
+                  'model_review': engine.config.model_review, 'review_reasoning_effort': engine.config.reasoning_effort,
+                  'peak_requests': api.peak,
+                  'peak_requests_by_model': dict(api.model_peaks),
                   'api_calls': len(api.measurements), 'request_summary': request_summary(api.measurements),
-                  'requests': api.measurements}
+                  'usage': api.usage.report(), 'capacity': api.capacity, 'requests': api.measurements}
         (args.output_dir / 'benchmark-report.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
         return report
 
@@ -150,12 +155,14 @@ def main():
         raise
     elapsed = time.monotonic() - start
     book = job.read_json('book.json')
+    chunk_count = 1 if job.read_text("stylesheet.md") == WHOLE_BOOK_STYLE else len(plan_chunks(book, engine.config))
     report = {'status': 'done', 'elapsed_seconds': round(elapsed, 3), 'source_pages': len(job.read_json('pages.json')),
               'source_words': sum(len(p['text'].split()) for ch in book['chapters'] for p in ch['paragraphs']),
-              'chapters': len(book['chapters']), 'chunks': len(build_chunks(book, cfg.chunk_words)),
+              'chapters': len(book['chapters']), 'chunks': chunk_count,
               'paragraphs': sum(len(ch['paragraphs']) for ch in book['chapters']),
               'footnotes': len(book.get('footnotes', [])), 'images': len(book.get('images', [])),
               'original_cover': bool(book.get('cover')), 'final_entries': len(job.read_json('final.json')),
+              'publication': job.read_json('publication.json') if job.exists('publication.json') else {},
               'stage_timings':job.read_json('timings.json'), 'output':output.name}
     report = write_report(report)
     print(json.dumps({k:v for k,v in report.items() if k != 'requests'},ensure_ascii=False,indent=2),flush=True)

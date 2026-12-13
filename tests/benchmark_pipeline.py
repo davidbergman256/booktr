@@ -45,7 +45,9 @@ def measure(book, directory, workers, overlapped):
     job.write_json("book.json", book)
     job.write_json("synopses.json", {"ch01": "Synthetic scheduling workload."})
     job.write_text("stylesheet.md", "Synthetic scheduling workload.")
-    config = Config(openai_api_key="mock", translation_workers=workers)
+    # Hold the chunk plan fixed to isolate the effect of scheduling. The
+    # unpinned default intentionally varies the plan with the book length.
+    config = Config(openai_api_key="mock", translation_workers=workers, pin_models=True)
     api = FixedLatencyApi()
     engine = Engine(job, api, config)
     start = time.monotonic()
@@ -73,7 +75,7 @@ def main():
     assert not legacy["review_overlaps_drafting"]
     assert current["review_overlaps_drafting"]
     assert current["peak_api_requests"] == 12
-    assert current["calls"] == legacy["calls"]
+    assert current["calls"] == legacy["calls"] == 2 * 75
     print(json.dumps({"source_words": 90000, "chunks": 75, "legacy": legacy, "pipeline": current,
                       "speedup": round(legacy["seconds"] / current["seconds"], 2),
                       "scope": "fixed-service-latency scheduling only; no inference benchmark"}, indent=2))

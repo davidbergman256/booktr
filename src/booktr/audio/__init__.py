@@ -1,8 +1,8 @@
 """Czech audiobooks with resumable provider-specific speech synthesis."""
 from .service import AudiobookService
-from .sources import load_saved, prepare_source, run_saved, run_source
+from .sources import estimate_saved, load_saved, prepare_source, run_saved, run_source
 
-__all__ = ["AudiobookService", "load_saved", "prepare_source", "run", "run_saved", "run_source"]
+__all__ = ["AudiobookService", "estimate_saved", "load_saved", "prepare_source", "run", "run_saved", "run_source"]
 
 
 def run(engine):

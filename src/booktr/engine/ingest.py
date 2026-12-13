@@ -5,6 +5,7 @@ a long scanned book never accumulates every rendered page in memory.
 """
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import logging
@@ -13,11 +14,12 @@ from collections import Counter
 from pathlib import Path
 
 from ..errors import BookTrError
+from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, footnote_id,
                        margin_key, note_tokens, without_running_margins)
 
 log = logging.getLogger("booktr.ingest")
-EXTRACTION_VERSION = 8
+EXTRACTION_VERSION = 10
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -25,7 +27,7 @@ Return one JSON object:
 {"blocks":[{"type":"paragraph|heading", "text":"verbatim text", "bbox":[left,top,right,bottom]}],
  "footnotes":[{"key":"note-1", "label":"original marker", "text":"complete original note body", "bbox":[left,top,right,bottom]}],
  "footnote_continuations":[{"text":"continued original note from the previous page"}],
- "figures":[{"bbox":[left,top,right,bottom]}]}
+ "figures":[{"bbox":[left,top,right,bottom]}], "decorative_cover": false}
 Preserve every paragraph, quotation, caption and footnote; join line-wrap hyphens.
 Drop running headers, footers, and standalone page numbers.
 Heading means a genuine chapter title, never shouted dialogue.
@@ -42,6 +44,10 @@ put its text in footnote_continuations, never body prose and never invent a mark
 All block, footnote and figure coordinates are integers 0..1000 relative to the page, origin top left.
 Include ONLY visible artwork, photographs or diagrams; never prose or a whole text page.
 A whole page may be a figure only if it actually consists of artwork.
+Set decorative_cover to true ONLY on page one for a designed front cover with
+artwork and only title, author or publisher lettering. Never for an opening
+chapter, front matter, a contents page, a caption, or any page with body prose.
+For a cover, transcribe its lettering in blocks but omit figures.
 Do not transcribe lettering inside artwork as body text; preserve captions.
 An empty page has empty arrays. Return JSON only."""
 
@@ -53,6 +59,11 @@ identify each note from its position and body. Do not translate or rewrite prose
 Markers already expressed as [[FN:...]] must remain unchanged. Every supplied note
 must be referenced. Return {"blocks":{"0":"exact block with inserted note tokens",...}}.
 Return every supplied block; change only printed reference markers."""
+
+
+def _asset_hash(path: Path) -> str:
+    with path.open("rb") as data:
+        return hashlib.file_digest(data, "sha256").hexdigest()
 
 
 def _page_valid(page: object, directory: Path, expected_index: int) -> bool:
@@ -71,6 +82,11 @@ def _page_valid(page: object, directory: Path, expected_index: int) -> bool:
             destination = directory / path
             if not destination.is_file() or destination.stat().st_size == 0:
                 return False
+            if "asset_hashes" in page:
+                # A different, well-formed picture would pass Image.verify().
+                if page["asset_hashes"].get(asset["path"]) != _asset_hash(destination):
+                    return False
+                continue
             # A broken PNG is as unusable as a missing one. verify() does not
             # decode the full-resolution raster into memory.
             from PIL import Image
@@ -212,6 +228,61 @@ def _save_crop(page, bbox: list[float], destination: Path) -> None:
         bitmap.close()
 
 
+def _displayed_bounds(obj, width, height):
+    """Intersect a raster's native PDF bounds with page and rectangular clips.
+
+    A stored picture may extend outside the visible plate. Exporting the raw
+    bitmap in that case can restore a hidden caption or even an adjacent page.
+    """
+    import ctypes
+    import pypdfium2.raw as raw
+
+    left, bottom, right, top = obj.get_bounds()
+    left, bottom, right, top = max(0, left), max(0, bottom), min(width, right), min(height, top)
+    clip = raw.FPDFPageObj_GetClipPath(obj)
+    for path in range(raw.FPDFClipPath_CountPaths(clip) if clip else 0):
+        points = []
+        for n in range(raw.FPDFClipPath_CountPathSegments(clip, path)):
+            segment = raw.FPDFClipPath_GetPathSegment(clip, path, n)
+            x, y = ctypes.c_float(), ctypes.c_float()
+            if not raw.FPDFPathSegment_GetPoint(segment, ctypes.byref(x), ctypes.byref(y)):
+                break
+            points.append((x.value, y.value))
+        if len(set(points)) == 4:
+            xs, ys = zip(*points)
+            if len(set(xs)) == len(set(ys)) == 2:
+                left, bottom = max(left, min(xs)), max(bottom, min(ys))
+                right, top = min(right, max(xs)), min(top, max(ys))
+    return [left, height - top, right, height - bottom]
+
+
+def _original_jpeg(obj, picture):
+    """Avoid inflating an opaque, unmodified JPEG into a large lossless PNG."""
+    from PIL import Image, ImageChops, ImageStat
+
+    matrix = obj.get_matrix()
+    if (matrix.a <= 0 or matrix.d <= 0 or matrix.b or matrix.c
+            or obj.get_filters() != ["DCTDecode"] or "A" in picture.getbands()
+            and picture.getchannel("A").getextrema() != (255, 255)):
+        return None
+    data = bytes(obj.get_data(decode_simple=True))
+    try:
+        with Image.open(io.BytesIO(data)) as original:
+            if (original.format != "JPEG" or original.mode not in ("RGB", "L")
+                    or original.getexif().get(274, 1) != 1
+                    or abs(original.width * picture.height / (original.height * picture.width) - 1) > .005):
+                return None
+            # A PDF decode array or color transform can change even an
+            # apparently unmasked JPEG. Confirm its displayed appearance.
+            preview = original.resize((48, 48)).convert("RGB")
+            rendered = picture.resize((48, 48)).convert("RGB")
+            if max(ImageStat.Stat(ImageChops.difference(preview, rendered)).mean) < 2:
+                return data
+    except (OSError, ValueError):
+        pass
+    return None
+
+
 def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
     import pypdfium2.raw as raw
 
@@ -219,7 +290,7 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
     assets: list[dict] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=15):
         x0, y0, x1, y1 = obj.get_bounds()
-        bbox = [max(0, x0), max(0, height - y1), min(width, x1), min(height, height - y0)]
+        bbox = _displayed_bounds(obj, width, height)
         if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
             continue
         ident = f"img-p{page_no:04d}-{len(assets) + 1:03d}"
@@ -228,12 +299,26 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
         # Complex PDF image encodings can still fall back to a displayed crop.
         try:
             bitmap = obj.get_bitmap(render=True)
-            try:
-                bitmap.to_pil().save(directory / relative, "PNG")
-            finally:
-                bitmap.close()
+            # The PIL view can share PDFium's buffer. Release the view first
+            # and let the bitmap finalizer free the buffer when unreferenced.
+            with bitmap.to_pil() as picture:
+                crop = (round((bbox[0] - x0) * picture.width / (x1 - x0)),
+                        round((bbox[1] - height + y1) * picture.height / (y1 - y0)),
+                        round((bbox[2] - x0) * picture.width / (x1 - x0)),
+                        round((bbox[3] - height + y1) * picture.height / (y1 - y0)))
+                jpeg = None
+                if crop != (0, 0, picture.width, picture.height):
+                    picture = picture.crop(crop)
+                else:
+                    jpeg = _original_jpeg(obj, picture)
+                if jpeg:
+                    relative = f"assets/{ident}.jpg"
+                    (directory / relative).write_bytes(jpeg)
+                else:
+                    picture.save(directory / relative, "PNG", compress_level=2)
         except Exception:
             log.warning("Falling back to displayed raster for source page %s image %s", page_no, ident)
+            relative = f"assets/{ident}.png"
             _save_crop(page, bbox, directory / relative)
         coverage = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) / (width * height)
         assets.append({"id": ident, "path": relative, "source_page": page_no,
@@ -282,6 +367,8 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned)
     # Old adapters/checkpoints can still return prose. Broken JSON is an error.
+    if not cleaned:
+        raise BookTrError("bad_pdf", f"Empty OCR response for page {metadata['index']}")
     if not cleaned.startswith("{"):
         text = "" if cleaned == "[EMPTY]" else cleaned
         return {**metadata, "text": text,
@@ -371,7 +458,17 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
                 normalized["bbox"] = [v / 1000 * (metadata["width"] if k % 2 == 0 else metadata["height"])
                                       for k, v in enumerate(box)]
             blocks.append(normalized)
-        images = list(metadata["images"])
+        images = [dict(image) for image in metadata["images"]]
+        # Keep the printed cover only with positive visual evidence and a
+        # short lettering-only transcription. Never infer it from page number.
+        cover = (page_no == 1 and bool(metadata.get("cover"))
+                 and data.get("decorative_cover") is True and not footnotes and not continued
+                 and len(blocks) <= 6 and sum(len(b["text"].split()) for b in blocks) <= 32
+                 and not any(re.search(r"\b(?:chapter|kapitola|chapitre|kapitel)\b|[.!?][”\"]?$",
+                                       b["text"], re.I) for b in blocks))
+        if cover:
+            metadata = {**metadata, "cover_lettering": blocks}
+            figures, blocks = [], []
         if figures:
             from PIL import Image
 
@@ -386,12 +483,23 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
                     relative = f"assets/{ident}.png"
                     bbox = [v / 1000 * (metadata["width"] if k % 2 == 0 else metadata["height"])
                             for k, v in enumerate(box)]
+                    if blocks or footnotes or continued:
+                        if (box[2] - box[0]) * (box[3] - box[1]) > 850000:
+                            raise ValueError("whole-page figure contains source text")
+                        for item in [*blocks, *footnotes]:
+                            if bounds := item.get("bbox"):
+                                overlap = (max(0, min(bounds[2], bbox[2]) - max(bounds[0], bbox[0]))
+                                           * max(0, min(bounds[3], bbox[3]) - max(bounds[1], bbox[1])))
+                                if overlap > .6 * (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]):
+                                    raise ValueError("artwork overlaps transcribed text")
                     duplicate = False
                     for existing in images:
                         a = existing["bbox"]
                         overlap = max(0, min(a[2], bbox[2]) - max(a[0], bbox[0])) * max(0, min(a[3], bbox[3]) - max(a[1], bbox[1]))
                         area = (a[2] - a[0]) * (a[3] - a[1])
                         new_area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
+                        if (existing["role"] == "scan_background" and (blocks or footnotes or continued)):
+                            continue
                         if overlap / max(1, area + new_area - overlap) > .75:
                             existing["role"] = "illustration"
                             duplicate = True
@@ -458,8 +566,131 @@ def _repair_anchors(raw: str, metadata: dict) -> dict:
         raise BookTrError("bad_pdf", f"Cannot confidently locate source footnotes on page {metadata['index']}: {exc}") from exc
 
 
+def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False):
+    """Use PDFium's existing text runs on uncomplicated, single-column pages.
+
+    Require a one-to-one match between printed baselines and independent text
+    lines. A note separator, superscript, small print, form, rotation or any
+    discrepancy hands the whole page back to the glyph-level parser.
+    """
+    import pypdfium2.raw as raw
+
+    if not text.strip() or page.get_rotation() or "\ufffd" in text or "\ufffe" in text:
+        return None
+    if narration_only and re.search(r"[\x02\u00ad]|- *(?:\r|\n)|(?:\r|\n)\s*[–—-]", text):
+        # PDFium can collapse both a repeated Czech compound hyphen and
+        # automatic hyphenation to U+0002. Read actual glyphs in those cases.
+        return None
+    rows = []
+    for obj in page.get_objects(max_depth=1):
+        if obj.type != raw.FPDF_PAGEOBJ_TEXT:
+            return None
+        if not hasattr(obj, "get_font_size"):
+            return None
+        matrix = obj.get_matrix()
+        if (matrix.a, matrix.b, matrix.c, matrix.d) != (1, 0, 0, 1):
+            return None
+        size = round(obj.get_font_size(), 2)
+        left, _, right, _ = obj.get_bounds()
+        baseline = height - matrix.f
+        if rows and abs(baseline - rows[-1]["bottom"]) < .3:
+            if (size != rows[-1]["size"] or left < rows[-1]["x1"] - 1
+                    or left - rows[-1]["x1"] > size):
+                return None
+            rows[-1]["x1"] = right
+        else:
+            if rows and baseline - rows[-1]["bottom"] < .8 * size:
+                return None
+            rows.append({"x0": matrix.e, "x1": right, "size": size, "top": baseline - .8 * size,
+                         "bottom": baseline})
+    # PDFium replaces a discretionary line hyphen AND the newline with
+    # U+0002. Restore that boundary before matching the physical baselines.
+    lines = text.replace("\x02", "-\n").splitlines()
+    if len(rows) != len(lines) or len(rows) < 3:
+        return None
+    common = Counter(row["size"] for row in rows).most_common(1)[0][0]
+    if any(row["size"] < common * .95 for row in rows):
+        return None
+    for row, line in zip(rows, lines):
+        row["text"] = line.strip()
+        if not row["text"]:
+            return None
+        row["bottom"] += .2 * row["size"]
+    rows = without_running_margins(rows, height, margins)
+    return extract_layout(rows, width, height, index, narration_only=narration_only)
+
+
+def matches_old_scan(engine, previous_signature):
+    """Older releases saved the rendered scans but no separate OCR response."""
+    job = engine.job
+    if not job.exists("pages.json") or not job.exists("fingerprints.json"):
+        return False
+    try:
+        if job.read_json("fingerprints.json").get("extraction") != previous_signature:
+            return False
+        pages = job.read_json("pages.json")
+        if (not artifacts_valid(job) or any(
+                not p.get("ocr_image") or p.get("source_text", "").strip() or p.get("anchor_repair")
+                or any(a["role"] != "scan_background" and not a["id"].startswith("figure-") for a in p["images"])
+                for p in pages)):
+            return False
+        import pypdfium2 as pdfium
+
+        with pdfium.PdfDocument(job.source_pdf) as document:
+            if len(document) != len(pages):
+                return False
+            for i, saved in enumerate(pages):
+                engine.checkpoint_wait()
+                path = "assets/cover.png" if i == 0 else f"ocr-pages/p{i:04d}.png"
+                if saved["ocr_image"] != path:
+                    return False
+                page = document[i]
+                try:
+                    if (job.dir / path).read_bytes() != _render_png(page):
+                        return False
+                finally:
+                    page.close()
+        return True
+    except (OSError, AttributeError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _visual_request(engine, system, request, png, parse, *, retry=""):
+    """Reparse a paid response after local asset loss or layout upgrades.
+
+    Keys bind the exact page raster, text layer, instructions and model. The
+    current parser still validates all coordinates and note references and
+    recreates the figure crops. Never cache a failed or unparseable response.
+    """
+    job, cfg = engine.job, engine.config
+    key = checkpoint_key("page", model_settings(cfg, cfg.model_draft), system, request,
+                         hashlib.sha256(png).hexdigest())
+    if job.has_chunk("visual", key):
+        try:
+            saved = job.load_chunk("visual", key)
+            raw = saved["response"]
+            if isinstance(raw, str) and saved["digest"] == fingerprint(key, raw):
+                return parse(raw)
+        except (ValueError, KeyError, OSError, TypeError):
+            pass
+        except BookTrError as exc:
+            if exc.code != "bad_pdf":
+                raise
+    for suffix in (("", retry) if retry else ("",)):
+        engine.checkpoint_wait()
+        raw = engine.api.complete(cfg.model_draft, system, request + suffix, images=[png], json_mode=True)
+        try:
+            result = parse(raw)
+        except BookTrError as exc:
+            if suffix or not retry or exc.code != "bad_pdf":
+                raise
+            continue
+        job.save_chunk("visual", key, {"response": raw, "digest": fingerprint(key, raw)})
+        return result
+
+
 def run(engine):
-    job, api, cfg = engine.job, engine.api, engine.config
+    job = engine.job
     # Existing Czech books use this extraction context without running the
     # translation pipeline. Native text is authoritative, including short
     # chapters and illustrated pages which translation mode checks visually.
@@ -485,6 +716,7 @@ def run(engine):
     try:
         repeated_margins = _running_margins(pdf)
         annotations = _note_annotations(layout_pdf)
+        typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
         for index in range(total):
             engine.checkpoint_wait()
@@ -522,20 +754,40 @@ def run(engine):
                                               [a["bbox"] for a in assets]))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
                             "width": width, "height": height, "images": assets, "cover": None}
-                if index == 0:
+                full_scan = any(asset.get("role") == "scan_background" for asset in assets)
+                if index == 0 and assets and (not text.strip() or full_scan):
                     cover_path = "assets/cover.png"
                     (job.dir / cover_path).write_bytes(_render_png(page))
                     metadata["cover"] = {"id": "cover", "path": cover_path, "source_page": 1}
-                full_scan = any(asset.get("role") == "scan_background" for asset in assets)
-                large_partial_scan = (len(text.strip()) <= 1000 and any(
+                large_partial_scan = any(
                     (asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
                     >= width * height * .35 for asset in assets
-                ))
+                )
+                if large_partial_scan and not full_scan and text.strip():
+                    # A large illustration between native paragraphs is not a
+                    # scanned page. A hidden text layer *over* it may be one.
+                    chars = layout_pdf.pages[index].chars
+                    def covers_text(asset):
+                        x0, y0, x1, y1 = asset["bbox"]
+                        return any(x0 < c["x0"] < x1 and y0 < (c["top"] + c["bottom"]) / 2 < y1
+                                   and c["text"].strip() for c in chars)
+                    large_partial_scan = any(
+                        (a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1])
+                        >= width * height * .35 and covers_text(a) for a in assets
+                    ) or not any(height * .085 < c["top"] < height * .94 and c["text"].strip()
+                                 for c in chars)
                 if large_partial_scan:
                     for asset in assets:
                         if ((asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
                                 >= width * height * .35):
                             asset["role"] = "scan_background"
+                if not (assets or annotations[index]):
+                    simple = _simple_text(page, text, width, height, index + 1, repeated_margins,
+                                          narration_only=narration_only)
+                    if simple is not None:
+                        job.save_chunk("ingest", key, {**metadata, **simple})
+                        items.append((key, None))
+                        continue
                 native_narration = False
                 if narration_only:
                     pl_page = layout_pdf.pages[index]
@@ -555,6 +807,10 @@ def run(engine):
                         # whether the document is scanned, so a first scanned
                         # chapter cannot silently disappear as an assumed cover.
                         metadata["source_text"] = text
+                        if not metadata["cover"]:
+                            cover_path = "assets/cover.png"
+                            (job.dir / cover_path).write_bytes(_render_png(page))
+                            metadata["cover"] = {"id": "cover", "path": cover_path, "source_page": 1}
                         metadata["ocr_image"] = metadata["cover"]["path"]
                         cover_candidate = (key, metadata)
                         items.append((key, metadata))
@@ -568,14 +824,16 @@ def run(engine):
                         items.append((key, None))
                         pl_page.close()
                         continue
-                if native_narration or (len(text.strip()) >= MIN_TEXT_CHARS and not full_scan and not large_partial_scan):
+                if native_narration or (not full_scan and not large_partial_scan):
                     pl_page = layout_pdf.pages[index]
                     separators = [line["top"] for line in pl_page.lines
                                   if abs(line["bottom"] - line["top"]) < 2
                                   and width * .08 < line["x1"] - line["x0"] < width * .7]
-                    chars = without_running_margins(pl_page.chars, height, repeated_margins)
-                    layout = extract_layout(chars, width, height, index + 1,
-                                            separators, annotations[index], previous_note)
+                    chars = native_chars if narration_only else without_running_margins(
+                        pl_page.chars, height, repeated_margins)
+                    layout = extract_layout(chars, width, height, index + 1, separators,
+                                            annotations[index], previous_note, narration_only=narration_only,
+                                            typst_text=typst_text)
                     if layout["footnotes"]:
                         previous_note = layout["footnotes"][-1]
                     if layout["warnings"]:
@@ -597,8 +855,11 @@ def run(engine):
                     if index > 0:
                         body_needs_ocr = True
                     metadata["source_text"] = text
-                    metadata["ocr_image"] = f"ocr-pages/{key}.png"
-                    (job.dir / metadata["ocr_image"]).write_bytes(_render_png(page))
+                    if metadata.get("cover"):
+                        metadata["ocr_image"] = metadata["cover"]["path"]
+                    else:
+                        metadata["ocr_image"] = f"ocr-pages/{key}.png"
+                        (job.dir / metadata["ocr_image"]).write_bytes(_render_png(page))
                     items.append((key, metadata))
             finally:
                 page.close()
@@ -621,33 +882,45 @@ def run(engine):
     def ocr(metadata: dict) -> dict:
         png = (job.dir / metadata["ocr_image"]).read_bytes()
         if not metadata.get("anchor_repair"):
-            raw = api.complete(cfg.model_draft, OCR_SYSTEM,
-                               f"Transcribe source page {metadata['index']} with its footnotes and visible figures.\n"
-                               "The optional existing text layer below may help transcription; verify against the image:\n"
-                               + metadata.get("source_text", ""),
-                               images=[png], json_mode=True)
-            metadata = _normalize_ocr(raw, metadata, job.dir)
+            request = (f"Transcribe source page {metadata['index']} with its footnotes and visible figures.\n"
+                       "The optional existing text layer below may help transcription; verify against the image:\n"
+                       + metadata.get("source_text", ""))
+            metadata = _visual_request(
+                engine, OCR_SYSTEM, request, png, lambda raw: _normalize_ocr(raw, metadata, job.dir),
+                retry=("\nTry again. Check JSON, note anchors and coordinates. Crop each figure "
+                       "tightly to the artwork. Do not include any text blocks in figure bounds."))
             if not metadata["warnings"] or not metadata["footnotes"]:
                 return metadata
         user = json.dumps({"blocks": {str(n): b["text"] for n, b in enumerate(metadata["blocks"])},
                            "notes": [{"id": note["id"], "label": note["label"], "text": note["text"]}
                                      for note in metadata["footnotes"]]},
                           ensure_ascii=False)
-        raw = api.complete(cfg.model_draft, ANCHOR_SYSTEM, user, images=[png], json_mode=True)
-        return _repair_anchors(raw, metadata)
+        return _visual_request(engine, ANCHOR_SYSTEM, user, png, lambda raw: _repair_anchors(raw, metadata))
 
     results = engine.run_chunks("ingest", items, ocr)
     pages = [results[f"p{index:04d}"] for index in range(total)]
     last_note = None
     for index, page in enumerate(pages):
+        changed = False
+        if page.get("cover") and (page["blocks"] or page["footnotes"]):
+            page["cover"] = None
+            changed = True
         for continuation in page.get("footnote_continuations", []):
             if not continuation.get("id"):
                 if not last_note:
                     raise BookTrError("bad_pdf", f"Source page {index + 1} has a continued note without an original body")
                 continuation["id"] = last_note["id"]
+                changed = True
         if page.get("footnotes"):
             last_note = page["footnotes"][-1]
-        job.save_chunk("ingest", f"p{index:04d}", page)
+        if (page["images"] or page.get("cover")) and "asset_hashes" not in page:
+            assets = list(page["images"])
+            if page.get("cover"):
+                assets.append(page["cover"])
+            page["asset_hashes"] = {a["path"]: _asset_hash(job.dir / a["path"]) for a in assets}
+            changed = True
+        if changed:
+            job.save_chunk("ingest", f"p{index:04d}", page)
     job.write_json("pages.json", pages)
     job.write_json("extraction-report.json", {
         "source_pages": total,

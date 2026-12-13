@@ -1,4 +1,4 @@
-name: build-windows
+name: BookTr Windows
 
 on:
   pull_request:
@@ -14,58 +14,83 @@ concurrency:
   group: booktr-build-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  PYTHONUTF8: "1"
+
 jobs:
   test:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-      - run: pip install -e ".[dev]"
-      - run: pytest -q
+      - run: python scripts/check_public_files.py
+      - run: python -m pip install -e ".[dev]"
+      - run: xvfb-run -a python -m pytest -q
       - run: python -m booktr --self-test
 
-  build:
+  windows:
     needs: test
     runs-on: windows-latest
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-      - run: pip install . pyinstaller
-
-      - run: pyinstaller build/booktr.spec
-
-      - name: Verify packaged PDF and audiobook tools
+      - run: python -m pip install ".[dev]" pyinstaller uv
+      - name: Check desktop setup on Windows
+        run: python -m pytest -q tests/test_credentials.py tests/test_gui.py tests/test_windows_paths.py
+      - name: Check Windows Credential Manager with a temporary test item
+        run: python scripts/verify_windows_store.py
+      - run: python -m PyInstaller build/booktr.spec
+      - name: Verify the single-file application
         shell: pwsh
         run: |
           $process = Start-Process -FilePath ./dist/BookTr.exe -ArgumentList '--self-test' -Wait -PassThru
           if ($process.ExitCode -ne 0) { throw "BookTr packaged self-test failed" }
-
-      - uses: actions/upload-artifact@v4
+      - name: Build and test the portable edition
+        run: python scripts/build_windows_portable.py
+      - name: Verify the extracted ZIP in a Czech path
+        shell: pwsh
+        run: |
+          $folder = Join-Path $env:RUNNER_TEMP 'Knihy pro čtenáře'
+          Expand-Archive -LiteralPath dist/BookTr-Windows-x64.zip -DestinationPath $folder
+          & "$folder/BookTr-Windows-x64/Verify.cmd" --no-pause
+          if ($LASTEXITCODE -ne 0) { throw "Portable verification failed" }
+      - run: python scripts/check_public_files.py dist/BookTr.exe dist/BookTr-Windows-x64.zip
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: BookTr-windows
-          path: dist/BookTr.exe
+          path: |
+            dist/BookTr.exe
+            dist/BookTr-Windows-x64.zip
           if-no-files-found: error
+          compression-level: 0
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: build
+    needs: windows
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
     env:
-      GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
       RELEASE_TAG: ${{ github.ref_name }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: "3.12"
-
       - name: Verify release tag matches the application version
         run: |
           python - <<'PY'
@@ -78,25 +103,36 @@ jobs:
           if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or tag != f"v{version}":
               raise SystemExit("Release tag must match the stable version in pyproject.toml")
           PY
-
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: BookTr-windows
           path: dist
-
-      - name: Create executable checksum
+      - name: Verify release assets and create checksums
         working-directory: dist
-        run: sha256sum BookTr.exe > SHA256SUMS.txt
-
-      - name: Publish the verified Windows release
+        run: |
+          sha256sum BookTr.exe BookTr-Windows-x64.zip > SHA256SUMS.txt
+          sha256sum --check SHA256SUMS.txt
+      - name: Publish the verified desktop release
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
             if [ "$draft" = false ]; then
-              gh release view "$RELEASE_TAG" --json assets --jq \
-                '[.assets[].name] | (index("BookTr.exe") != null and index("SHA256SUMS.txt") != null)' \
-                | grep -qx true
-              echo "Release $RELEASE_TAG is already published with both assets."
+              gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > released.txt
+              # An initial portable release can already be live. Never replace
+              # published downloads. Add only missing verified assets.
+              for asset in BookTr.exe BookTr-Windows-x64.zip; do
+                if grep -Fxq "$asset" released.txt; then
+                  gh release download "$RELEASE_TAG" -p "$asset" --dir dist --clobber
+                else
+                  gh release upload "$RELEASE_TAG" "dist/$asset"
+                fi
+              done
+              if ! grep -Fxq SHA256SUMS.txt released.txt; then
+                (cd dist && sha256sum BookTr.exe BookTr-Windows-x64.zip > SHA256SUMS.txt)
+                gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt
+              fi
               exit 0
             fi
           else
@@ -107,5 +143,6 @@ jobs:
             gh release create "$RELEASE_TAG" --verify-tag --draft \
               --title "BookTr $RELEASE_TAG" "${notes[@]}"
           fi
-          gh release upload "$RELEASE_TAG" dist/BookTr.exe dist/SHA256SUMS.txt --clobber
+          gh release upload "$RELEASE_TAG" dist/BookTr.exe dist/BookTr-Windows-x64.zip \
+            dist/SHA256SUMS.txt --clobber
           gh release edit "$RELEASE_TAG" --draft=false --latest

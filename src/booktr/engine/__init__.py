@@ -6,9 +6,11 @@ import logging
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from dataclasses import replace
 from pathlib import Path
 
 from ..errors import BookTrError, categorize
+from ..api import MAX_PARALLEL
 from .checkpoints import fingerprint, model_settings
 
 log = logging.getLogger("booktr.engine")
@@ -29,6 +31,7 @@ class Engine:
         self.job = job
         self.api = api
         self.config = config
+        self._migrated_cover = False
         self._progress_cb = progress_cb or (lambda stage, cur, tot: None)
         self.pause_event = pause_event if pause_event is not None else threading.Event()
         if pause_event is None:
@@ -76,7 +79,13 @@ class Engine:
         done = len(results)
         self.report(stage, done, total)
         workers = max_workers if max_workers is not None else getattr(self.config, "translation_workers", MAX_WORKERS)
-        workers = max(1, min(32, int(workers)))
+        if workers == "auto":
+            # The live client gates actual requests and can raise concurrency
+            # after learning the account limits from the first successful call.
+            workers = MAX_PARALLEL if hasattr(self.api, "capacity") else MAX_WORKERS
+        workers = max(1, min(MAX_PARALLEL, int(workers)))
+        if stage == "ingest":
+            workers = min(16, workers)  # bound memory for decoded scan images
 
         def one(key: str, item: object):
             self.checkpoint_wait()
@@ -108,39 +117,136 @@ class Engine:
 
         with self.job.source_pdf.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        signature = fingerprint(digest, SCHEMA_VERSION, ingest.EXTRACTION_VERSION,
-                                ingest.OCR_SYSTEM, ingest.ANCHOR_SYSTEM, segment.LANG_SYSTEM,
-                                model_settings(self.config, self.config.model_draft))
-        artifacts = ["pages.json", "book.json", "layout.json", "extraction-report.json", "profiles.json", "stylesheet.md",
-                     "synopses.json", "draft.json", "patches.json", "final.json"]
+        def extraction_signature(version):
+            return fingerprint(digest, SCHEMA_VERSION, version, ingest.OCR_SYSTEM,
+                               ingest.ANCHOR_SYSTEM, segment.LANG_SYSTEM,
+                               model_settings(self.config, self.config.model_draft))
+
+        signature = extraction_signature(ingest.EXTRACTION_VERSION)
+        artifacts = ["pages.json", "book.json", "layout.json", "extraction-report.json", "profiles.json",
+                     "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json"]
         # Source profiles and translations hash their complete inputs and are
         # validated on every load. Extraction changes may leave native prose
         # identical; retain that paid work while rebuilding document artifacts.
         # OCR keys are page indexes, so their extraction/model epoch must reset.
         chunk_stages = ["ingest"]
+        # Version 10 changed native image extraction. An all-scan v9 book
+        # has no native illustrations to rebuild. Require the identical PDF,
+        # OCR contract, model and rendered inputs before keeping the OCR.
+        if ingest.EXTRACTION_VERSION == 10 and ingest.matches_old_scan(self, extraction_signature(9)):
+            self.job.ensure_fingerprint("extraction", signature, [], [])
+        self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
-        if self.job.exists("pages.json") and not ingest.artifacts_valid(self.job):
-            log.warning("extraction references missing/corrupt assets; rebuilding document")
-            # Force invalidation through the same guarded state interface, then
-            # restore the content fingerprint before extraction. This also makes
-            # interruption during repair safely resumable without an extra redo.
-            self.job.ensure_fingerprint("extraction", signature + "-repair", artifacts, chunk_stages)
-            self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
+        if (self.job.exists("pages.json") or self.job.exists("book.json")) and not ingest.artifacts_valid(self.job):
+            log.warning("Rebuilding damaged extraction from individually validated pages")
+            # The PDF, OCR contract and settings still match. ingest.run checks
+            # each page and its artwork before reuse. Keep reviewed corrections
+            # until _prepare_translation compares the complete rebuilt book.
+            # Remove book.json first so a restart cannot trust an old index.
+            for name in ("book.json", "layout.json", "extraction-report.json", "pages.json"):
+                (self.job.dir / name).unlink(missing_ok=True)
+
+    def _migrate_text_cover(self, ingest, segment, signature):
+        """Remove the v8 source screenshot without rebilling a finished text-only book.
+
+        Require the original content-addressed PDF, equal source entries after
+        rebuilding its layout, and intact, fully reviewed maps. Custom settings
+        and books with pictures/scans go through the ordinary extraction path.
+        """
+        from ..config import Config
+        from .validation import source_entries, validate_publication
+
+        job, cfg = self.job, self.config
+        if (not job.exists("final.json") or getattr(cfg, "pin_models", False)
+                or cfg.model_draft != Config.model_draft or cfg.model_review != Config.model_review):
+            return False
+        try:
+            recorded = job.read_json("fingerprints.json")
+            if (recorded.get("extraction") == signature or not recorded.get("extraction")
+                    or not recorded.get("translation")):
+                return False
+            old = job.read_json("book.json")
+            if not old.get("cover") or old.get("images") or old.get("title") != job.title:
+                return False
+            with job.source_pdf.open("rb") as stream:
+                if hashlib.file_digest(stream, "sha1").hexdigest() != job.dir.name:
+                    return False
+            pages = job.read_json("pages.json")
+            if (not pages or not pages[0].get("blocks") or any(p.get("ocr_image") for p in pages)
+                    or not ingest.artifacts_valid(job)):
+                return False
+            pages[0]["cover"] = None
+            book = segment.build_book(pages, job.title, old["source_lang"])
+            if (source_entries(book) != source_entries(old) or not self._reviewed_maps_valid(book)
+                    or not job.exists("stylesheet.md") or not job.exists("synopses.json")):
+                return False
+            final = validate_publication(book, job.read_json("final.json"))
+            if final != {**job.read_json("draft.json"), **job.read_json("patches.json")}:
+                return False
+        except (OSError, ValueError, KeyError, AttributeError, TypeError, BookTrError):
+            return False
+        job.save_chunk("ingest", "p0000", pages[0])
+        job.write_json("pages.json", pages)
+        job.write_json("book.json", book)
+        job.ensure_fingerprint("extraction", signature, [], [])
+        return True
+
+    def _reviewed_maps_valid(self, book):
+        from .validation import source_entries, validate_publication, validate_text_map
+
+        try:
+            source = source_entries(book)
+            draft = validate_text_map(source, self.job.read_json("draft.json"))
+            patches = validate_text_map(source, self.job.read_json("patches.json"), partial=True)
+            validate_publication(book, {**draft, **patches})
+            return True
+        except (OSError, ValueError, KeyError, TypeError):
+            return False
 
     def _prepare_translation(self, stylesheet, translate, review) -> None:
+        from ..config import Config
+        from . import memory
         from .validation import CONTRACT_VERSION
 
-        signature = fingerprint(
-            self.job.read_json("book.json"), CONTRACT_VERSION, stylesheet.SYSTEM, stylesheet.REDUCE_SYSTEM,
-            stylesheet.reduction_signature(),
-            translate.SYSTEM_TMPL, review.SYSTEM_TMPL, review.HEADINGS_SYSTEM,
-            model_settings(self.config, self.config.model_draft),
-            model_settings(self.config, self.config.model_review),
-            getattr(self.config, "chunk_words", translate.MAX_CHUNK_WORDS),
-        )
+        book = self.job.read_json("book.json")
+
+        def signature_for(cfg, *, legacy=False):
+            strategy = () if legacy else ("adaptive-guides-v2", stylesheet.SINGLE_PROFILE, stylesheet.WHOLE_BOOK_STYLE,
+                                          memory.signature(cfg), translate.CONTEXT_WORDS)
+            return fingerprint(
+                book, CONTRACT_VERSION, stylesheet.SYSTEM, stylesheet.REDUCE_SYSTEM,
+                stylesheet.reduction_signature(),
+                translate.SYSTEM_TMPL, review.SYSTEM_TMPL, review.HEADINGS_SYSTEM,
+                model_settings(cfg, cfg.model_draft), model_settings(cfg, cfg.model_review, review=True),
+                getattr(cfg, "chunk_words", translate.MAX_CHUNK_WORDS), *strategy,
+            )
+
+        # The previous template used Sol. Reuse its exact job settings only
+        # when the saved fingerprint proves this book was processed with them.
+        cfg = self.config
+        if self._migrated_cover:
+            self.job.ensure_fingerprint("translation", signature_for(cfg), [], [])
+            return
+        candidates = [cfg]
+        if (isinstance(cfg, Config) and not cfg.pin_models and cfg.model_draft == Config.model_draft
+                and cfg.model_review == Config.model_review):
+            candidates.extend(replace(cfg, model_review=model, reasoning_effort="low")
+                              for model in ("gpt-6.1-terra", "gpt-6.1-sol"))
+        if self.job.exists("stylesheet.md") and self.job.exists("synopses.json"):
+            try:
+                recorded = self.job.read_json("fingerprints.json")
+            except (OSError, ValueError):
+                recorded = {}
+            if isinstance(recorded, dict):
+                for candidate in candidates:
+                    if recorded.get("translation") in (signature_for(candidate), signature_for(candidate, legacy=True)):
+                        self.config = candidate
+                        log.info("Resuming validated book settings with %s", candidate.model_review)
+                        return
+        signature = signature_for(cfg)
         self.job.ensure_fingerprint(
             "translation", signature,
-            ["profiles.json", "stylesheet.md", "synopses.json", "draft.json", "patches.json", "final.json"],
+            ["profiles.json", "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json"],
             [],  # Per-item keys include their complete input, prompt and model;
                  # retaining them preserves independent paid work across changes.
         )
@@ -150,6 +256,9 @@ class Engine:
 
         modules = {"ingest": ingest, "segment": segment, "stylesheet": stylesheet,
                    "translate": pipeline, "merge": merge, "typeset": typeset}
+        started = time.monotonic()
+        if hasattr(self.api, "start_job"):
+            self.api.start_job()
         try:
             self.job.set_progress(status="running")
             self._prepare_extraction(ingest, segment)
@@ -161,10 +270,27 @@ class Engine:
                     self._prepare_translation(stylesheet, translate, review)
                 # Both output maps are needed to resume the overlapped stage.
                 complete = artifact and self.job.exists(artifact)
+                if stage == "segment" and complete:
+                    # A truncated index is recoverable from the extracted pages.
+                    # Keep downstream work until its content fingerprint is checked.
+                    from .validation import source_entries
+                    try:
+                        book = self.job.read_json("book.json")
+                        complete = bool(book["chapters"]) and bool(book["source_lang"])
+                        source_entries(book)
+                    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                        complete = False
                 if stage == "translate":
-                    complete = complete and self.job.exists("draft.json")
+                    complete = complete and self.job.exists("draft.json") and self._reviewed_maps_valid(
+                        self.job.read_json("book.json"))
                 if stage == "stylesheet":
                     complete = complete and self.job.exists("stylesheet.md")
+                if stage == "merge" and complete:
+                    try:
+                        complete = self.job.read_json("final.json") == {
+                            **self.job.read_json("draft.json"), **self.job.read_json("patches.json")}
+                    except (ValueError, TypeError, OSError):
+                        complete = False
                 if complete:
                     log.info("stage %s resumed from validated fingerprint", stage)
                     self.report(stage, 1, 1)
@@ -186,3 +312,10 @@ class Engine:
         except Exception as exc:
             log.exception("engine failed")
             raise categorize(exc) from exc
+        finally:
+            if usage := getattr(self.api, "usage", None):
+                try:
+                    self.job.write_json("usage.json", {**usage.report(),
+                                                       "elapsed_seconds": round(time.monotonic() - started, 3)})
+                except OSError:
+                    log.warning("Could not save usage totals")

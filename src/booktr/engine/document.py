@@ -61,13 +61,27 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
         raised = (bool(char.get("note_id")) or char.get("note_label") in (labels or {}) or (char["size"] < line["size"] * .85
                   and char["bottom"] < line["baseline"] - line["size"] * .12)
                   )
+        # Some publishers separate adjacent linked notes with a superscript
+        # comma. Retain literal baseline punctuation in the surrounding prose.
+        if (raised and char["text"] == "," and previous and previous.get("note_id")
+                and i + 1 < len(chars) and chars[i + 1].get("note_id")):
+            i += 1
+            continue
         if raised and (labels or char.get("note_id")):
             j = i + 1
-            while (j < len(chars) and (
-                   (char.get("note_label") and chars[j].get("note_label") == char["note_label"])
-                   or (chars[j]["size"] < line["size"] * .85
-                   and chars[j]["bottom"] < line["baseline"] - line["size"] * .12))
-                   and chars[j]["x0"] - chars[j - 1]["x1"] < line["size"] * .5):
+            while j < len(chars) and chars[j]["x0"] - chars[j - 1]["x1"] < line["size"] * .5:
+                other = chars[j]
+                # Linked, adjacent superscripts can be two independent notes,
+                # including restarted numbering with two identical labels.
+                if char.get("note_id") or other.get("note_id"):
+                    if char.get("note_id") != other.get("note_id"):
+                        break
+                elif char.get("note_label") or other.get("note_label"):
+                    if char.get("note_label") != other.get("note_label"):
+                        break
+                elif not (other["size"] < line["size"] * .85
+                          and other["bottom"] < line["baseline"] - line["size"] * .12):
+                    break
                 j += 1
             label = "".join(c["text"] for c in chars[i:j])
             ident = char.get("note_id") or (labels or {}).get(label)
@@ -89,10 +103,10 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
     return text
 
 
-def _join_lines(lines: list[str]) -> str:
+def _join_lines(lines: list[str], *, typst_text=False) -> str:
     text = ""
     for line in lines:
-        if text.endswith("-") and line[:1].islower():
+        if text.endswith("\u00ad") or (not typst_text and text.endswith("-") and line[:1].islower()):
             text = text[:-1] + line
         else:
             text += (" " if text else "") + line
@@ -162,7 +176,8 @@ def without_running_margins(chars: list[dict], height: float,
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float] | None = None,
                    annotations: list[dict] | None = None,
-                   previous_note: dict | None = None) -> dict:
+                   previous_note: dict | None = None, *, narration_only=False,
+                   typst_text=False) -> dict:
     """Recover paragraphs and local footnotes from digital PDF characters.
 
     PDF has no semantic footnote objects. Detection uses small bottom-region
@@ -176,15 +191,34 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     body_size = sizes.most_common(1)[0][0]
     lines = _lines(chars)
+    if typst_text:
+        # Typst can map both literal and discretionary hyphens to the same
+        # glyph (U+00AD or ASCII "-", depending on which appeared first).
+        # Only the very last glyph of a line is a wrap. A Czech compound
+        # split at its hyphen repeats it at the start of the next line.
+        for line in lines:
+            glyphs = line["chars"]
+            for glyph in glyphs[:-1]:
+                if glyph["text"] == "\u00ad":
+                    glyph["text"] = "-"
+            if len(glyphs) > 1 and glyphs[-1]["text"] == "-" and glyphs[-2]["text"].isalpha():
+                glyphs[-1]["text"] = "\u00ad"
     definitions = {}
     for annotation in annotations or []:
         if not annotation.get("footnote_id"):
             continue
-        for n, line in enumerate(lines):
-            if (line["top"] < annotation["bottom"] and line["bottom"] > annotation["top"]
-                    and line["x0"] <= annotation["x1"] and line["x1"] >= annotation["x0"]):
-                definitions[n] = annotation
-                break
+        # Link rectangles include font padding. With closely spaced notes,
+        # the second rectangle can graze the preceding line by a fraction of
+        # a point. Match the label and nearest baseline, never first overlap.
+        candidates = [n for n, line in enumerate(lines) if n not in definitions
+                      and line["top"] < annotation["bottom"] and line["bottom"] > annotation["top"]
+                      and line["x0"] <= annotation["x1"] and line["x1"] >= annotation["x0"]]
+        if candidates:
+            label = annotation.get("footnote_label", "")
+            center = annotation["top"] + annotation["bottom"]
+            best = min(candidates, key=lambda n: (not _line_text(lines[n]).startswith(label),
+                       abs(lines[n]["top"] + lines[n]["bottom"] - center)))
+            definitions[best] = annotation
     first_definition = min((lines[n]["top"] for n in definitions), default=height)
     reference_bottom = min(separators or [height * .58])
     raised_labels = {label for line in lines if line["bottom"] < reference_bottom
@@ -228,7 +262,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             note_lines.add(n)
             active_continuation = None
         elif current and in_region and abs(line["size"] - current["font_size"]) < 2 and not re.fullmatch(r"\d{1,4}", text):
-            current["text"] = _join_lines([current["text"], text])
+            current["text"] = _join_lines([current["text"], text], typst_text=typst_text)
             note_lines.add(n)
         elif (continuation_region and not footnotes and line["top"] > separator
               and abs(line["size"] - previous_note.get("font_size", 0)) < 1.5
@@ -237,11 +271,14 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 active_continuation = {"id": previous_note["id"], "text": text, "source_page": page}
                 continuations.append(active_continuation)
             else:
-                active_continuation["text"] = _join_lines([active_continuation["text"], text])
+                active_continuation["text"] = _join_lines([active_continuation["text"], text],
+                                                          typst_text=typst_text)
             note_lines.add(n)
         else:
             current = None
-    labels = {note["label"]: note["id"] for note in footnotes}
+    # A bare printed number cannot disambiguate two restarted sequences.
+    counts = Counter(note["label"] for note in footnotes)
+    labels = {note["label"]: note["id"] for note in footnotes if counts[note["label"]] == 1}
     # OpenType superscript glyphs may retain the body's nominal font size and
     # baseline in PDF. Internal PDF links identify these markers precisely.
     note_top = min((lines[n]["top"] for n in note_lines), default=height)
@@ -266,8 +303,21 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     body = [(line, _line_text(line, labels)) for n, line in enumerate(lines) if n not in note_lines]
     gaps = [b[0]["baseline"] - a[0]["baseline"] for a, b in zip(body, body[1:])
             if 0 < b[0]["baseline"] - a[0]["baseline"] < body_size * 2]
-    leading = statistics.median(gaps) if gaps else body_size * 1.3
+    # Paragraph gaps can outnumber wrapped lines on dialogue-heavy pages.
+    # Estimate regular leading from the lower cluster, ignoring isolated
+    # unusually tight lines near a heading or figure.
+    normal_gaps = sorted(gap for gap in gaps if gap >= .95 * body_size)
+    leading = (normal_gaps[len(normal_gaps) // 4] if len(normal_gaps) >= 4
+               else statistics.median(gaps) if gaps else body_size * 1.3)
     left_margin = statistics.median(line["x0"] for line, _ in body) if body else 0
+    if narration_only:
+        # A centered heading, figure caption and folio can outnumber the
+        # wrapped lines, pulling the median past the first-line indent.
+        body_starts = sorted(line["x0"] for line, _ in body
+                             if abs(line["size"] - body_size) < .05 * body_size
+                             and line["x0"] < .35 * width)
+        if body_starts:
+            left_margin = body_starts[(len(body_starts) - 1) // 4]
     blocks: list[dict] = []
     previous = None
     for line, text in body:
@@ -278,12 +328,18 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2
         indented = line["x0"] > left_margin + body_size * .65
         new = (not blocks or heading or blocks[-1]["type"] == "heading"
-               or gap > leading * 1.4 or (indented and gap >= leading * .8))
+               or gap > leading * 1.4 or (indented and gap >= leading * .8)
+               # Caption and body may be separated by only one line of leading.
+               or (previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01))
         if new:
             blocks.append({"type": "heading" if heading else "paragraph", "text": text,
                            "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
         else:
-            blocks[-1]["text"] = _join_lines([blocks[-1]["text"], text])
+            if (typst_text and text.startswith("—")
+                    and not previous["chars"][-1]["text"].isspace()):
+                blocks[-1]["text"] += text
+            else:
+                blocks[-1]["text"] = _join_lines([blocks[-1]["text"], text], typst_text=typst_text)
             blocks[-1]["bbox"][2] = max(blocks[-1]["bbox"][2], line["x1"])
             blocks[-1]["bbox"][3] = line["bottom"]
         previous = line

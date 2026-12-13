@@ -9,19 +9,24 @@ import json
 
 
 class MockApi:
+    ocr_text = "Naskenovaný text.\n\nDruhý odstavec."
+
     def __init__(self, review_changes: dict[str, str] | None = None,
                  heading_changes: dict[str, str] | None = None):
         self.calls: list[str] = []
         self.review_changes = review_changes or {}
         self.heading_changes = heading_changes or {}
 
-    def complete(self, model, system, user, images=None, json_mode=False) -> str:
+    def translate(self, text):
+        return f"CZ: {text}"
+
+    def complete(self, model, system, user, images=None, json_mode=False, *, reasoning_effort=None) -> str:
         tag = system.split("]", 1)[0].lstrip("[")
         self.calls.append(tag)
 
         if tag == "TRANSLATE":
             paragraphs = _paragraphs_from(user, "PARAGRAPHS_JSON:")
-            return json.dumps({k: f"CZ: {v}" for k, v in paragraphs.items()}, ensure_ascii=False)
+            return json.dumps({k: self.translate(v) for k, v in paragraphs.items()}, ensure_ascii=False)
         if tag == "REVIEW":
             source = _paragraphs_from(user, "SOURCE PARAGRAPHS_JSON:")
             patches = {k: v for k, v in self.review_changes.items() if k in source}
@@ -41,15 +46,19 @@ class MockApi:
                 "style": "Test narrative style.",
             })
         if tag in ("STYLESHEET", "STYLE_REDUCE"):
+            if isinstance(json_mode, dict):
+                fields = {"synopsis": "Shrnutí kapitoly.", "style": "Alice is the main character."}
+                return json.dumps({key: fields[key] for key in json_mode["required"]})
             return json.dumps({
                 "synopsis": "Shrnutí kapitoly.",
+                "style": "Alice is the main character.",
                 "glossary": [{"term": "Alice", "czech": "Alice (2. p. Alice)"}],
                 "register": [],
             })
         if tag == "LANG":
             return "en"
         if tag == "OCR":
-            return "Naskenovaný text.\n\nDruhý odstavec."
+            return self.ocr_text
         return "OK"
 
     def call_count(self, tag: str) -> int:

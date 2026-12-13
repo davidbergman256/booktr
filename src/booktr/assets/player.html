@@ -1,0 +1,167 @@
+<!doctype html>
+<html lang="cs">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; media-src file:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<link rel="icon" href="data:,">
+<title>Audiokniha | BookTr</title>
+<style>
+:root{font:19px/1.45 'Segoe UI','Helvetica Neue',Arial,sans-serif;color:#103a37;background:#f9fbf8;--green:#0b6556;--ink:#103a37;--yellow:#ffdc8e}
+*{box-sizing:border-box}
+body{margin:auto;max-width:870px;padding:28px 5vw 60px}
+header,.controls,.clock,.track,.speed{display:flex;align-items:center}
+header,.clock,.track{justify-content:space-between}
+header{color:var(--green);font-size:1.3rem;font-weight:700}
+.speed{gap:8px;font-size:.92rem;font-weight:400}
+button,select,input{cursor:pointer;color:inherit;font:inherit;touch-action:manipulation}
+button{background:none;border:none;font-weight:600}
+select{padding:8px;border-radius:8px;background:white;border:1px solid #87aca5}
+:focus-visible{outline:3px solid #bb6500;outline-offset:3px}
+h1,h2,p{margin:0}
+h1{font:normal clamp(2rem,5vw,3rem)/1.2 Georgia,serif;margin:32px 0 24px;letter-spacing:-.025em;overflow-wrap:anywhere}
+.player{background:var(--ink);border-radius:12px;padding:25px 32px;color:white;position:sticky;top:6px;z-index:1}
+.player :focus-visible{outline-color:var(--yellow)}
+#part{font:normal 1.35rem/1.3 Georgia,serif;overflow-wrap:anywhere}
+input{width:100%;margin:12px 0 0;accent-color:var(--yellow);height:32px}
+.clock,time{font-variant-numeric:tabular-nums;font-size:.92rem}
+.clock{color:#daefea}
+.controls{justify-content:center;gap:18px;margin-top:10px}
+.controls button{padding:12px;min-height:55px;border-radius:50px}
+#play{background:var(--yellow);color:var(--ink);min-width:165px}
+.controls button:hover,.controls button:focus-visible{box-shadow:inset 0 0 0 2px white}
+#notice{font-size:.95rem;margin-top:14px;color:#365c56}
+#problem{color:#963929;margin-top:14px}
+h2{font-size:1.2rem;margin:30px 0 8px}
+.track{padding:15px 10px;text-align:left;border-top:1px solid #ccdcd5;width:100%;gap:22px;overflow-wrap:anywhere;font-weight:400}
+.track:hover{background:#ebf2ef}
+.track[aria-current]{font-weight:700;background:#d9ebe3;color:#0a5041}
+time{white-space:nowrap}
+[hidden]{display:none}
+@media(max-width:540px){
+  body{padding:16px 4vw 36px}.player{padding:21px 16px}
+  .speed{font-size:.82rem}.controls{gap:3px}.controls button{padding:10px 7px;font-size:.95rem}#play{min-width:122px}
+  .track{gap:10px;font-size:.97rem}h1{margin-top:18px}
+}
+@media(max-height:500px){.player{position:static}}
+</style>
+<header>BookTr
+  <label class="speed">Rychlost
+    <select id="rate">
+      <option value=".75">0,75×</option><option value=".9">0,9×</option><option value="1" selected>1×</option>
+      <option value="1.1">1,1×</option><option value="1.25">1,25×</option><option value="1.5">1,5×</option><option value="2">2×</option>
+    </select>
+  </label>
+</header>
+<main>
+  <h1></h1>
+  <section class="player" aria-label="Přehrávač">
+    <p id="part" aria-live="polite"></p>
+    <audio preload="metadata"></audio>
+    <input type="range" id="seek" step="0.1" min="0" max="1" value="0" aria-label="Poloha v knize">
+    <div class="clock"><span id="now">0:00</span><span id="end"></span></div>
+    <div class="controls">
+      <button id="back" aria-label="O patnáct sekund zpět">−15 s</button>
+      <button id="play">Přehrát</button>
+      <button id="forward" aria-label="O třicet sekund dopředu">+30 s</button>
+    </div>
+  </section>
+  <p id="notice"></p>
+  <p id="problem" role="alert" hidden>Nahrávku nelze otevřít. Zkontrolujte, zda je stále na původním místě, nebo ji otevřete v jiném přehrávači.</p>
+  <section id="index" aria-label="Kapitoly"><h2>Kapitoly</h2></section>
+</main>
+<script type="application/json" id="book">/*BOOK*/</script>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const book=JSON.parse($("#book").textContent);
+const audio=$("audio"), play=$("#play"), seek=$("#seek"), rate=$("#rate"), buttons=[];
+const key="booktr-"+book.key;
+let active=-1, lastSave=0, initialized=false, stored=true;
+$("h1").textContent=book.title;
+document.title=book.title+" | BookTr";
+function seconds(t){
+  const s=Math.floor(t), m=Math.floor(s/60);
+  const two=n=>String(n).padStart(2,"0");
+  return (m>=60 ? Math.floor(m/60)+":"+two(m%60) : m)+":"+two(s%60);
+}
+function remember(){
+  if(!initialized || !stored) return;
+  try{
+    localStorage.setItem(key,JSON.stringify({at:audio.ended ? 0 : audio.currentTime,rate:rate.value}));
+    lastSave=Date.now();
+  }catch{
+    stored=false;
+    $("#notice").textContent="V tomto prohlížeči nelze uložit místo poslechu.";
+  }
+}
+function update(){
+  const t=audio.currentTime;
+  seek.value=t;
+  $("#now").textContent=seconds(t);
+  seek.setAttribute("aria-valuetext",seconds(t));
+  let n=book.tracks.length-1;
+  while(n>=0 && book.tracks[n].at>t+.01) n--;
+  if(active!==n){
+    if(active>=0) buttons[active].removeAttribute("aria-current");
+    active=n;
+    if(n>=0) buttons[n].setAttribute("aria-current","true");
+    $("#part").textContent=n>=0 ? book.tracks[n].title : "";
+  }
+}
+function move(t){
+  if(!initialized) return;
+  audio.currentTime=Math.max(0,Math.min(audio.duration,t));
+  update();
+  remember();
+}
+function fail(){$("#problem").hidden=false}
+function start(){
+  if(initialized && audio.currentTime>=audio.duration-.1) audio.currentTime=0;
+  audio.play().catch(e=>{if(e.name!=="AbortError") fail()});
+}
+play.onclick=()=>audio.paused ? start() : audio.pause();
+$("#back").onclick=()=>move(audio.currentTime-15);
+$("#forward").onclick=()=>move(audio.currentTime+30);
+seek.oninput=()=>move(Number(seek.value));
+rate.onchange=()=>{audio.playbackRate=Number(rate.value);remember()};
+audio.onloadedmetadata=()=>{
+  if(!Number.isFinite(audio.duration))return fail();
+  seek.max=audio.duration;
+  $("#end").textContent=seconds(audio.duration);
+  let at=0;
+  try{
+    const info=JSON.parse(localStorage.getItem(key)||"{}");
+    if(info.at>0 && info.at<audio.duration-.5)at=info.at;
+    if([...rate.options].some(o=>o.value===info.rate)) rate.value=info.rate;
+  }catch{stored=false}
+  initialized=true;
+  audio.playbackRate=Number(rate.value);
+  audio.currentTime=at;
+  $("#notice").textContent=stored ? (at>0 ? "Pokračujte od "+seconds(at)+"." : "Místo poslechu se ukládá v tomto prohlížeči.") : "V tomto prohlížeči nelze uložit místo poslechu.";
+  update();
+};
+audio.ontimeupdate=()=>{update();if(Date.now()-lastSave>=5000)remember()};
+audio.onplay=()=>{play.textContent="Pozastavit";if(stored)$("#notice").textContent="Místo poslechu se ukládá v tomto prohlížeči."};
+audio.onpause=()=>{play.textContent="Přehrát";remember()};
+audio.onended=()=>{play.textContent="Od začátku";remember()};
+window.addEventListener("pagehide",remember);
+$("#index").hidden=!book.tracks.length;
+for(const chapter of book.tracks){
+  const row=document.createElement("button"), name=document.createElement("span"), time=document.createElement("time");
+  row.className="track";
+  name.textContent=chapter.title;
+  time.textContent=seconds(chapter.at);
+  row.append(name,time);
+  row.onclick=()=>{move(chapter.at);start()};
+  buttons.push(row);
+  $("#index").append(row);
+}
+const source=document.createElement("source");
+source.src=book.src;
+source.type=book.type;
+source.onerror=fail;
+audio.onerror=fail;
+audio.append(source);
+audio.load();
+</script>
+</html>

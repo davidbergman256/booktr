@@ -6,7 +6,6 @@ právě jeden neprázdný český odstavec; patche s vymyšlenými ID se zahazuj
 from __future__ import annotations
 
 import logging
-from collections import Counter
 
 from ..errors import BookTrError
 from .segment import all_ids
@@ -40,8 +39,8 @@ def merge_book(book: dict, draft: dict, patches: dict) -> dict:
     sources["book-title"] = book.get("title", "")
     note_ids = {note["id"] for note in book.get("footnotes", [])}
     for ident in ids:
-        original = Counter(note_tokens(sources.get(ident, "")))
-        translated = Counter(note_tokens(str(final[ident])))
+        original = note_tokens(sources.get(ident, ""))
+        translated = note_tokens(str(final[ident]))
         if original != translated or not set(translated).issubset(note_ids):
             raise BookTrError("unknown", f"Footnote reference mismatch in {ident}; cannot safely publish PDF")
     return {i: final[i] for i in ids}  # v pořadí knihy, jen známá ID

@@ -243,6 +243,7 @@ def test_engine_repairs_missing_cover_and_then_resumes_without_calls(job, config
     config.output_dir = str(job.dir)
     Image.new("RGB", (200, 300), "#2c4a35").save(job.source_pdf, format="PDF")
     api = MockApi()
+    api.ocr_text = '{"blocks":[],"footnotes":[],"figures":[]}'
     Engine(job, api, config).run()
     cover = job.dir / job.read_json("book.json")["cover"]["path"]
     assert cover.is_file()
@@ -250,8 +251,7 @@ def test_engine_repairs_missing_cover_and_then_resumes_without_calls(job, config
     cover.unlink()
     Engine(job, api, config).run()
     assert cover.is_file()
-    assert len(api.calls) > calls
-    calls = len(api.calls)
+    assert len(api.calls) == calls  # reconstruct from the exact cached scan
     Engine(job, api, config).run()
     assert len(api.calls) == calls
 
@@ -401,6 +401,7 @@ def test_cached_pipeline_migrates_only_constants_without_repeating_paid_calls(fa
 
 
 def test_profile_cache_includes_language_hint_even_when_source_prose_is_identical(fake_engine, sample_book):
+    sample_book["chapters"][0]["paragraphs"][0]["text"] *= 350
     fake_engine.job.write_json("book.json", sample_book)
     stylesheet.run(fake_engine)
     before = fake_engine.api.call_count("STYLESHEET")
@@ -418,9 +419,16 @@ def test_extraction_epoch_reuses_unchanged_paid_maps_but_changed_source_does_not
     source = fake_engine.job.dir / "original.typ"
 
     def original(text):
-        source.write_text('#set page(paper: "a5", margin: 18mm)\n#set text(size: 12pt)\n' + text)
+        # Exercise the multi-chunk path, including the profile cache.
+        source.write_text('#set page(paper: "a5", margin: 18mm)\n#set text(size: 12pt)\n'
+                          + text + " More words for the rest of this story." * 32)
         compile_typ(source, fake_engine.job.source_pdf)
 
+    fake_engine.config.chunk_words = 200
+    fake_engine.api.translate = lambda text: (text.replace(
+        "distinctive source sentence has enough words for native text extraction.",
+        "distinctive source. Věta má dost slov pro čtení textu.")
+        .replace("More words for the rest of this story.", "Další slova pro zbytek tohoto příběhu."))
     original("The original distinctive source sentence has enough words for native text extraction.")
     fake_engine.config.output_dir = str(tmp_path / "published")
     engine = Engine(fake_engine.job, fake_engine.api, fake_engine.config)

@@ -1,5 +1,6 @@
 // BookTr — šablona knihy (preambule; obsah se připojuje programově)
-#set page(paper: "{{PAPER}}", margin: (x: 2.0cm, y: 2.2cm), numbering: "1")
+#let small-page = "{{PAPER}}" == "a5"
+#set page(paper: "{{PAPER}}", margin: if small-page { (x: 14.5mm, y: 17.5mm) } else { (x: 20mm, y: 22mm) }, numbering: "1")
 #set text(lang: "cs", size: {{FONT_SIZE}}pt, hyphenate: true)
 #set par(justify: true, first-line-indent: 1.2em, spacing: 0.65em, leading: 0.58em)
 #set smartquote(enabled: true)
@@ -9,7 +10,8 @@
 // Kapitoly: nová stránka, titulek na střed, odsazení
 #show heading.where(level: 1): it => {
   pagebreak(weak: true)
-  v(2em)
-  align(center, text(size: 1.35em, weight: "bold", it.body))
-  v(1.5em)
+  v(if small-page { 1.25em } else { 2em })
+  let heading-size = calc.min(1.35 * {{FONT_SIZE}}pt, if small-page { 28pt } else { 32pt })
+  align(center, text(size: heading-size, hyphenate: false, weight: "bold", it.body))
+  v(if small-page { 0.8em } else { 1.5em })
 }

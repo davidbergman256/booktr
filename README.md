@@ -1,19 +1,47 @@
 # BookTr
 
-A Czech desktop app for translating PDF books and making audiobooks. The main
-screen offers **Přeložit knihu**, **Audiokniha**, and **Nastavení**. Reader settings
-control PDF font size and the two narrator modes; provider credentials stay in a
-private configuration file.
+**[Stáhnout BookTr pro Windows](https://github.com/davidbergman256/booktr/releases/latest/download/BookTr-Windows-x64.zip)** · [Český návod](docs/rychly-start.md)
 
-The translation pipeline builds a shared terminology guide from the full book,
-then drafts and reviews paragraph-aligned chunks in parallel. Every chunk keeps
-stable paragraph/footnote IDs and validated checkpoints. Closing or losing the
-connection retains completed work. Images and the original cover are extracted;
-Typst reflows real footnotes onto the new pages.
+Klikněte na ZIP pravým tlačítkem, vyberte **Extrahovat vše** a v rozbalené
+složce otevřete **BookTr.exe**. V **Klíče API** si nastavte jen služby, které
+potřebujete. Ukázky všech čtyř hlasů najdete zdarma v **Nastavení**.
 
-Normal narration uses Czech Google Chirp 3 HD. Advanced uses ElevenLabs v4's
-dialogue API. Both produce one playable audiobook with chapter navigation.
-The ~250 Kč / ~700 Kč labels are approximate and depend on book length and plan.
+## Translating and listening
+
+BookTr translates PDF books into Czech and creates chaptered audiobooks.
+**Klíče API** lets you open each provider's key page, check access, save a
+key in Windows Credential Manager or use it until quit. No keys are bundled.
+
+BookTr translates each passage, then makes a separate editorial pass against
+the original. Novels share a guide built from parallel readings of the entire
+source. Each passage gets local context, including nearby paragraphs. A short
+work that fits one request goes straight to drafting and review. The default
+limits are 1,200 words, 100 entries and 12,000 characters for that shortcut.
+Drafts and reviews have separate checkpoints. Reselect the PDF to resume or
+to reprint a finished translation at a different font size.
+
+The app separates a genuine cover from the opening text. It keeps illustrations
+in reading order, translates detected text captions, and puts each caption on
+the same page as its picture. It preserves the artwork itself, so lettering
+inside a drawing or a decorative cover can remain in the original language.
+Footnotes are translated once, linked at each reference, renumbered in reading
+order and typeset at the foot of the new pages. Unresolved note references
+stop the export. Before replacing a finished PDF, BookTr checks its printed
+text, note links, image order, aspect ratios, visual matches and captions.
+These checks catch many layout errors. Unusual page layouts and poor scans
+still need human review.
+
+BookTr narrates Czech books through Google Cloud or ElevenLabs. In
+**Nastavení → Hlas audioknihy**, choose **Poslechnout** to compare recordings
+of the same Czech passage. Playback is free. New installations select
+**Google Chirp 3 HD · Gacrux**. Charon is another Chirp voice. **Eleven v4**
+and **Flash v2.5** use George or your configured ElevenLabs narrator. BookTr
+uses only the selected service and stops if that voice is unavailable.
+
+In **Audiokniha**, **Odhad ceny** checks how much of a saved book still needs
+speech. It works without credentials or a network connection. **Namluvit**
+starts narration at the selected provider's rates. See the
+[measured speed and credit use](docs/research/2026-12-13-narration.md).
 
 Translate a book once, then click **Vytvořit audioknihu** on the finished-book
 screen. **Audiokniha** on the main screen also lists saved Czech books and offers
@@ -24,38 +52,84 @@ Czech PDF or text file can also be narrated directly.
 The finished audiobook offers **Otevřít také PDF**. If narration is interrupted,
 it resumes speech generation without translating the book again.
 
+**Přehrát** opens the last saved recording in a local browser player with
+chapters, speed controls and a bookmark. It works without API access, even
+if another voice is now selected. **Otevřít v přehrávači** opens the M4B
+in the default media app. Playback position depends on the browser allowing
+local storage for the page.
+
 ## Run locally
 
-Python 3.11 or newer:
+On a Mac with a prepared checkout, double-click **BookTr.command**. It locates
+the source relative to the launcher, including after a folder move. If the local
+environment is missing, it uses uv or Python 3 with pip to install dependencies.
+
+Choose **Přeložit knihu** and select a PDF. If no key is configured, the app
+offers a masked field for an OpenAI API key. The key stays in memory until quit unless you choose to save it.
+Translation sends text and any pages requiring OCR to OpenAI and incurs API
+charges. A retry uses the saved job. Select the same PDF again to resume it.
+
+For a manual installation use Python 3.11 or newer with Tk support.
 
 ```sh
 python -m venv .venv
 .venv/bin/python -m pip install -e '.[dev]'
-.venv/bin/python -m booktr --config config.json
+.venv/bin/python -m booktr
 ```
 
-On Windows, use `.venv\Scripts\python.exe`. Copy `config.example.json` to private
-`config.json` and fill in the OpenAI key for translation. Audio-only generation
-from a saved translation or existing Czech text needs only its speech provider's
-credentials. The default models are `gpt-6-luna`
-for drafting with no reasoning and `gpt-6.1-sol` for editorial review with low
-reasoning. **Existing private configs retain their explicitly chosen models**;
-update those two model fields and reasoning settings to use the new defaults.
+On Windows, use `.venv\Scripts\python.exe`. For unattended translation set
+`OPENAI_API_KEY` in the private BookTr `.env` or fill in the private JSON file.
+To generate audio, set a Google Cloud or ElevenLabs key for the selected voice.
+The desktop app can also request a missing key for the current session.
+
+## Speed and cost
+
+Both drafting and source-based review default to `gpt-6-luna` with reasoning
+set to `none`. The reviewer returns only changes. A malformed edit or a likely
+copied English passage triggers a focused retry. BookTr uses
+[explicit prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
+for one-off GPT-6 passages to avoid paying to write unused cache entries.
+
+`"translation_workers": "auto"` starts with eight available slots and uses
+the account's reported limits to scale up or down, to a maximum of 160
+simultaneous requests. OCR has a separate ceiling of 16. Rate-limit responses
+slow all workers together. Set a numeric limit from 1 to 160 to constrain
+parallelism. The app keeps completed work if interrupted.
+A new layout uses the existing manuscript. When saved artwork is lost or
+replaced, BookTr can regenerate it from the source. For scans it reuses OCR
+only when the image, request and model settings still match.
+
+BookTr recognizes the old default Luna/Sol and Luna/Terra configurations and
+upgrades them in memory for new books, including the old default of 12 workers.
+Set `"pin_models": true` to keep those choices and the detailed guide. Other
+custom model pairs stay configured. Existing compatible jobs can reuse their
+saved reviewer. The finished screen reports pages, pictures, notes, elapsed
+time and an estimated API cost for this run. The local job's `usage.json`
+records token counts by stage. The estimate uses
+[standard short-context prices](https://developers.openai.com/api/docs/pricing)
+for known models. Missing usage or unknown prices leave the estimate blank.
+Reprinting a matching completed job requires no new API key or model calls.
+When artwork is missing, BookTr validates the saved pages individually, rebuilds
+the damaged ones and checks the reconstructed book against the saved translation
+before reusing editorial corrections.
+
+## Private settings and command line
 
 The installed app reads `%APPDATA%\BookTr\config.json` on Windows or
 `~/Library/Application Support/BookTr/config.json` on macOS. `--config` and
 `BOOKTR_CONFIG_FILE` select another private file. The app and cloud setup script
-also read `.env` from that platform's BookTr application folder;
+also read `.env` from that platform's BookTr application folder.
 `BOOKTR_ENV_FILE` selects another private credentials file. Process environment
 values override `.env`, which overrides credential fields in `config.json`.
-Keep credentials outside the checkout. Reader preferences are stored separately
+The desktop app applies keys from the system vault and then any session-only overrides. The CLI uses the private file and environment settings. Keep credentials outside the checkout. Reader preferences are stored separately
 and never contain keys.
 
 ```sh
 python -m booktr --headless book.pdf --config config.json --font-size 18
 python -m booktr --headless book.pdf --config config.json --audiobook --voice-mode normal
-python -m booktr --audiobook-only "/path/to/saved-translation-job" --config config.json
-python -m booktr --audiobook-only "Kniha česky.pdf" --config config.json --voice-mode normal
+python -m booktr --estimate-audio "/path/to/saved-translation-job" --voice-mode flash
+python -m booktr --audiobook-only "/path/to/saved-translation-job" --voice-mode flash
+python -m booktr --audiobook-only "Kniha česky.pdf" --voice-mode charon
 python -m booktr --audiobook-only "Kniha česky.txt" --config config.json --voice-mode advanced
 python -m booktr --self-test
 ```
@@ -63,23 +137,34 @@ python -m booktr --self-test
 `--audiobook-only` explicitly treats its input as Czech. Saved translation jobs
 live in the app's `jobs` folder and contain `book.json` and `final.json`. Reusing
 that job preserves chapter boundaries and footnotes without extracting the PDF
-again. Native PDFs with selectable text and TXT files need no OpenAI key.
-Scanned PDF body pages may need paid transcription-only OCR, which requires an
-OpenAI key; this never triggers translation. TXT files can use UTF-8 or UTF-16
-with a byte-order mark.
-Speech chunks retain checkpoints, so restarting narration resumes completed
-audio instead of paying to generate it again.
+again. Selecting an unchanged PDF printed by BookTr also reopens its reviewed
+text and recordings when both the PDF and manuscript match the saved checksums.
+An existing independent import takes priority so an unfinished recording can resume.
+Native PDFs with selectable text and TXT files need no OpenAI key.
+Scanned PDF body pages may need transcription-only OCR, which requires an
+OpenAI key. TXT files can use UTF-8 or UTF-16 with a byte-order mark.
+Narration and AAC encoding overlap on long books. The exported M4B contains
+chapter markers. Resuming reuses intact speech segments, and reopening a verified
+audiobook skips both speech generation and encoding. Keep the matching
+`.chapters.json` alongside the audio file for that fast path.
 
 [Audiobook account setup and private provisioning](docs/audio-setup.md) describes
 Google Cloud activation, authentication, ElevenLabs voice selection, live checks,
-and short samples. Cloud APIs must be activated and validated with your accounts
-before either narrator mode can run.
+and short samples. Previously generated audio can be reopened without any keys.
 
 ## Verification and performance
 
-A real cold run translated a 349-page, 122,052-word novel in **9 minutes 26 seconds**
-with complete source-based review. [Benchmark results and limits](docs/research/2026-10-01-live-benchmark.md)
-record the measured code snapshot, coverage, request timings and subsequent cache-preserving upgrade.
+The same 349-page input took **34.01 seconds** in a cold test, compared
+with **566.36 seconds** in the [previous full run](docs/research/2026-10-01-live-benchmark.md).
+That is **16.7× faster** with an estimated **$0.26** in translation API usage.
+Both runs included source-based review. The new run reached 160
+concurrent requests. Smaller quotas or image-heavy scans can take longer.
+
+A separate 61-chapter test produced a 259-page Czech book with all 33
+selected pictures in order and all seven detected captions alongside their
+pictures. A separate story exercised five links to three translated footnotes.
+[Measurements, test sources and limits](docs/research/2026-12-12-translation.md)
+explain the tested snapshots and the subsequent publication checks.
 
 ```sh
 python -m pytest -q
@@ -90,38 +175,74 @@ python scripts/benchmark_book.py book.pdf --config config.json --output-dir outp
 
 The last command incurs normal translation API usage. It records whole-book
 elapsed time, stage timings, request durations, concurrency and model settings.
-Synthetic scheduling tests measure scheduling alone; they do not prove provider
-generation speed. Latency depends on source size, scanned pages, provider quotas
+Use a fresh output directory for a cold measurement. Synthetic scheduling tests
+measure scheduling alone. Latency depends on source size, scanned pages, provider quotas
 and selected models. Full review remains enabled.
+
+## Local macOS build
+
+Run these commands from the checkout after installing the project.
+
+```sh
+.venv/bin/python -m pip install pyinstaller
+.venv/bin/python -m PyInstaller --distpath dist/narrator --workpath outputs/local-build build/booktr.spec
+dist/narrator/BookTr.app/Contents/MacOS/BookTr --self-test
+open dist/narrator/BookTr.app
+```
+
+The local app uses ad hoc signing. The offline self-test exercises an actual
+PDF through the OpenAI SDK with a mock transport, resume, typesetting and audio.
 
 ## Windows distribution
 
-[Download the latest Windows release](https://github.com/davidbergman256/booktr/releases/latest/download/BookTr.exe).
+For the portable build, extract the whole **BookTr-Windows-x64.zip** once.
+Open **BookTr.exe** next to the **runtime** folder. Windows needs no separate
+Python or FFmpeg installation. Run **Verify.cmd** for an offline check of Tk,
+the translation pipeline with simulated responses, illustrated PDF export,
+M4B encoding, all four API recordings and both speech response formats. The
+app respects
+the [Windows Desktop location](https://learn.microsoft.com/en-us/windows/win32/api/shlobj_core/nf-shlobj_core-shgetknownfolderpath)
+for redirected folders. New speech caches stay under
+`%LOCALAPPDATA%\BookTr\audio` on Windows. Existing audio checkpoints remain usable.
+
+Build locally from macOS or Windows with Python 3.12 and uv installed.
+
+```sh
+python scripts/build_windows_portable.py
+```
+
+This produces the unsigned x64 ZIP and its SHA-256 checksum in `dist`. The
+builder uses the pinned Windows Python runtime, hash-locked wheels from
+`build/windows-x64.lock` and a Unicode launcher compiled by Zig. It checks
+native binaries, resources and archive integrity on every platform and runs
+the packaged self-test when built on Windows. Use `--refresh-lock` when
+intentionally updating dependencies. The release workflow includes the verified ZIP.
+
+Use the ZIP for fast startup. The separate single-file build unpacks on launch.
 
 GitHub Actions tests and builds `BookTr.exe`, including native Typst, CustomTkinter
 assets and FFmpeg, then runs an offline PDF/M4B smoke test against the executable.
 Private keys are configured after installation and never shipped in the artifact.
 
 Pushes to `main` and pull requests produce Actions artifacts. A stable version tag
-such as `v0.2.0` also publishes a GitHub Release after those checks pass, including
-`BookTr.exe` and `SHA256SUMS.txt`. The tag must match `project.version` in
+such as `v0.3.0` also publishes a GitHub Release after those checks pass, including
+`BookTr-Windows-x64.zip`, `BookTr.exe` and `SHA256SUMS.txt`. The tag must match `project.version` in
 `pyproject.toml`. To publish the next version, update that version on `main`,
 optionally add `docs/releases/vX.Y.Z.md`, then create and push the matching tag.
-The release stays a draft until both files are uploaded; rerunning publication
+The release stays a draft until all files are uploaded. Rerunning publication
 preserves an already published release.
 
 ## Architecture
 
 - `engine/document.py`, `ingest.py`, `segment.py`: positioned source book and assets.
-- `engine/stylesheet.py`: parallel profiles and canonical terminology decisions.
+- `engine/memory.py` and `stylesheet.py` build shared book guidance.
 - `engine/pipeline.py`: bounded draft → source-based editorial review workers.
 - `engine/validation.py`, `checkpoints.py`, `state.py`: fidelity and durable resume.
-- `engine/typeset.py`: native PDF layout and reflowed footnotes.
+- `engine/typeset.py` and `publication.py` produce and validate native PDFs.
 - `audio/`: narration providers, Unicode-safe chunks, checkpoints and chapter exports.
 - `gui.py`, `gui_settings.py`: accessible Czech desktop shell and reader preferences.
 
 [Research and architecture rationale](docs/research/2026-10-01-translation-architecture.md)
 links the primary literature and provider documentation used for this rebuild.
 Scanned books use vision OCR, so transcription accuracy still depends on scan
-quality; uncertain note references stop publication for review instead of being
-silently discarded.
+quality. Uncertain note references stop publication for review.

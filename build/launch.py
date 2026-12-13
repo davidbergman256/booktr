@@ -37,5 +37,11 @@ if __name__ == "__main__":
             logging.getLogger("booktr").exception("startup crashed")
         except Exception:  # noqa: BLE001
             pass
-        _panic_dialog(exc)
+        # A modal dialog would block unattended runs and package checks.
+        if any(arg.split("=", 1)[0] in {"--headless", "--audiobook-only", "--estimate-audio", "--self-test"}
+               for arg in sys.argv[1:]):
+            if sys.stderr:
+                print(f"BookTr: {getattr(exc, 'code', type(exc).__name__)}", file=sys.stderr)
+        else:
+            _panic_dialog(exc)
         sys.exit(1)

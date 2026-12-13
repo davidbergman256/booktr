@@ -10,17 +10,20 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
-from tkinter import filedialog, messagebox
+from tkinter import StringVar, filedialog, messagebox
 
 import customtkinter as ctk
 
 from . import strings_cs as S
 from .api import ApiClient
 from .config import Config, load_config
+from .credentials import KEY_PAGES, NAMES, OPENAI, ReaderKeys, speech_field
 from .engine import Engine
 from .errors import BookTrError, action_label, categorize, friendly_message
-from .gui_settings import BG, GREEN, INK, MUTED, PAPER, show_settings
+from .gui_settings import BG, GREEN, INK, MUTED, PAPER, fit_window, show_settings, voice_label
+from .gui_keys import masked_entry, open_help, save_key, show_keys
 from .state import Job, jobs_base_dir, list_ready_books, list_unfinished
+from .usage import completion_summary
 
 log = logging.getLogger('booktr.gui')
 STAGE_WEIGHTS = {'ingest': 10, 'segment': 2, 'stylesheet': 10, 'translate': 70,
@@ -34,8 +37,8 @@ class App(ctk.CTk):
         ctk.set_default_color_theme('green')
         super().__init__(fg_color=BG)
         self.title(S.APP_TITLE)
-        self.geometry('900x660')
-        self.minsize(780, 580)
+        width, height = fit_window(self, (900, 660), (780, 580))
+        self.compact = height < 580 or width < 780
         self.font_family = 'Segoe UI' if sys.platform == 'win32' else 'Helvetica'
         self.font_head = ctk.CTkFont(self.font_family, 32, weight='bold')
         self.font_body = ctk.CTkFont(self.font_family, 18)
@@ -51,11 +54,19 @@ class App(ctk.CTk):
         self.mode = 'pdf'
         self.combined_audio = False
         self.settings_window = None
+        # Keep the two Tcl variables alive across dialog closes. Otherwise a
+        # worker collecting an old widget cycle can run Variable.__del__ off Tk.
+        self.settings_size = StringVar(master=self)
+        self.settings_voice = StringVar(master=self)
+        self.pending_estimates = {}
         self.stage_fractions = {}
         self.started_at = None
         self.config_obj = Config()
-        self.frame = ctk.CTkFrame(self, fg_color=BG, corner_radius=0)
-        self.frame.pack(fill='both', expand=True, padx=40, pady=30)
+        self.keys = ReaderKeys()
+        self.key_window = None
+        frame_type = ctk.CTkScrollableFrame if self.compact else ctk.CTkFrame
+        self.frame = frame_type(self, fg_color=BG, corner_radius=0)
+        self.frame.pack(fill='both', expand=True, padx=14 if self.compact else 40, pady=12 if self.compact else 30)
         self.protocol('WM_DELETE_WINDOW', self.on_close)
         try:
             self.config_obj = load_config(validate=False)
@@ -67,6 +78,7 @@ class App(ctk.CTk):
         self.after(100, self.poll_queue)
 
     def clear(self):
+        self.pending_estimates.clear()
         for widget in self.frame.winfo_children():
             widget.destroy()
 
@@ -83,14 +95,17 @@ class App(ctk.CTk):
                             text_color=INK if secondary else 'white', corner_radius=12,
                             height=height, **kwargs)
 
-    def header(self, settings=True):
+    def header(self, settings=True, *, after_save=None):
         bar = ctk.CTkFrame(self.frame, fg_color=BG)
-        bar.pack(fill='x', pady=(0, 34))
+        bar.pack(fill='x', pady=(0, 12 if self.compact else 34))
         ctk.CTkLabel(bar, text='BookTr', text_color=GREEN,
                      font=(self.font_family, 27, 'bold')).pack(side='left')
         if settings:
-            self.button(bar, 'Nastavení', lambda: show_settings(self), secondary=True,
+            self.button(bar, 'Nastavení', lambda: show_settings(self, after_save=after_save), secondary=True,
                         width=140).pack(side='right')
+            self.button(bar, 'Klíče API', lambda: show_keys(
+                self, speech_field(self.config_obj.voice_mode) if after_save else OPENAI),
+                secondary=True, width=130).pack(side='right', padx=(0, 10))
 
     def show_start(self):
         self.clear()
@@ -115,36 +130,74 @@ class App(ctk.CTk):
                    muted=True, wraplength=740, anchor='w', justify='left').pack(fill='x', pady=(30, 0))
         footer = ctk.CTkFrame(self.frame, fg_color=BG)
         footer.pack(side='bottom', fill='x', pady=(24, 0))
-        voice = 'Normální' if self.config_obj.voice_mode == 'normal' else 'Pokročilý'
+        voice = voice_label(self.config_obj)
         self.label(footer, f'Písmo PDF: {self.config_obj.font_size} bodů   ·   Hlas: {voice}',
                    muted=True, anchor='w').pack(fill='x')
 
     def show_audio_sources(self):
+        from .audio.player import recent_recording
+
         self.clear()
-        self.header()
+        self.header(after_save=self.show_audio_sources)
         self.label(self.frame, 'Audiokniha.', large=True, anchor='w').pack(fill='x', pady=(0, 8))
-        self.label(self.frame, 'Vyberte hotovou českou knihu. Text se znovu nepřekládá.',
+        voice = voice_label(self.config_obj)
+        self.label(self.frame, f'Vyberte hotovou českou knihu. Hlas: {voice}.',
                    muted=True, wraplength=720, anchor='w', justify='left').pack(fill='x', pady=(0, 16))
-        library = ctk.CTkScrollableFrame(self.frame, fg_color=PAPER, corner_radius=12, height=140)
+        library_type = ctk.CTkFrame if self.compact else ctk.CTkScrollableFrame
+        library = library_type(self.frame, fg_color=PAPER, corner_radius=12, height=140)
         library.pack(fill='both', expand=True, pady=(0, 18))
         books = list_ready_books()
+        output_dir = self.config_obj.output_path
         if not books:
             self.label(library, 'Po překladu zde najdete své knihy.', muted=True,
                        wraplength=560, justify='left').pack(fill='x', padx=16, pady=20)
         for job in books:
+            recording = recent_recording(job, output_dir)
             row = ctk.CTkFrame(library, fg_color=PAPER)
             row.pack(fill='x', padx=8, pady=6)
             row.grid_columnconfigure(0, weight=1)
-            self.label(row, job.title, wraplength=420, anchor='w', justify='left').grid(
+            self.label(row, job.title, wraplength=310, anchor='w', justify='left').grid(
                 row=0, column=0, sticky='ew', padx=(8, 12))
+            price = self.label(row, '', muted=True, wraplength=580, anchor='w', justify='left')
+            self.button(row, 'Odhad ceny', lambda j=job, label=price: self.estimate_audio(j, label),
+                        secondary=True, width=144, height=48).grid(row=0, column=1, padx=4)
             self.button(row, 'Namluvit', lambda j=job: self.start_job(j, 'audio_saved'),
-                        width=130, height=48).grid(row=0, column=1, padx=8)
+                        secondary=bool(recording), width=130, height=48).grid(row=0, column=2, padx=8)
+            if recording:
+                path, narrator = recording
+                self.label(row, f'Uložená nahrávka · {narrator}', muted=True, wraplength=400,
+                           anchor='w', justify='left').grid(row=1, column=0, columnspan=2,
+                                                          sticky='ew', padx=8, pady=(6, 0))
+                self.button(row, 'Přehrát', lambda p=path: self.open_player(p),
+                            width=130, height=48).grid(row=1, column=2, padx=8, pady=(6, 0))
         self.button(self.frame, 'Vybrat české PDF nebo text', self.pick_czech_book).pack(fill='x', pady=(0, 14))
         footer = ctk.CTkFrame(self.frame, fg_color=BG)
         footer.pack(fill='x')
         self.button(footer, 'Zpět', self.show_start, secondary=True, width=120).pack(side='left')
         self.button(footer, 'Přeložit a namluvit', lambda: self.pick_book('audio'),
                     secondary=True, width=270).pack(side='right')
+
+    def estimate_audio(self, job, label):
+        """Hashing a long existing recording must not block the Tk event loop."""
+        if label.cget('text'):
+            return
+        label.configure(text='Počítám zbývající text…')
+        label.grid(row=2, column=0, columnspan=3, sticky='ew', padx=8, pady=(8, 0))
+        cfg = replace(self.config_obj)
+        token = object()
+        self.pending_estimates[token] = label
+        events = self.queue
+
+        def calculate():
+            from .audio import estimate_saved
+            from .audio.usage import summary
+            try:
+                message = summary(estimate_saved(job, cfg))
+            except Exception:
+                message = 'Odhad není k dispozici. Za namluvení se nic neúčtovalo.'
+            events.put(('estimate', token, message))
+
+        threading.Thread(target=calculate, name='booktr-cost', daemon=True).start()
 
     def pick_czech_book(self):
         path = filedialog.askopenfilename(title='Vybrat hotovou českou knihu', filetypes=[
@@ -155,6 +208,11 @@ class App(ctk.CTk):
             source = Path(path)
             base = jobs_base_dir() / 'narration'
             if source.suffix.lower() == '.pdf':
+                from .audio.sources import published_translation
+                if saved := published_translation(source, base.parent):
+                    self.start_job(saved, 'audio_saved')
+                    self.pdf_path = source
+                    return
                 job = Job.from_pdf(source, base_dir=base)
                 kind = 'czech_pdf'
             elif source.suffix.lower() == '.txt':
@@ -225,23 +283,55 @@ class App(ctk.CTk):
         is_audio = self.mode in AUDIO_MODES
         self.label(self.frame, 'Vaše audiokniha je hotová.' if is_audio else 'Vaše kniha je hotová.',
                    large=True, wraplength=740, anchor='w').pack(fill='x', pady=(36, 14))
+        if not is_audio and (summary := completion_summary(self.current_job)):
+            self.label(self.frame, summary, wraplength=700, anchor='w',
+                       justify='left').pack(fill='x', pady=(0, 6))
+        if is_audio and self.current_job and self.current_job.exists('audio-usage.json'):
+            from .audio.usage import summary as audio_summary
+            try:
+                description = audio_summary(self.current_job.read_json('audio-usage.json'), finished=True)
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                description = ''
+            if description:
+                self.label(self.frame, description, wraplength=700, anchor='w',
+                           justify='left').pack(fill='x', pady=(0, 6))
         self.label(self.frame, f'Uloženo do: {self.output_path.parent}', muted=True,
                    wraplength=730, anchor='w', justify='left').pack(fill='x', pady=(0, 28))
-        self.button(self.frame, 'Přehrát audioknihu' if is_audio else 'Otevřít knihu',
-                    lambda: self.open_path(self.output_path)).pack(anchor='w')
+        if is_audio:
+            actions = ctk.CTkFrame(self.frame, fg_color=BG)
+            actions.pack(anchor='w')
+            self.button(actions, 'Přehrát audioknihu',
+                        lambda: self.open_player(self.output_path)).pack(side='left')
+            self.button(actions, 'Otevřít v přehrávači', lambda: self.open_path(self.output_path),
+                        secondary=True).pack(side='left', padx=(14, 0))
+        else:
+            self.button(self.frame, 'Otevřít knihu', lambda: self.open_path(self.output_path)).pack(anchor='w')
         if is_audio and self.pdf_path:
             self.button(self.frame, 'Otevřít také PDF', lambda: self.open_path(self.pdf_path),
                         secondary=True).pack(anchor='w', pady=(14, 0))
         elif not is_audio and self.current_job and self.current_job.exists('book.json') and self.current_job.exists('final.json'):
-            self.button(self.frame, 'Vytvořit audioknihu',
+            audio_row = ctk.CTkFrame(self.frame, fg_color=BG)
+            audio_row.pack(anchor='w', pady=(14, 0))
+            self.button(audio_row, 'Vytvořit audioknihu',
                         lambda: self.start_job(self.current_job, 'audio_saved'),
-                        secondary=True).pack(anchor='w', pady=(14, 0))
+                        secondary=True).pack(side='left')
+            self.label(audio_row, voice_label(self.config_obj), muted=True).pack(side='left', padx=16)
         self.button(self.frame, 'Další kniha', self.show_start, secondary=True).pack(anchor='w', pady=14)
         if self.current_job and self.current_job.exists('warnings.json'):
             warnings = self.current_job.read_json('warnings.json')
             if warnings:
                 self.label(self.frame, 'Některá místa vyžadují kontrolu. Podrobnosti jsou u uložené knihy.',
                            muted=True, wraplength=730, anchor='w').pack(fill='x', pady=12)
+
+    def open_player(self, path):
+        """Play exactly this file, independently of credentials and the current voice."""
+        from .audio.player import listening_page
+        try:
+            page = listening_page(path)
+        except (ValueError, OSError, RuntimeError):
+            self.open_path(path)
+        else:
+            self.open_path(page)
 
     @staticmethod
     def open_path(path):
@@ -254,15 +344,94 @@ class App(ctk.CTk):
                 subprocess.Popen(['open' if sys.platform == 'darwin' else 'xdg-open', str(path)])
         except OSError:
             log.exception('cannot open output')
+            if sys.platform == 'win32' and Path(path).is_file():
+                try:
+                    os.startfile(Path(path).parent)
+                except OSError:
+                    pass
+            messagebox.showinfo(S.APP_TITLE, f'Soubor je uložený, ale nejde ho otevřít. '
+                                f'Zkuste prosím jinou aplikaci.\n\n{path}')
+
+    def show_key_entry(self, *, rejected=False, speech=False):
+        self.clear()
+        self.header(settings=False)
+        field = speech_field(self.config_obj.voice_mode) if speech else OPENAI
+        service = NAMES[field]
+        self.label(self.frame, f'Připojení k {service}', large=True, anchor='w').pack(fill='x', pady=(8, 14))
+        description = ('Klíč nefunguje. ' if rejected else '')
+        if speech:
+            description += (f'Vložte klíč API služby {service} pro hlas {voice_label(self.config_obj)}. '
+                            'Text knihy odešleme této službě. Namluvení se účtuje podle vašeho tarifu. ')
+        else:
+            description += ('Vložte klíč OpenAI API pro překlad knihy nebo čtení skenů. '
+                            'Text a případné skeny odešleme do OpenAI. Cena závisí na využití API. ')
+        self.label(self.frame, description, muted=True, wraplength=680, justify='left',
+                   anchor='w').pack(fill='x', pady=(0, 12))
+        row = ctk.CTkFrame(self.frame, fg_color=BG)
+        row.pack(fill='x', pady=(0, 10))
+        self.button(row, 'Získat klíč', lambda: open_help(self, KEY_PAGES[field]),
+                    height=46, secondary=True).pack(side='right', padx=(12, 0))
+        entry = masked_entry(row, self)
+        entry.pack(side='left', fill='x', expand=True)
+        entry.focus_set()
+        remember = None
+        if self.keys.vault is not None:
+            remember = ctk.CTkCheckBox(self.frame, text='Uložit klíč do systémového úložiště na tomto počítači',
+                                       text_color=INK, font=self.font_body, fg_color=GREEN)
+            remember.pack(anchor='w', pady=(0, 16))
+        else:
+            self.label(self.frame, 'Klíč zůstane v paměti do zavření programu.',
+                       muted=True).pack(anchor='w', pady=(0, 16))
+
+        def proceed(event=None):
+            if save_key(self, self.keys, field, entry, bool(remember and remember.get())):
+                self.retry()
+
+        entry.bind('<Return>', proceed)
+        self.button(self.frame, 'Pokračovat v namluvení' if speech else 'Pokračovat v překladu',
+                    proceed).pack(anchor='w')
+        if speech:
+            self.button(self.frame, 'Vybrat jiný hlas',
+                        lambda: show_settings(self, after_save=self.show_voice_retry),
+                        secondary=True).pack(anchor='w', pady=(12, 0))
+        self.button(self.frame, 'Zpět', self.show_start, secondary=True).pack(anchor='w', pady=12)
+
+    def show_voice_retry(self):
+        """Keep the selected book after a voice change. Wait for an explicit retry."""
+        self.clear()
+        self.header(settings=False)
+        self.label(self.frame, self.current_job.title, large=True, wraplength=690, anchor='w',
+                   justify='left').pack(fill='x', pady=(24, 12))
+        self.label(self.frame, f'Zvolený hlas: {voice_label(self.config_obj)}. '
+                   'Namluvení se účtuje podle tarifu vybrané služby.',
+                   muted=True, wraplength=680, anchor='w', justify='left').pack(fill='x', pady=(0, 20))
+        self.button(self.frame, S.RETRY, self.retry).pack(anchor='w')
+        self.button(self.frame, 'Zpět na začátek', self.show_start, secondary=True).pack(anchor='w', pady=12)
 
     def show_error(self, err):
         log.error('error category=%s', err.code)
+        if self.mode in AUDIO_MODES and self.current_job and (
+                err.code == 'audio_config' and err.detail.endswith('credentials unavailable')
+                or err.code == 'auth' and err.detail.startswith('Speech service returned HTTP')):
+            self.show_key_entry(rejected=err.code == 'auth', speech=True)
+            return
+        if err.code == 'config' and err.detail == 'openai_api_key missing' and self.current_job:
+            self.show_key_entry()
+            return
+        if err.code == 'auth' and self.mode in ('pdf', 'audio', 'audio_only') and self.current_job:
+            self.keys.session.pop(OPENAI, None)
+            self.show_key_entry(rejected=True)
+            return
         self.clear()
         self.header()
         self.label(self.frame, friendly_message(err, self.config_obj), wraplength=730,
                    justify='left', anchor='w').pack(fill='x', pady=(42, 28))
         action = action_label(err)
         command = self.destroy if action == S.QUIT else self.show_start if action == S.PICK_OTHER else self.retry
+        if (self.current_job and self.mode in AUDIO_MODES
+                and err.code in ('audio_config', 'audio_payment', 'config', 'quota', 'auth')):
+            self.button(self.frame, 'Vybrat jiný hlas',
+                        lambda: show_settings(self, after_save=self.show_voice_retry)).pack(anchor='w', pady=(0, 14))
         self.button(self.frame, action, command).pack(anchor='w')
         if action != S.PICK_OTHER:
             self.button(self.frame, 'Zpět na začátek', self.show_start, secondary=True).pack(anchor='w', pady=16)
@@ -296,12 +465,19 @@ class App(ctk.CTk):
         self.combined_audio = self.mode == 'audio'
         translates = self.mode in ('pdf', 'audio')
         try:
-            cfg = load_config(validate=translates)
+            cfg = load_config(validate=False)
         except BookTrError as err:
             self.show_error(err)
             return
         self.config_obj = cfg
-        cfg = replace(cfg)  # A running book uses an immutable snapshot of reader settings.
+        cfg = self.keys.apply(cfg)
+        if translates and not (job.exists("book.json") and job.exists("final.json")):
+            try:
+                cfg.require_translation()
+            except BookTrError:
+                self.show_key_entry()
+                return
+        # A running book keeps its own snapshot, including session credentials.
         self.pause_event.set()
         self.cancel_event.clear()
         self.stage_fractions = {}
@@ -342,7 +518,7 @@ class App(ctk.CTk):
                                            pause_event=self.pause_event, cancel_event=self.cancel_event)
                 self.queue.put(('done', output))
             except Exception as exc:
-                log.exception('book processing interrupted')
+                log.error('book processing interrupted (%s)', type(exc).__name__)
                 self.queue.put(('error', categorize(exc)))
         self.worker = threading.Thread(target=work, name='booktr-job', daemon=True)
         self.worker.start()
@@ -357,6 +533,11 @@ class App(ctk.CTk):
 
     def handle_event(self, event):
         kind = event[0]
+        if kind == 'estimate':
+            label = self.pending_estimates.pop(event[1], None)
+            if label is not None and label.winfo_exists():
+                label.configure(text=event[2])
+            return
         if kind == 'progress':
             self.update_progress(*event[1:])
         elif kind == 'offline' and hasattr(self, 'offline_banner') and self.offline_banner.winfo_exists():
@@ -373,13 +554,15 @@ class App(ctk.CTk):
             return
         self.stage_fractions[stage] = max(self.stage_fractions.get(stage, 0), cur / max(total, 1))
         if self.combined_audio:
-            weights = {**STAGE_WEIGHTS, 'audio': 180}
+            weights = {**STAGE_WEIGHTS, 'audio': 120, 'encode': 60}
         elif self.mode == 'audio_saved':
-            weights = {'audio': 100}
+            weights = {'audio': 67, 'encode': 33}
         elif self.mode == 'audio_only':
-            weights = {'ingest': 8, 'segment': 2, 'audio': 90}
+            weights = {'ingest': 8, 'segment': 2, 'audio': 60, 'encode': 30}
         else:
-            weights = STAGE_WEIGHTS if self.mode == 'pdf' else {**STAGE_WEIGHTS, 'audio': 180}
+            weights = STAGE_WEIGHTS if self.mode == 'pdf' else {**STAGE_WEIGHTS, 'audio': 120, 'encode': 60}
+        if stage == 'encode':
+            self.pause_btn.configure(state='disabled')
         fraction = sum(weights.get(st, 0) * min(fr, 1) for st, fr in self.stage_fractions.items()) / sum(weights.values())
         self.progress_bar.set(min(1, fraction))
         template = S.STAGE_LABELS.get(stage, 'Připravuji knihu…')

@@ -16,9 +16,9 @@ def checkpoint_key(logical_key: str, *values) -> str:
     return f"{logical_key}-{fingerprint(*values)[:24]}"
 
 
-def model_settings(config, model: str) -> dict:
+def model_settings(config, model: str, *, review=False) -> dict:
     effort = getattr(config, "reasoning_effort", "none")
-    if model == getattr(config, "model_draft", None):
+    if not review and model == getattr(config, "model_draft", None):
         effort = getattr(config, "draft_reasoning_effort", effort)
     return {"model": model, "reasoning_effort": effort}
 

@@ -1,4 +1,13 @@
 .venv/
+.DS_Store
+.ruff_cache/
+*.p12
+*.pfx
+*.key
+*.pem
+*credentials*.json
+*service-account*.json
+preferences.json
 __pycache__/
 *.pyc
 dist/
@@ -12,3 +21,5 @@ build/package-smoke/
 
 .env
 .env.*
+tmp/pdfs/
+output/pdf/

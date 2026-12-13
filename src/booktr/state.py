@@ -8,6 +8,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import re
 import shutil
 import threading
 import uuid
@@ -151,6 +152,43 @@ class Job:
     @property
     def title(self) -> str:
         return self.progress().get("title", "kniha")
+
+
+def has_audio_receipt(job: Job, fingerprint: str, manifest_sha256: str) -> bool:
+    """Trust an exact export from this job or the same local BookTr library.
+
+    A reader can open a translation and later drop its finished PDF into the
+    narrator. Both paths should accept the same *verified* audiobook without
+    paying twice. Never follow paths supplied by the book or audio sidecar.
+    """
+    def matches(data):
+        if not isinstance(data, dict):
+            return False
+        receipts = data.get("audio_receipts")
+        if isinstance(receipts, dict) and receipts.get(fingerprint) == manifest_sha256:
+            return True
+        return (data.get("audio_fingerprint") == fingerprint
+                and data.get("audio_manifest_sha256") == manifest_sha256)
+
+    if matches(job.progress()):
+        return True
+    pattern = r"(?:text-)?[a-f0-9]{40}"
+    if not re.fullmatch(pattern, job.dir.name):
+        return False
+    root = jobs_base_dir()
+    if job.dir.parent not in (root, root / "narration"):
+        return False  # An explicitly opened external job stays self-contained.
+    for folder in (root, root / "narration"):
+        for path in folder.glob("*/progress.json"):
+            if (path.parent == job.dir or not re.fullmatch(pattern, path.parent.name)
+                    or path.parent.is_symlink() or path.is_symlink()):
+                continue
+            try:
+                if matches(json.loads(path.read_text(encoding="utf-8"))):
+                    return True
+            except (OSError, ValueError):
+                continue
+    return False
 
 
 def _stored_jobs(base_dir: Path | None = None) -> list[Job]:

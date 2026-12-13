@@ -1,5 +1,4 @@
 """Obnova po pádu: hotové chunky se nikdy nepřekládají znovu."""
-import json
 
 from booktr.engine import review, translate
 

@@ -31,7 +31,7 @@ def normalize_cached_text_map(source: dict[str, str], output: dict, *, partial: 
     return validate_text_map(source, normalized, partial=partial)
 
 
-def parse_text_map(raw: str) -> dict[str, str]:
+def parse_object(raw: str) -> dict:
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         cleaned = cleaned.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
@@ -44,7 +44,14 @@ def parse_text_map(raw: str) -> dict[str, str]:
         return result
 
     data = json.loads(cleaned, object_pairs_hook=unique_object)
-    if not isinstance(data, dict) or any(
+    if not isinstance(data, dict):
+        raise ValueError("expected JSON object")
+    return data
+
+
+def parse_text_map(raw: str) -> dict[str, str]:
+    data = parse_object(raw)
+    if any(
         not isinstance(key, str) or not isinstance(value, str)
         for key, value in data.items()
     ):
@@ -87,8 +94,103 @@ def source_entries(book: dict) -> dict[str, str]:
             raise ValueError(f"empty or non-text source for {key}")
         result[key] = value
     notes = {note["id"] for note in book.get("footnotes", [])}
+    anchored = set()
     for key, text in result.items():
-        unknown = set(FOOTNOTE_MARKER.findall(text)) - notes
+        refs = set(FOOTNOTE_MARKER.findall(text))
+        unknown = refs - notes
         if unknown:
             raise ValueError(f"unresolved footnotes in {key}: {sorted(unknown)}")
+        if key in notes and refs:
+            raise ValueError(f"nested footnote in {key}")
+        anchored.update(refs)
+    if notes - anchored:
+        raise ValueError(f"unanchored footnotes: {sorted(notes - anchored)[:5]}")
     return result
+
+
+def text_schema(source: dict[str, str]) -> dict | bool:
+    """Constrain full maps at generation time. Large maps still validate locally."""
+    if len(source) > 1000 or sum(map(len, source)) > 50000:
+        return True
+    return {"type": "object", "additionalProperties": False, "required": list(source),
+            "properties": {key: {"type": "string"} for key in source}}
+
+
+_WORDS = re.compile(r"[^\W\d_]+")
+_BOOK_LABEL = re.compile(
+    r"(?:(?:chapter|part|volume|section|plate|figure|table|appendix)\s+"
+    r"(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b"
+    r"|(?:the end|table of contents|contents|foreword|afterword|preface|acknowledgements?)\.?$)"
+)
+_ENGLISH_GRAMMAR = frozenset("""
+the an their them this those these which they with his her there where when him
+had has have been being would could will should shall must can may she he is was
+were are did not do you your and but from into for that through out
+on at of by in to as it about after said no we what who all then how why just
+""".split())
+_DISTINCT_ENGLISH = frozenset("""
+the their them this those these which they with there where when him
+had have been being would could should shall she was were did you your
+and but from into that through about after said what who then how why
+""".split())
+
+
+def suspect_entries(source, translated, language):
+    """Flag copied English prose and severe omissions, not individual names.
+
+    Use contiguous source phrases with function words. A citation, surname,
+    place, year or acronym is not enough to classify an entry as untranslated.
+    No Latin-script length heuristic is applied to non-English originals.
+    """
+    if language not in ("en", "unknown"):
+        return []
+    suspect = []
+    for key, text in source.items():
+        original = FOOTNOTE_MARKER.sub("", text).casefold()
+        result = FOOTNOTE_MARKER.sub("", translated[key]).casefold()
+        if language == "en" and len(original) > 150 and len(result) < .37 * len(original):
+            suspect.append(key)
+            continue
+        words = _WORDS.findall(original)
+        if not words:
+            continue
+        unchanged = original.strip() == result.strip()
+        # Captions and chapter headings may only contain one function word.
+        # Keep capitalized names such as "The Times" out of this shortcut.
+        if unchanged and (_BOOK_LABEL.match(original.strip()) or
+                          (language == "en" and len(words) <= 8
+                           and re.match(r"^[Tt]he\s+[a-z]", text.strip()))):
+            suspect.append(key)
+            continue
+        # Several common Czech words (on, do, to, by) are English too.
+        if language == "unknown" and len(_DISTINCT_ENGLISH.intersection(words)) < 2:
+            continue
+        if (unchanged
+                and (re.fullmatch(r"chapter\s+\w+\.?", original.strip())
+                     or (len(words) >= 3 and len(_ENGLISH_GRAMMAR.intersection(words)) >= 2))):
+            suspect.append(key)
+            continue
+        # Search for an English sentence pasted into otherwise translated text.
+        if len(words) < 8:
+            continue
+        output_words = _WORDS.findall(result)
+        shared = _ENGLISH_GRAMMAR.intersection(words).intersection(output_words)
+        if len(shared) < (3 if language == "unknown" else 2):
+            continue
+        phrases = {tuple(words[i:i+8]) for i in range(len(words)-7)}
+        for i in range(len(output_words)-7):
+            window = output_words[i:i+8]
+            if tuple(window) in phrases and len(shared.intersection(window)) >= 2:
+                suspect.append(key)
+                break
+    return suspect
+
+
+def validate_publication(book, final):
+    """Recheck the complete manuscript, including handoffs from stored jobs."""
+    original = source_entries(book)
+    validate_text_map(original, final)
+    failed = suspect_entries(original, final, book.get("source_lang", "unknown"))
+    if failed:
+        raise ValueError(f"untranslated or shortened text in {failed[:5]}")
+    return final

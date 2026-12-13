@@ -1,14 +1,15 @@
 {
-  "openai_api_key": "sk-VLOZTE-KLIC",
+  "openai_api_key": "",
   "model_draft": "gpt-6-luna",
-  "model_review": "gpt-6.1-sol",
+  "model_review": "gpt-6-luna",
+  "pin_models": false,
   "draft_reasoning_effort": "none",
-  "reasoning_effort": "low",
-  "translation_workers": 12,
+  "reasoning_effort": "none",
+  "translation_workers": "auto",
   "chunk_words": 1200,
   "api_timeout": 120,
-  "helper_name": "David",
-  "helper_phone": "+420 000 000 000",
+  "helper_name": "",
+  "helper_phone": "",
   "output_dir": null,
   "page_format": "a4",
   "font_size": 14,
@@ -20,5 +21,5 @@
   "elevenlabs_api_key": "",
   "elevenlabs_voice_id": "",
   "elevenlabs_model": "eleven_v4",
-  "audio_workers": 3
+  "audio_workers": "auto"
 }
