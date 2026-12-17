@@ -193,14 +193,17 @@ def _mark_clusters(text):
                for i, c in enumerate(clusters) if i)
 
 
-def _reading_text(path, page, index):
-    import pdfplumber
-
+def _reading_text(reader, page, index):
     from .document import _line_text, _lines, _marks_of
     from .ingest import with_actual_text
 
-    with pdfplumber.open(path, pages=[index + 1]) as pdf:
-        chars = with_actual_text(page, pdf.pages[0].chars)
+    # One pdfplumber document serves every page: reopening the output per
+    # page walks its whole page tree each time, quadratic in a long book.
+    plumbed = reader.pages[index]
+    try:
+        chars = with_actual_text(page, plumbed.chars)
+    finally:
+        plumbed.close()
     # A zero-advance mark glyph draws only its marks, whatever letters its
     # ToUnicode entry or /ActualText span repeats; its base glyph prints the
     # letter once.
@@ -229,6 +232,7 @@ def audit(path, book, final, *, directory=None):
     pages, figures, captions, rtl = [], 0, 0, Counter()
     assets = list(_assets(book))
     document = pdfium.PdfDocument(path)
+    reader = None
     try:
         for index in range(len(document)):
             page = document[index]
@@ -250,7 +254,11 @@ def audit(path, book, final, *, directory=None):
                         # It also reads a reused mark glyph as its stale
                         # cluster ("[ɛ̃]" -> "[ɛə̃]"); glyph by glyph, a mark
                         # adds only its marks.
-                        printed = _reading_text(path, page, index).rstrip()
+                        if reader is None:
+                            import pdfplumber
+
+                            reader = pdfplumber.open(path)
+                        printed = _reading_text(reader, page, index).rstrip()
                     number = index - int(bool(book.get("cover")))
                     if number > 0:
                         printed = printed.removesuffix(str(number))
@@ -273,6 +281,8 @@ def audit(path, book, final, *, directory=None):
             finally:
                 page.close()
     finally:
+        if reader is not None:
+            reader.close()
         document.close()
     if not pages or figures != len(assets):
         raise BookTrError("typeset", "Rendered illustration count differs from the source")
