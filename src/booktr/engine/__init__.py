@@ -12,7 +12,10 @@ from pathlib import Path
 from ..errors import BookTrError, categorize
 from ..api import MAX_PARALLEL
 from .checkpoints import fingerprint, model_settings
+from .pdfguard import install as _guard_pdfminer
 
+# Before any reader opens a source PDF: cyclic trailers must not hang pdfminer.
+_guard_pdfminer()
 log = logging.getLogger("booktr.engine")
 MAX_WORKERS = 12
 STAGES: list[tuple[str, str | None]] = [
