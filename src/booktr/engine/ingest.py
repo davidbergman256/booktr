@@ -380,8 +380,9 @@ def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
             total += 1
             if raw.FPDFTextObj_GetTextRenderMode(obj) != raw.FPDF_TEXTRENDERMODE_INVISIBLE:
                 continue
-            left, bottom, right, top = text_page.get_charbox(i)
-            x, y = (left + right) / 2, height - (bottom + top) / 2
+            # Char boxes are in user space; raster bboxes are as displayed.
+            box = _display_box(page, *text_page.get_charbox(i))
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
             over = False
             for n, asset in enumerate(rasters):
                 x0, y0, x1, y1 = asset["bbox"]
