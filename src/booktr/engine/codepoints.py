@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import re
 
+from .fontsubst import _SYMBOL
+
 # Bullets and boxes Word inserts from Symbol and Wingdings (code + 0xF000).
 _WORD_SYMBOLS = {
     0xF0B7: "\u2022", 0xF0A7: "\u25aa", 0xF06C: "\u25cf", 0xF06E: "\u25a0", 0xF06F: "\u25a1",
@@ -101,10 +103,55 @@ def _clean(text: str, spelling: bool) -> str:
     return "".join(out)
 
 
+_SYMBOL_FONT = re.compile(r"symbol", re.I)
+
+
+def _symbol_greek(chars: list[dict]) -> dict[int, str]:
+    """Greek typed in Word's Symbol font: U+F0xx codes of the Symbol encoding.
+
+    A run of two or more letter codes along one baseline ("Εν αρχη") is
+    Greek text; a lone code stays a bullet or box.
+    """
+    def greek(ch: str) -> str | None:
+        code = _symbol_code(ch)
+        letter = _SYMBOL[code - 0x20] if code is not None else ""
+        return letter if letter.isalpha() else None
+
+    result: dict[int, str] = {}
+    run: list[int] = []
+    previous = None
+
+    def close():
+        letters = [i for i in run if greek(chars[i]["text"])]
+        if len(letters) >= 2:
+            for i in run:
+                result[i] = greek(chars[i]["text"]) or " "
+        run.clear()
+
+    for index, char in enumerate(chars):
+        text = char.get("text") or ""
+        font = char.get("fontname")
+        if (len(text) != 1 or font is None or not _SYMBOL_FONT.search(str(font))
+                or not (greek(text) or text == "\uf020")):
+            close()
+            previous = None
+            continue
+        if previous is not None and (font != previous.get("fontname") or abs(
+                float(char.get("bottom", 0)) - float(previous.get("bottom", 0))) > 1
+                or float(char.get("x0", 0)) < float(previous.get("x0", 0))):
+            close()
+        run.append(index)
+        previous = char
+    close()
+    return result
+
+
 def decoded_texts(chars: list[dict]) -> list[str]:
     """Readable text of each glyph; unmapped private-use characters remain."""
     spelling = _spelling_fonts(chars)
-    return [_clean(char.get("text") or "", char.get("fontname") in spelling) for char in chars]
+    greek = _symbol_greek(chars) if any("\uf020" < (c.get("text") or " ")[:1] <= "\uf0ff" for c in chars) else {}
+    return [greek[i] if i in greek else _clean(char.get("text") or "", char.get("fontname") in spelling)
+            for i, char in enumerate(chars)]
 
 
 def unmapped(text: str) -> bool:

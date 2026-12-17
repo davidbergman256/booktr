@@ -23,7 +23,7 @@ from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, _line
                        extract_oriented_layout, footnote_id, margin_key, note_tokens, spread_gutter, text_orientation,
                        to_text_frame, undecodable_share, vertical_writing, without_running_margins)
 from .fontsubst import open_layout_pdf
-from .legacy_encoding import looks_garbled
+from .legacy_encoding import has_legacy_words, looks_garbled
 from .visibility import _white, hidden_pictures, ocg_states, pdfium_text_may_hide, picture_key, reader_page
 
 log = logging.getLogger("booktr.ingest")
@@ -172,7 +172,11 @@ log = logging.getLogger("booktr.ingest")
 # 62: a parallel text (two languages side by side) keeps each column's
 #     paragraphs apart and marks blocks with their column; a short head
 #     repeated on every page but one of a short document is furniture.
-EXTRACTION_VERSION = 62
+# 63: legacy Cyr/Greek quotations inside readable prose are decoded per
+#     word (Windows-1251, or Windows-1253 for "Greek" fonts), Greek typed
+#     in Word's Symbol font is read through the Symbol encoding, and pages
+#     left with undecodable legacy words are read by OCR.
+EXTRACTION_VERSION = 63
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2559,6 +2563,8 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
         # Symbol-font, control or BOM text is repaired per font and glyph
         # (a control glyph may print as a word space); whole lines cannot.
         return None
+    if has_legacy_words(text):
+        return None  # legacy Cyr/Greek quotation: decoded per font and word
     if narration_only and re.search(r"[\x02\u00ad]|- *(?:\r|\n)|(?:\r|\n)\s*[–—-]", text):
         # PDFium can collapse both a repeated Czech compound hyphen and
         # automatic hyphenation to U+0002. Read actual glyphs in those cases.
@@ -3246,7 +3252,10 @@ def run(engine):
                     # A mis-mapped 8-bit font (legacy code page other than the
                     # repaired Windows-1251) prints readable text over a text
                     # layer of Western letters. Read the rendered page instead.
-                    if not narration_only and looks_garbled(layout["text"]):
+                    # Words of such a font left inside readable prose (a Greek
+                    # quotation in an unnamed font) are garbage just the same.
+                    if not narration_only and (looks_garbled(layout["text"])
+                                               or has_legacy_words(layout["text"])):
                         pl_page.close()
                         native = False
                         text = ""  # never offer the garbage to OCR as a hint
