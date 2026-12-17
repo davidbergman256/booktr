@@ -1326,6 +1326,27 @@ def _diagram_labels(chars: list[dict], figures: list[dict], width: float, height
     return [char for char in chars if id(char) not in drop], grown
 
 
+def _pictorial(page_image, crop) -> bool:
+    """Whether a page-image region is mostly picture tone rather than paper.
+
+    Type on paper inks well under a fifth of a page even when densely set;
+    a photograph or painting covers most of its box with mid and dark tones.
+    """
+    gray = page_image.convert("L")
+    histogram = gray.histogram()
+    total, seen, paper = sum(histogram), 0, 255
+    for level in range(255, -1, -1):  # paper tone: the brightest 2% of the page
+        seen += histogram[level]
+        if seen >= total * .02:
+            paper = level
+            break
+    region = gray.crop(crop)
+    region.thumbnail((256, 256))
+    counts = region.histogram()
+    toned = sum(counts[:max(0, round(paper * .8))])
+    return toned >= .4 * max(1, sum(counts))
+
+
 def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
     cleaned = raw.strip()
     if cleaned.startswith("```"):
@@ -1447,15 +1468,35 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
                     relative = f"assets/{ident}.png"
                     bbox = [v / 1000 * (metadata["width"] if k % 2 == 0 else metadata["height"])
                             for k, v in enumerate(box)]
+                    crop = tuple(round(v / 1000 * (page_image.width if k % 2 == 0 else page_image.height))
+                                 for k, v in enumerate(box))
                     if blocks or footnotes or continued:
-                        if (box[2] - box[0]) * (box[3] - box[1]) > 850000:
-                            raise ValueError("whole-page figure contains source text")
+                        whole = (box[2] - box[0]) * (box[3] - box[1]) > 850000
+                        inside, unplaced = [], bool(continued)
                         for item in [*blocks, *footnotes]:
-                            if bounds := item.get("bbox"):
-                                overlap = (max(0, min(bounds[2], bbox[2]) - max(bounds[0], bbox[0]))
-                                           * max(0, min(bounds[3], bbox[3]) - max(bounds[1], bbox[1])))
-                                if overlap > .6 * (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]):
-                                    raise ValueError("artwork overlaps transcribed text")
+                            if not (bounds := item.get("bbox")):
+                                unplaced = True
+                                continue
+                            overlap = (max(0, min(bounds[2], bbox[2]) - max(bounds[0], bbox[0]))
+                                       * max(0, min(bounds[3], bbox[3]) - max(bounds[1], bbox[1])))
+                            if overlap > .6 * (bounds[2] - bounds[0]) * (bounds[3] - bounds[1]):
+                                inside.append(item)
+                        # A photograph plate may fill the leaf, or carry its
+                        # caption printed inside it. Keep it only when every
+                        # text item is placed, what lies inside is a short
+                        # caption (not prose or notes) and the crop is a
+                        # picture, not a page of type.
+                        if whole or inside:
+                            figure_area = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1])
+                            plate = (not (whole and unplaced)
+                                     and not any(item is note for item in inside for note in footnotes)
+                                     and sum(len(item["text"].split()) for item in inside) <= 40
+                                     and sum((b[2] - b[0]) * (b[3] - b[1]) for b in
+                                             (item["bbox"] for item in inside)) <= .08 * figure_area
+                                     and _pictorial(page_image, crop))
+                            if not plate:
+                                raise ValueError("whole-page figure contains source text" if whole
+                                                 else "artwork overlaps transcribed text")
                     duplicate = False
                     for existing in images:
                         a = existing["bbox"]
@@ -1470,8 +1511,6 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
                             break
                     if duplicate:
                         continue
-                    crop = tuple(round(v / 1000 * (page_image.width if k % 2 == 0 else page_image.height))
-                                 for k, v in enumerate(box))
                     page_image.crop(crop).save(directory / relative, "PNG")
                     images.append({"id": ident, "path": relative, "source_page": page_no,
                                    "bbox": bbox, "role": "illustration"})
