@@ -275,12 +275,14 @@ class Layout:
             "headword in compounds and phrases listed at the end of an entry. Words printed in small capitals "
             "are cross references to other entries in this glossary.",
         ]
+        body, self.size = self.size, 10  # front matter is set in 10 pt
         for p in paras:
             for line in self.wrap([("R", p)], W - 144, 0):
                 self.draw_line(72, y, line, W - 144, False)
                 y -= 14
             y -= 8
             truth["front"].append(p)
+        self.size = body
         y -= 10
         c.setFont("B", 12)
         c.drawString(72, y, "Abbreviations")

@@ -15,7 +15,8 @@ A Czech reader must get a usable glossary. Judged with --mock pseudo
   1. the run succeeds (an ordinary digital book: nothing to refuse);
   2. every entry is its own paragraph: its headword starts an output line
      (entries run together into one wall of text per column fail this),
-     entries in source (alphabetical) order;
+     entries in source (alphabetical) order, each entry's text continuous
+     (no lines from neighbouring columns interleaved);
   3. every entry is translated (mock "š" marks) and its words are all there;
   4. every IPA pronunciation is printed verbatim (mixed script preserved);
   5. homograph numbers survive (bank¹ / bank 1 -- not dropped, so bank and
@@ -55,7 +56,7 @@ def norm(s: str) -> str:
 
 
 def words(s: str) -> list[str]:
-    return re.findall(r"[^\W\d_]{2,}", clean(s).casefold())
+    return re.findall(r"[^\W\d_]{2,}", clean(s).translate(SUPS).casefold())
 
 
 exc = report.get("exception") or {}
@@ -127,6 +128,13 @@ else:
     if unordered:
         problems.append(f"{len(unordered)} entries printed out of alphabetical order, e.g. {unordered[:8]}")
 
+    # 2b. Each entry reads as one unbroken text (columns not interleaved
+    # line by line, no lines of other entries spliced into it).
+    broken = [e["head"] + (str(e["hom"]) if e["hom"] else "") for e in entries if norm(e["text"]) not in all_key]
+    if len(broken) > len(entries) * .02:
+        problems.append(f"{len(broken)}/{len(entries)} entries are not printed as one continuous text (lines of "
+                        f"other entries or columns interleaved into them), e.g. {broken[:8]}")
+
     # 3. Complete and translated.
     out_words = set(words(all_text))
     missing_words: list[str] = []
@@ -164,7 +172,7 @@ else:
                 if not re.search(r"\b" + re.escape(e["head"]) + r"š?\s?" + f"[{e['hom']}{str(e['hom']).translate(str.maketrans('0123456789', '⁰¹²³⁴⁵⁶⁷⁸⁹'))}]"
                                  + r"(?!\d)", all_text)]
     if lost_hom:
-        problems.append(f"{len(lost_hom)}/{len(homs)} homograph numbers dropped (bank¹/bank² no longer told "
+        problems.append(f"{len(lost_hom)}/{len(homs)} homograph numbers dropped or detached from their headword (bank¹/bank² no longer told "
                         f"apart), e.g. {lost_hom[:6]}")
 
     # 6. Letter heads alone on their line, in order.
