@@ -144,6 +144,19 @@ def _accented_prose(words):
     return accented >= 2 and accented >= .15 * len(words)
 
 
+def _plain_prose(text):
+    """Four or more lower-case words: prose, not a name, title or citation.
+
+    Terse English (logs, field notes, recipes: "Wind SW, fresh breeze. Heavy
+    swell westward.") has few function words, so a single unchanged entry is
+    no proof of a copy. A quotation, motto or reference kept in the original
+    is legitimate; a large share of the book's prose returned verbatim is a
+    model answering in English (or echoing its input), never a translation.
+    """
+    lower = [word for word in re.findall(r"[^\W\d_]{2,}", text) if word[0].islower()]
+    return len(lower) >= 4 and all(word.isascii() for word in lower)
+
+
 def suspect_entries(source, translated, language):
     """Flag copied English prose and severe omissions, not individual names.
 
@@ -154,6 +167,8 @@ def suspect_entries(source, translated, language):
     if language not in ("en", "unknown"):
         return []
     suspect = []
+    # Unchanged plain-English entries of an English book (see _plain_prose).
+    prose, copied = [], []
     for key, text in source.items():
         original = FOOTNOTE_MARKER.sub("", text).casefold()
         result = FOOTNOTE_MARKER.sub("", translated[key]).casefold()
@@ -177,6 +192,10 @@ def suspect_entries(source, translated, language):
         if len(_DISTINCT_ENGLISH.intersection(words)) < 2 and (
                 language == "unknown" or _accented_prose(words)):
             continue
+        if language == "en" and _plain_prose(text):
+            prose.append(key)
+            if unchanged:
+                copied.append(key)
         if (unchanged
                 and (re.fullmatch(r"chapter\s+\w+\.?", original.strip())
                      or (len(words) >= 3 and len(_ENGLISH_GRAMMAR.intersection(words)) >= 2))):
@@ -195,6 +214,9 @@ def suspect_entries(source, translated, language):
             if tuple(window) in phrases and len(shared.intersection(window)) >= 2:
                 suspect.append(key)
                 break
+    if len(copied) >= 2 and len(copied) >= .3 * len(prose):
+        flagged = set(suspect)
+        suspect.extend(key for key in copied if key not in flagged)
     return suspect
 
 
