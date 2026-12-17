@@ -152,13 +152,24 @@ _TITLE_INVISIBLE = re.compile(r"[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u20
 # File names and metadata titles that producers and scanners invent; they say
 # nothing about the book ("Microsoft Word - Document1", "scan0001", "download (3)").
 _UNTITLED = r"untitled|unbenannt|sans\s+titre|senza\s+titolo|sin\s+t[ií]tulo|bez\s+n[aá]zvu|nov[yý]|new|blank"
+_MONTHS = (r"jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|"
+           r"sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?")
 _PLACEHOLDER_TITLE = re.compile(
     r"(?:microsoft\s+(?:office\s+)?(?:word|powerpoint|excel|publisher)\s*-.*"
     rf"|(?:(?:{_UNTITLED})[\s_\-]*)?(?:document|dokument|documento|scan(?:ned)?(?:\s*document)?|img|image|"
     r"download|file|doc|pdf|print|output|presentation|powerpoint\s+presentation|layout|book|title)"
     r"[\s_\-]*[\d_\-\s()]*(?:\.(?:docx?|odt|rtf|pptx?|pdf|tiff?|jpe?g|png))?"
     rf"|(?:{_UNTITLED})[\s_\-]*[\d_\-\s()]*"
-    r"|[\da-f]{16,}|\d[\d_\-.\s]{5,})",
+    r"|[\da-f]{16,}|\d[\d_\-.\s]{5,}"
+    # ISBN names: "014143951X", "ISBN 9780141439518", "978-0-14-143951-8_epub".
+    r"|(?:isbn[\s:_\-]*)?(?:\d[\s_\-]?){8,}[\dx](?:[\s_\-]*(?:e?pub|ebook|pdf|mobi|azw3?|retail|print))*"
+    # Phone scanner apps and messengers name files after the moment of the scan:
+    # "Adobe Scan May 14, 2023", "CamScanner 05-14-2023 10.22", "WhatsApp Image 2023-05-14 at 10.22.31".
+    r"|(?:adobe\s*scan|cam\s*scanner|office\s*lens|genius\s*scan|tiny\s*scanner|scanner\s*pro|"
+    r"microsoft\s*lens|whats\s*app\s+(?:image|document|video)|screenshot|screen\s*shot)"
+    rf"(?:[\s_\-,.:()#\d]|\b(?:at|am|pm|{_MONTHS})\b)*"
+    # Camera and copier names: "PXL_20230514_102233123", "SKMBT_C25823051410220", "SCN_0001", "DSC01234".
+    r"|(?:pxl|skmbt|kmbt|scn|dsc[nf]?|mvimg|rnp|img)[\s_\-]?[a-z]{0,4}\d[\d_\-.\s]*)",
     re.IGNORECASE)
 
 
@@ -364,6 +375,38 @@ def _parallel_streams(pages: list[str | dict]) -> list[str | dict]:
     return first + second
 
 
+def _fold_title_leaf(chapters: list[dict], title: str, images: list[dict], cover) -> list[dict]:
+    """A page-1 title leaf set in large type is the title page, not a chapter.
+
+    Its title (and a large-type subtitle or author) reads as headings. When the
+    first heading is the book title and page 1 holds nothing else but up to two
+    more short lines, they become one heading-less opening the generated title
+    page folds (publication.title_page_entries), so each is printed once.
+    """
+    if cover or not chapters or not title.strip():
+        return chapters
+    leaf = []
+    for ch in chapters:
+        if ch.get("source_page") != 1 or not ch["heading"]:
+            break
+        leaf.append(ch)
+    entries = [entry for ch in leaf
+               for entry in [{"text": ch["heading"], "source_page": 1, "source_pages": [1],
+                              "bbox": ch.get("bbox"), "source_bboxes": {"1": ch.get("bbox")}},
+                             *ch["paragraphs"]]]
+    if (not leaf or len(leaf) == len(chapters) or not 1 <= len(entries) <= 3
+            or leaf[0]["heading"].strip().casefold() != title.strip().casefold()
+            or any(entry["source_pages"] != [1] or entry.get("verse") or len(entry["text"]) > 100
+                   or "[[FN:" in entry["text"] for entry in entries)
+            or any(image.get("source_page") == 1 and image.get("role") != "scan_background" for image in images)):
+        return chapters
+    folded = [{"id": "", "heading": "", "paragraphs": [{"id": "", **entry} for entry in entries]},
+              *chapters[len(leaf):]]
+    for n, ch in enumerate(folded, start=1):
+        ch["id"] = f"ch{n:02d}"
+    return folded
+
+
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
     """Postaví book.json: kapitoly a odstavce se stabilními ID."""
     chapters: list[dict] = []
@@ -506,6 +549,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
 
     # Part/section headings may introduce another heading without intervening prose.
     chapters = [ch for ch in chapters if ch["paragraphs"] or ch["heading"]]
+    chapters = _fold_title_leaf(chapters, title, images, cover)
     if not chapters:
         chapters = [{"id": "ch01", "heading": "", "paragraphs": []}]
     for ch in chapters:
