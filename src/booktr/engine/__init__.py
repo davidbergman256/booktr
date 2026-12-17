@@ -143,8 +143,9 @@ class Engine:
         # their OCR.
         # Version 15 OCRs every image page of a text-free PDF; an all-scan
         # book already did.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15) and any(
-                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10, 11, 12, 13, 14)):
+        # Version 16 only changes native two-up landscape sheets.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16) and any(
+                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10, 11, 12, 13, 14, 15)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
