@@ -154,7 +154,12 @@ log = logging.getLogger("booktr.ingest")
 # 56: a decorated (historiated) initial -- a picture or drawing whose
 #     /ActualText or tagged /Alt is the letter -- beside the opening lines of
 #     a paragraph is read as that paragraph's first letter(s), not reprinted.
-EXTRACTION_VERSION = 57
+# 57: native letter-spaced (Word "Distributed") lines are read as words, and
+#     each page's leading is checked against earlier pages' leading.
+# 58: a vertical CJK text box drawn with upright glyphs in an @-font (upright
+#     ideographs and tate-chu-yoko numbers, sideways Latin words) is read as
+#     columns, and its plain frame is not reprinted as an illustration.
+EXTRACTION_VERSION = 58
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -1428,6 +1433,8 @@ def _text_panel(asset: dict, blocks: list[dict], page=None) -> bool:
     inside = [b for b in blocks if x0 < (b["bbox"][0] + b["bbox"][2]) / 2 < x1
               and y0 < (b["bbox"][1] + b["bbox"][3]) / 2 < y1]
     held = sum(len(b["text"]) for b in inside)
+    if inside and all(b.get("vertical") for b in inside) and page is not None and _bare_box(page, asset["bbox"]):
+        return True  # a framed vertical text box: its columns are read as text
     return (held >= 40 and (held >= .9 * sum(len(b["text"]) for b in blocks)
                             or (page is not None and _bare_box(page, asset["bbox"])))
             and any(len(b["text"].split()) >= 6 and re.search(r"[.!?\u2026][\"'\u201d\u2019)]?$", b["text"])

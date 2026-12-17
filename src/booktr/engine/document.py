@@ -5,6 +5,7 @@ note anchors remain opaque tokens until the renderer resolves them.
 """
 from __future__ import annotations
 
+import bisect
 import math
 import re
 import statistics
@@ -1297,7 +1298,8 @@ def _vertical_blocks(chars: list[dict], width: float, height: float) -> list[dic
         if text:
             box = [min(c["x0"] for c in block), min(c["top"] for c in block),
                    max(c["x1"] for c in block), max(c["bottom"] for c in block)]
-            blocks.append({"type": "paragraph", "text": text, "bbox": _from_text_frame(box, 3, width, height)})
+            blocks.append({"type": "paragraph", "text": text, "bbox": _from_text_frame(box, 3, width, height),
+                           "vertical": True})
     return sorted(blocks, key=lambda block: (block["bbox"][1], -block["bbox"][2]))
 
 
@@ -1366,6 +1368,124 @@ def without_reflections(chars: list[dict]) -> list[dict]:
             if not (n in dropped and _mirrored(char))]
 
 
+def _column_glyphs(chars: list[dict]) -> tuple[list[dict], set[int]]:
+    """Glyphs of vertical CJK columns drawn with upright text matrices.
+
+    Word and LibreOffice export a vertical text box in an @-font glyph by
+    glyph: each CJK character upright with its own text matrix one em below
+    the last, a two-digit number (tate-chu-yoko) upright side by side in one
+    em cell, and Latin words turned on their side (quarter 3). GDI printer
+    drivers turn the CJK as well but keep the numbers upright. Read by page
+    baselines, every row of such a box became a line of one glyph per column
+    spliced into the body text beside it, and its turned words and numbers
+    were cut out of the column. A column is a stack of narrow cells on one
+    axis, drawn one after another and holding CJK; the box's neighbouring
+    columns of the same size come with it.
+
+    Returns the column glyphs (an upright cell as one glyph) and the ids of
+    the page glyphs they stand for.
+    """
+    if not any(_CJK_UNIT.search(c.get("text", "")) for c in chars):
+        return [], set()
+    upright = [c for c in chars if c.get("text") and text_orientation(c) == 0 and not vertical_writing(c)]
+    members: list[dict] = []
+    run: list[dict] = []
+    for n, char in enumerate(upright + [None]):
+        size = float(run[-1]["size"]) if run else 0.0
+        if (char is not None and run and abs(float(char["size"]) - size) <= size * .1
+                and abs(char["top"] - run[-1]["top"]) <= size * .2
+                and -size * .1 <= char["x0"] - run[-1]["x1"] <= size * .15):
+            run.append(char)
+            continue
+        if run and len(run) <= 4:
+            em = max(float(c["size"]) for c in run)
+            x0, x1 = min(c["x0"] for c in run), max(c["x1"] for c in run)
+            if 0 < x1 - x0 <= em * 1.25:
+                members.append({"chars": run, "em": em, "cx": (x0 + x1) / 2, "x0": x0, "x1": x1,
+                                "top": min(c["top"] for c in run), "bottom": max(c["bottom"] for c in run),
+                                "first": n - len(run), "last": n - 1})
+        run = [char] if char is not None else []
+    if not members:
+        return [], set()
+    for char in chars:
+        if text_orientation(char) == 3 and char["x1"] > char["x0"]:
+            members.append({"chars": [char], "em": char["x1"] - char["x0"], "cx": (char["x0"] + char["x1"]) / 2,
+                            "x0": char["x0"], "x1": char["x1"], "top": char["top"], "bottom": char["bottom"]})
+    members.sort(key=lambda m: m["cx"])
+    axes = [m["cx"] for m in members]
+    parent = list(range(len(members)))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    for i, a in enumerate(members):
+        reach = a["em"] * .3
+        for j in range(bisect.bisect_left(axes, a["cx"] - reach), bisect.bisect_right(axes, a["cx"] + reach)):
+            b = members[j]
+            if j <= i or abs(a["em"] - b["em"]) > max(a["em"], b["em"]) * .25:
+                continue
+            upper, lower = (a, b) if a["top"] <= b["top"] else (b, a)
+            if not -upper["em"] * .3 <= lower["top"] - upper["bottom"] <= upper["em"] * .75:
+                continue
+            # Two upright cells of a column are drawn one after the other;
+            # stacked cells of a table are drawn row by row.
+            if "first" in upper and "first" in lower and lower["first"] != upper["last"] + 1:
+                continue
+            parent[find(i)] = find(j)
+    groups: dict[int, list[dict]] = {}
+    for i, member in enumerate(members):
+        groups.setdefault(find(i), []).append(member)
+    def isolated(group):
+        # A cell of a column has no other upright glyph beside it on its row.
+        own = {id(c) for m in group for c in m["chars"]}
+        return not any(id(c) not in own and c["text"].strip()
+                       and min(c["bottom"], m["bottom"]) - max(c["top"], m["top"]) > m["em"] * .5
+                       and max(c["x0"] - m["x1"], m["x0"] - c["x1"]) < m["em"] * .5
+                       for m in group if "first" in m for c in upright)
+
+    def summary(group):
+        return {"em": statistics.median(m["em"] for m in group), "cx": statistics.median(m["cx"] for m in group),
+                "top": min(m["top"] for m in group), "bottom": max(m["bottom"] for m in group),
+                "cjk": any(_CJK_UNIT.search(c.get("text", "")) for m in group for c in m["chars"])}
+
+    found = [g for g in groups.values()
+             if len(g) >= 3 and any("first" in m for m in g) and summary(g)["cjk"] and isolated(g)]
+    rest = [g for g in groups.values() if not any(g is f for f in found)]
+    # The other columns of the box: same size, next to a found column, and
+    # starting at its top or lying within its length.
+    grown = True
+    while grown and found and rest:
+        grown = False
+        columns = [summary(f) for f in found]
+        for group in list(rest):
+            s = summary(group)
+            if not any(abs(s["em"] - f["em"]) <= f["em"] * .15 and abs(s["cx"] - f["cx"]) <= f["em"] * 2.5
+                       and (abs(s["top"] - f["top"]) <= f["em"]
+                            or f["top"] - f["em"] <= s["top"] and s["bottom"] <= f["bottom"] + f["em"])
+                       for f in columns) or not isolated(group):
+                continue
+            found.append(group)
+            rest.remove(group)
+            grown = True
+    glyphs, replaced = [], set()
+    for group in found:
+        for m in group:
+            replaced.update(id(c) for c in m["chars"])
+            if "first" in m:
+                # One glyph a full em wide: digits squeezed side by side
+                # read across the column as one cell.
+                half = max(m["x1"] - m["x0"], m["em"]) / 2
+                glyphs.append({**m["chars"][0], "text": "".join(c["text"] for c in m["chars"]),
+                               "x0": m["cx"] - half, "x1": m["cx"] + half, "top": m["top"], "bottom": m["bottom"],
+                               "size": m["em"], "adv": 2 * half})
+            else:
+                glyphs.append({**m["chars"][0], "size": m["em"]})
+    return glyphs, replaced
+
+
 def to_text_frame(items: list[dict], quarter: int, width: float, height: float) -> list[dict]:
     """Copy top-down page boxes into the upright reading frame of turned text."""
     framed = []
@@ -1421,11 +1541,13 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     """
     chars = without_reflections(chars)
     vertical = [char for char in chars if vertical_writing(char)]
-    if vertical:
-        layout = extract_oriented_layout([char for char in chars if not vertical_writing(char)], rules, width,
+    column, replaced = _column_glyphs(chars)
+    if vertical or column:
+        layout = extract_oriented_layout([char for char in chars if not vertical_writing(char)
+                                          and id(char) not in replaced], rules, width,
                                          height, page, annotations, previous_note, **options)
         layout = {"footnote_continuations": [], "external_footnotes": [], **layout}
-        for block in _vertical_blocks(vertical, width, height):
+        for block in _vertical_blocks(vertical + column, width, height):
             # Set into the page between the paragraphs above and below it; a
             # sidebar beside the text follows the text it stands next to.
             x0, top, x1, bottom = block["bbox"]
