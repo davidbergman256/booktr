@@ -39,7 +39,7 @@ def desktop() -> Path:
 
 def safe_filename(name: str, directory: Path | None = None) -> str:
     """Leave room for format suffixes on NTFS and UTF-8 filesystems."""
-    value = re.sub(r'[\\/:*?"<>|\x00-\x1f]+', "", name).strip(" .") or "kniha"
+    value = re.sub(r'[\\/:*?"<>|\x00-\x1f\ud800-\udfff]+', "", name).strip(" .") or "kniha"
     if re.match(r"^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)", value, re.I):
         value = "_" + value
     limit = 120

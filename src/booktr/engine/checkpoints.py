@@ -9,7 +9,9 @@ PIPELINE_VERSION = "booktr-document-v2"
 
 def fingerprint(*values) -> str:
     payload = json.dumps([PIPELINE_VERSION, *values], sort_keys=True, ensure_ascii=False, separators=(",", ":"))
-    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    # surrogatepass: a lone surrogate (cut emoji in a file name) must not crash
+    # hashing; valid text encodes exactly as before, so fingerprints are unchanged.
+    return hashlib.sha256(payload.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 def checkpoint_key(logical_key: str, *values) -> str:

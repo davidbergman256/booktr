@@ -33,6 +33,26 @@ def atomic_write_text(path: Path, text: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+def _json_text(data, **options) -> str:
+    """JSON that UTF-8 can store even when a string holds lone surrogates.
+
+    A Windows file name may hold half of an emoji (a lone UTF-16 surrogate);
+    on other systems undecodable bytes become surrogate escapes. Such text
+    falls back to \\u escapes, which json.loads restores unchanged.
+    """
+    text = json.dumps(data, ensure_ascii=False, **options)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:
+        text = json.dumps(data, ensure_ascii=True, **options)
+    return text
+
+
+def readable_name(stem: str) -> str:
+    """File-name stem without lone surrogates (an emoji cut in half) or doubled spaces."""
+    return " ".join(re.sub(r"[\ud800-\udfff]", "", stem).split())
+
+
 PDF_HEADER_WINDOW = 64 * 1024
 
 
@@ -112,7 +132,7 @@ class Job:
             finally:
                 temporary.unlink(missing_ok=True)
         if not job.progress():
-            job.set_progress(title=(book and book[1]) or source_path.stem, status="new", stage="", cur=0, tot=0)
+            job.set_progress(title=readable_name((book and book[1]) or source_path.stem) or "kniha", status="new", stage="", cur=0, tot=0)
         return job
 
     @property
@@ -127,7 +147,7 @@ class Job:
         return json.loads((self.dir / name).read_text(encoding="utf-8"))
 
     def write_json(self, name: str, data) -> None:
-        atomic_write_text(self.dir / name, json.dumps(data, ensure_ascii=False, indent=1))
+        atomic_write_text(self.dir / name, _json_text(data, indent=1))
 
     def read_text(self, name: str) -> str:
         return (self.dir / name).read_text(encoding="utf-8")
@@ -173,7 +193,7 @@ class Job:
         return json.loads(self._chunk_path(stage, key).read_text(encoding="utf-8"))
 
     def save_chunk(self, stage: str, key: str, data) -> None:
-        atomic_write_text(self._chunk_path(stage, key), json.dumps(data, ensure_ascii=False))
+        atomic_write_text(self._chunk_path(stage, key), _json_text(data))
 
     # ---- průběh ---------------------------------------------------------------
     def progress(self) -> dict:

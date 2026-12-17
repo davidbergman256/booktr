@@ -148,7 +148,9 @@ def _place_images(chapters, images, cover):
 
 
 _TITLE_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
-_TITLE_INVISIBLE = re.compile(r"[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+# Lone surrogates: half of an emoji cut by a byte-limited zip tool or download
+# (Windows file names), or undecodable file-name bytes elsewhere.
+_TITLE_INVISIBLE = re.compile(r"[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff\ud800-\udfff]")
 # File names and metadata titles that producers and scanners invent; they say
 # nothing about the book ("Microsoft Word - Document1", "scan0001", "download (3)").
 _UNTITLED = r"untitled|unbenannt|sans\s+titre|senza\s+titolo|sin\s+t[ií]tulo|bez\s+n[aá]zvu|nov[yý]|new|blank"
