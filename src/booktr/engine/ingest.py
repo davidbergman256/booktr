@@ -121,7 +121,10 @@ log = logging.getLogger("booktr.ingest")
 # 45: native Hebrew/Arabic pages: /ActualText clusters (unmapped vowel-point
 #     glyphs) no longer judged undecodable, zero-advance points kept with
 #     their span, paragraph breaks judged in a mirror on RTL pages.
-EXTRACTION_VERSION = 45
+# 46: native pages set in three columns are read column by column; entries
+#     set with a hanging indent (glossary, dictionary, index) are blocks of
+#     their own; dictionary guide words in the running head are dropped.
+EXTRACTION_VERSION = 46
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1

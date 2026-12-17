@@ -235,26 +235,36 @@ def _tracking(line: dict) -> float:
     return quartile if quartile > max(.7, line["size"] * .08) else 0.0
 
 
-def _column_gutter(lines: list[dict], width: float, body_size: float) -> tuple[float, float] | None:
+def _column_gutter(lines: list[dict], width: float, body_size: float,
+                   span: tuple[float, float] | None = None) -> tuple[float, float] | None:
     """Return the x-range of a two-column gutter, or None for single-column pages.
 
     Justified columns often share one baseline grid, so a baseline line can
     contain both columns. A gutter is a central vertical strip that most
-    lines do not touch, with column text reaching it from both sides.
+    lines do not touch, with column text reaching it from both sides. With
+    ``span`` only the glyphs inside that x-range count (one side of a gutter
+    already found, which may hold two more columns).
     """
-    rows = [[(c["x0"], c["x1"]) for c in line["chars"] if c["text"].strip()] for line in lines]
+    lo, hi = span or (0.0, width)
+    rows = [[(c["x0"], c["x1"]) for c in line["chars"] if c["text"].strip()
+             and c["x0"] >= lo and c["x1"] <= hi] for line in lines]
     rows = [row for row in rows if row]
     if len(rows) < 4 or width <= 0:
         return None
+    if span:
+        lo, hi = min(a for row in rows for a, _ in row), max(b for row in rows for _, b in row)
     strip = max(6.0, body_size * .8)
+    centre = (lo + hi) / 2
     best = None
-    x = width * .3
-    while x + strip <= width * .7:
+    x = lo + (hi - lo) * .3
+    while x + strip <= lo + (hi - lo) * .7:
         crossing = sum(any(a < x + strip and b > x for a, b in row) for row in rows)
         if best is None or crossing < best[0] or (
-                crossing == best[0] and abs(x + strip / 2 - width / 2) < abs(best[1] + strip / 2 - width / 2)):
+                crossing == best[0] and abs(x + strip / 2 - centre) < abs(best[1] + strip / 2 - centre)):
             best = (crossing, x)
         x += 1
+    if best is None:
+        return None
     crossing, x = best
     left = [row for row in rows if not any(a < x + strip and b > x for a, b in row)
             and any(b <= x for a, b in row)]
@@ -386,31 +396,78 @@ def _side_by_side(lines: list[dict]) -> list[dict]:
     return result
 
 
+def _column_gutters(lines: list[dict], width: float, body_size: float) -> list[tuple[float, float]]:
+    """Gutters between the columns of a page, left to right (none: one column).
+
+    The central gutter of a two-column page is found first; a pocket
+    dictionary or a newspaper sets three columns, so each side of it is
+    searched once more for a gutter of its own. Without a central gutter,
+    two clear strips that divide the text into three equal columns are
+    each tested as the gutter of their own two columns.
+    """
+    gutter = _column_gutter(lines, width, body_size)
+    if gutter is None:
+        # Seen from one gutter of three equal columns, the other gutter
+        # looks like the gap between table cells: test each gutter on its
+        # own pair of columns.
+        rows = [[(c["x0"], c["x1"]) for c in line["chars"] if c["text"].strip()] for line in lines]
+        rows = [row for row in rows if row]
+        if len(rows) < 8:
+            return []
+        lo, hi = min(a for row in rows for a, _ in row), max(b for row in rows for _, b in row)
+        clear: list[list[float]] = []
+        x = lo + (hi - lo) * .15
+        while x < lo + (hi - lo) * .85:
+            if sum(any(a < x + 1 and b > x for a, b in row) for row in rows) <= len(rows) * .05:
+                if clear and clear[-1][1] >= x - 1:
+                    clear[-1][1] = x + 1
+                else:
+                    clear.append([x, x + 1])
+            x += 1
+        if len(clear) != 2:
+            return []
+        parts = [clear[0][0] - lo, clear[1][0] - clear[0][1], hi - clear[1][1]]
+        if min(parts) < max(parts) * .75:
+            return []
+        pair = [_column_gutter(lines, width, body_size, (0.0, clear[1][0])),
+                _column_gutter(lines, width, body_size, (clear[0][1], width))]
+        if None in pair or pair[0][1] > pair[1][0]:
+            return []
+        return sorted(pair)
+    gutters = [gutter]
+    for span in ((0.0, gutter[0]), (gutter[1], width)):
+        inner = _column_gutter(lines, width, body_size, span)
+        if inner is not None:
+            gutters.append(inner)
+    return sorted(gutters)
+
+
 def _column_lines(chars: list[dict], width: float,
-                  body_size: float) -> tuple[list[dict], tuple[float, float] | None]:
-    """Build lines in reading order, column by column on two-column pages.
+                  body_size: float) -> tuple[list[dict], list[tuple[float, float]]]:
+    """Build lines in reading order, column by column on multi-column pages.
 
     Full-width lines (title, abstract, spanning captions) divide the page into
-    bands; within each band the left column is read before the right one.
+    bands; within each band the columns are read from left to right.
     """
     lines = _lines(chars)
     marks = _margin_marks(lines, width)
     if marks:
         chars = [char for char in chars if id(char) not in marks]
         lines = _lines(chars)
-    gutter = _column_gutter(lines, width, body_size)
-    if gutter is None:
-        return _side_by_side(lines), None
-    spanning, left, right = [], [], []
+    gutters = _column_gutters(lines, width, body_size)
+    if not gutters:
+        return _side_by_side(lines), []
+    middles = [(a + b) / 2 for a, b in gutters]
+    spanning: list[dict] = []
+    columns: list[list[dict]] = [[] for _ in range(len(gutters) + 1)]
     for line in lines:
-        if any(c["text"].strip() and c["x0"] < gutter[1] and c["x1"] > gutter[0] for c in line["chars"]):
+        if any(c["text"].strip() and c["x0"] < b and c["x1"] > a for c in line["chars"] for a, b in gutters):
             spanning.extend(line["chars"])
             continue
-        middle = (gutter[0] + gutter[1]) / 2
         for char in line["chars"]:
-            (left if (char["x0"] + char["x1"]) / 2 < middle else right).append(char)
+            columns[sum((char["x0"] + char["x1"]) / 2 >= m for m in middles)].append(char)
     ordered = []
-    for column, group in ((None, spanning), (0, left), (1, right)):
+    for column, group in ((None, spanning), *enumerate(columns)):
         for line in _lines(group):
             line["column"] = column
             ordered.append(line)
@@ -422,7 +479,7 @@ def _column_lines(chars: list[dict], width: float,
         band = sum(top < line["top"] for top in tops)
         return (band, line["column"], line["top"], line["x0"])
 
-    return sorted(ordered, key=order), gutter
+    return sorted(ordered, key=order), gutters
 
 
 _MIRRORED = {"(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<",
@@ -1303,6 +1360,38 @@ def _page_furniture(body: list[tuple[dict, str]]) -> tuple[set[int], bool, int |
     return drop, more, cue
 
 
+_GUIDE_SEPARATOR = re.compile(r"\s+[|\u2502\u00b7\u2022\u2013\u2014]\s+")
+
+
+def _guide_words(body: list[tuple[dict, str]], height: float, body_size: float) -> set[int]:
+    """Dictionary guide words in the running head ("abaft | anchor").
+
+    They name the first and last headword of the page, so unlike a running
+    head they change on every page and are never recognised as repeated.
+    Header-band lines are dropped when each of their runs (split at a bar or
+    dash, or at a wide gap; corner guide words may land in two columns)
+    repeats the opening words of a longer line on the page.
+    """
+    band = [n for n, (line, _) in enumerate(body) if (line["top"] + line["bottom"]) / 2 < height * .085
+            and line["size"] <= body_size * 1.3]
+    if not band:
+        return set()
+    below = [re.sub(r"\s+", " ", text.strip()) for n, (line, text) in enumerate(body)
+             if n not in band and (line["top"] + line["bottom"]) / 2 >= height * .085]
+    runs = []
+    for n in band:
+        parts = _margin_runs(body[n][0])
+        for part in parts[1:] or parts:
+            runs += [r.strip() for r in _GUIDE_SEPARATOR.split(re.sub(r"\s+", " ", part)) if r.strip()]
+    runs = [run for run in runs if not is_folio(run)]
+    if not runs or any(len(run.split()) > 4 or not run[:1].isalpha() for run in runs):
+        return set()
+    if all(any(len(text) > len(run) + 1 and text.startswith(run) and not text[len(run)].isalpha()
+               for text in below) for run in runs):
+        return set(band)
+    return set()
+
+
 def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> set[int]:
     """Lines that open a block although they follow at normal leading.
 
@@ -1414,6 +1503,52 @@ def _first_word_width(line: dict) -> float:
         end = char["x1"] if end is None else max(end, char["x1"])
         previous = char
     return end - start if start is not None else 0.0
+
+
+def _hanging_indents(body: list[tuple[dict, str]], body_size: float, leading: float) -> dict:
+    """Columns set with hanging indents: column -> x of the outdented edge.
+
+    A glossary, dictionary, bibliography or index starts each entry at the
+    column edge and indents its wrapped lines, with no space between
+    entries. Those wrapped lines outnumber the entry starts, so the median
+    line start (the text margin of ordinary prose) lands on the indent and
+    the entries run together. Prose with first-line indents looks alike, but
+    there the line before an indented line ended its paragraph, and the line
+    before a line at the edge wrapped only because the next word did not
+    fit. In a hanging layout it is the other way round.
+    """
+    result = {}
+    for column in {line.get("column") for line, _ in body}:
+        rows = [(n, line) for n, (line, text) in enumerate(body) if line.get("column") == column
+                and abs(line["size"] - body_size) < body_size * .10 and not line.get("display")
+                and not is_folio(text)]
+        if len(rows) < 8:
+            continue
+        starts = sorted(line["x0"] for _, line in rows)
+        edge = next((x for x in starts if sum(abs(y - x) <= body_size * .3 for y in starts) >= 3), None)
+        if edge is None:
+            continue
+        right = sorted(line["x1"] for _, line in rows)[len(rows) * 3 // 4]
+        wrapped = {"out": [], "in": []}
+        for (m, previous), (n, line) in zip(rows, rows[1:]):
+            if n != m + 1 or not 0 < line["baseline"] - previous["baseline"] <= leading * 1.4:
+                continue
+            if line["x0"] < edge + body_size * .3:
+                kind = "out"
+            elif edge + body_size * .65 < line["x0"] <= edge + body_size * 4:
+                kind = "in"
+            else:
+                continue
+            gap = max(_first_word_width(line), body_size) + body_size * .25
+            wrapped[kind].append(previous["x1"] + gap > right)
+        outdented, indented = wrapped["out"], wrapped["in"]
+        if len(outdented) < 3 or len(indented) < 3:
+            continue
+        share_in = sum(indented) / len(indented)
+        share_out = sum(outdented) / len(outdented)
+        if share_in >= .7 and share_out <= share_in - .4:
+            result[column] = edge
+    return result
 
 
 def _verse_lines(body: list[tuple[dict, str]], body_size: float, leading: float,
@@ -1827,9 +1962,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     if not sizes:
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     body_size = sizes.most_common(1)[0][0]
-    lines, gutter = _column_lines(chars, width, body_size)
+    lines, gutters = _column_lines(chars, width, body_size)
+    gutter = gutters[0] if gutters else None
     body_size = _prose_size(lines, sizes)
-    middle = (gutter[0] + gutter[1]) / 2 if gutter else None
+    # Column c lies between the middles of the gutters on either side of it.
+    bounds = [float("-inf"), *((a + b) / 2 for a, b in gutters), float("inf")]
     # Rules are (y, x0, x1); plain y values span the page. On two-column
     # pages a column's note rule must not turn the other column into notes.
     rules = [(float(r), float("-inf"), float("inf"), False) if isinstance(r, (int, float))
@@ -1838,7 +1975,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     def column_rules(column, continued=False):
         """Note rules of a column; text-wide continuation rules only on request."""
         return [y for y, x0, x1, wide in rules if (continued or not wide)
-                and (middle is None or column is None or (x0 < middle if column == 0 else x1 > middle))]
+                and (column is None or (x0 < bounds[column + 1] and x1 > bounds[column]))]
 
     if typst_text:
         # Typst can map both literal and discretionary hyphens to the same
@@ -2004,7 +2141,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     if gutter:
         # Each column has its own margin. Full-width bands (abstract, a
         # centered title) use their lower quartile, ignoring centered lines.
-        for column in (None, 0, 1):
+        for column in (None, *range(len(gutters) + 1)):
             starts = sorted(line["x0"] for line, _ in body if line.get("column") == column)
             if starts:
                 margins[column] = (starts[(len(starts) - 1) // 4] if column is None
@@ -2014,9 +2151,12 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # Width a heading line may fill: the widest text on the page, but never
     # less than an ordinary text frame (a title page holds only short lines).
     frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
-    insets = _inset_blocks(body, margins, right_edges, body_size, leading)
+    hanging = _hanging_indents(body, body_size, leading)
+    insets = {n: inset for n, inset in _inset_blocks(body, margins, right_edges, body_size, leading).items()
+              if body[n][0].get("column") not in hanging}
     table_rows = _table_rows(body)
     furniture, more, continued_cue = _page_furniture(body)
+    furniture |= _guide_words(body, height, body_size)
     hard_breaks = _hard_breaks(body, leading, width)
     # Screenplay pagination and dual dialogue read side by side are no verse.
     verse = ({} if narration_only or gutter is not None
@@ -2091,6 +2231,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             # previous line's midpoint, and that of an indented block quote
             # its left edge; neither is a first-line indent.
             indented = False
+        if column in hanging:
+            # An entry starts at the column edge; its wrapped lines are indented.
+            indented = line["x0"] < hanging[column] + body_size * .65
         resized = previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01
         # On two-column pages a full-width caption or footer interrupts the
         # columns without ending the paragraph that flows around it.
@@ -2103,7 +2246,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         if resumes:
             # Continue at the top of the next column, or below the float,
             # unless the line is indented or the previous column ended short.
-            ended = column_line["x1"] < right_edges.get(column_line["column"], column_line["x1"]) - body_size * 2.5
+            ended = (column not in hanging and
+                     column_line["x1"] < right_edges.get(column_line["column"], column_line["x1"]) - body_size * 2.5)
             new = (heading or blocks[column_block]["type"] == "heading" or indented or ended
                    or abs(line["size"] - column_line["size"]) >= body_size * .10 - .01)
             if not new:
@@ -2131,8 +2275,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 # A table row is a line of its own; so is the line after the
                 # table unless it continues a wrapped cell in lower case.
                 or n in table_rows or (n - 1 in table_rows and not text[:1].islower())
-                # A line that ended although the next word would have fitted.
-                or n in hard_breaks or line.get("restart"))
+                # A line that ended although the next word would have fitted
+                # (in a hanging layout only the column edge starts an entry).
+                or (n in hard_breaks and column not in hanging) or line.get("restart"))
         if new:
             if not heading:
                 if not blocks:

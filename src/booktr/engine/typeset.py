@@ -32,10 +32,25 @@ _UNPRINTABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufeff\ufffe\ufff
                           "\ud800-\udfff\ue000-\uf8ff\U000f0000-\U0010ffff]")
 
 
+# Výslovnost v IPA mezi lomítky (/ˈbɛlwætʃ/): české dělení slov by do ní
+# vložilo spojovník, který čtenář vezme za součást výslovnosti.
+_IPA_SPAN = re.compile(r"(?<![\w/])/[^/\s][^/\n]{0,80}?/(?![\w/])")
+_IPA_LETTERS = re.compile("[\u0250-\u02af\u02c8\u02cc\u02d0\u02d1\u03b8\u00e6\u00f0\u014b\u00e7]")
+
+
+def _escape_chars(text: str) -> str:
+    return "".join("\\" + c if c in _TYPST_SPECIALS else c for c in _UNPRINTABLE.sub("", text))
+
+
 def escape_typst(text: str) -> str:
-    out = []
-    for c in _UNPRINTABLE.sub("", text):
-        out.append("\\" + c if c in _TYPST_SPECIALS else c)
+    out, last = [], 0
+    for match in _IPA_SPAN.finditer(text):
+        if _IPA_LETTERS.search(match[0]):
+            # ";" ends the call, so a following "(" or "." stays plain text.
+            out += [_escape_chars(text[last:match.start()]),
+                    f"#text(hyphenate: false)[{_escape_chars(match[0])}];"]
+            last = match.end()
+    out.append(_escape_chars(text[last:]))
     return "".join(out)
 
 
