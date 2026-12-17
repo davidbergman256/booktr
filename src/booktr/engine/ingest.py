@@ -879,11 +879,7 @@ def run(engine):
                     cached = job.load_chunk("ingest", key)
                 except (OSError, ValueError, TypeError):
                     cached = None
-                if _page_valid(cached, job.dir, index + 1) and not (
-                        # Earlier releases kept a sparse scanned page as an
-                        # untranslated picture. Extract it again with OCR.
-                        scanned_document and cached["images"] and not cached.get("ocr_image")
-                        and not cached["blocks"] and not cached["footnotes"]):
+                if _page_valid(cached, job.dir, index + 1):
                     if narration_only and index == 0 and not cached["blocks"] and cached["images"] and cached.get("cover"):
                         # Reconsider a skipped first page if resumed body pages
                         # prove the document is a scan rather than a native book.

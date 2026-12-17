@@ -47,20 +47,6 @@ def test_sparse_image_only_pages_of_a_scan_are_ocred_not_kept_as_pictures(fake_e
     assert pages[0]["cover"] is None
 
 
-def test_scan_resumed_from_old_extraction_ocrs_sparse_pages(fake_engine, monkeypatch):
-    job = fake_engine.job
-    _sparse_pages(job)
-    with monkeypatch.context() as m:
-        # Earlier releases treated these pages as native illustrations.
-        m.setattr(ingest, "_has_text_layer", lambda pdf: True)
-        old = ingest.run(fake_engine)
-    assert fake_engine.api.call_count("OCR") == 0
-    assert not any(page["blocks"] for page in old)
-    pages = ingest.run(fake_engine)
-    assert fake_engine.api.call_count("OCR") == 3
-    assert all(page["blocks"] for page in pages)
-
-
 def test_small_picture_page_of_a_native_book_stays_an_illustration(fake_engine):
     job = fake_engine.job
     _sparse_pages(job, text_page=True)
