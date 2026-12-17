@@ -201,12 +201,15 @@ class Engine:
         # matches_old_scan refuses.
         # Version 48 only changes native line and page-turn joins (tokens
         # wrapped by characters, paragraphs carried past a full last line).
+        # Version 49 only hides View-usage-OFF layers and pictures in hidden
+        # layers; an all-scan book has no text, and its renders (which
+        # matches_old_scan compares) never showed hidden layers.
         if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
                                          28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45,
-                                         46, 47, 48) and any(
+                                         46, 47, 48, 49) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
                 for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                            30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47)):
+                            30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

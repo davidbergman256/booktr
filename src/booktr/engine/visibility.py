@@ -14,6 +14,7 @@ the page, not part of the book, and is dropped as well.
 from __future__ import annotations
 
 import ctypes
+import hashlib
 import logging
 import math
 
@@ -34,8 +35,23 @@ def _resolve(value):
     return resolve1(value)
 
 
+def _view_state(group) -> bool | None:
+    """The group's own /Usage /View /ViewState: None when it has none."""
+    usage = _resolve(group.get("Usage")) if isinstance(group, dict) else None
+    view = _resolve(usage.get("View")) if isinstance(usage, dict) else None
+    state = getattr(_resolve(view.get("ViewState")), "name", None) if isinstance(view, dict) else None
+    return {"ON": True, "OFF": False}.get(state)
+
+
 def ocg_states(layout_pdf) -> dict[int, bool] | None:
-    """Default-view state of every optional content group, keyed by object id."""
+    """Default-view state of every optional content group, keyed by object id.
+
+    Besides /D BaseState, /ON and /OFF, viewers apply the /D /AS auto-state for
+    the View event: a group whose /Usage /View /ViewState is OFF (Acrobat's
+    "Never visible" layers, print-only watermarks) is not displayed even when
+    /D lists it ON. PDFium, which renders our covers, crops and OCR pages,
+    hides such a group even without /AS, so its ViewState OFF hides it here too.
+    """
     try:
         properties = _resolve(layout_pdf.doc.catalog.get("OCProperties"))
         if not isinstance(properties, dict):
@@ -43,13 +59,31 @@ def ocg_states(layout_pdf) -> dict[int, bool] | None:
         config = _resolve(properties.get("D")) or {}
         base = getattr(_resolve(config.get("BaseState")), "name", "ON")
         states = {}
+        groups = {}
         for group in _resolve(properties.get("OCGs")) or []:
             if _objid(group) is not None:
                 states[_objid(group)] = base != "OFF"
+                groups[_objid(group)] = _resolve(group)
         for name, visible in (("ON", True), ("OFF", False)):
             for group in _resolve(config.get(name)) or []:
                 if _objid(group) is not None:
                     states[_objid(group)] = visible
+        auto = set()
+        for usage in _resolve(config.get("AS")) or []:
+            usage = _resolve(usage)
+            if not isinstance(usage, dict) or getattr(_resolve(usage.get("Event")), "name", "") != "View":
+                continue
+            category = _resolve(usage.get("Category"))
+            category = category if isinstance(category, list) else [category]
+            if "View" not in {getattr(_resolve(c), "name", "") for c in category}:
+                continue
+            for group in _resolve(usage.get("OCGs")) or []:
+                if _objid(group) is not None:
+                    auto.add(_objid(group))
+        for objid, group in groups.items():
+            view = _view_state(group)
+            if view is False or (view is True and objid in auto):
+                states[objid] = view
         return states if any(not visible for visible in states.values()) else None
     except Exception:  # malformed optional content must not stop a readable book
         log.warning("Ignoring unreadable optional content configuration", exc_info=True)
@@ -72,6 +106,15 @@ def _hidden_group(ref, states: dict[int, bool]) -> bool:
     policy = getattr(_resolve(group.get("P")), "name", "AnyOn")
     return not {"AllOn": all(shown), "AnyOff": not all(shown),
                 "AllOff": not any(shown)}.get(policy, any(shown))
+
+
+def picture_key(data: bytes | None) -> str | None:
+    """Identify an image by its stored (still encoded) stream bytes.
+
+    pdfminer and PDFium both expose them, so a picture PDFium lists can be
+    matched to the one the layer-aware parser saw painted.
+    """
+    return hashlib.sha256(data).hexdigest() if data else None
 
 
 def _bbox(points, ctm) -> tuple[float, float, float, float] | None:
@@ -285,6 +328,7 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             super().__init__(*args, **kwargs)
             self.painted: list = []  # visible glyphs in paint order
             self.covered: set[int] = set()
+            self.pictures: dict[bool, set[str]] = {True: set(), False: set()}  # shown?: stream keys
 
         def begin_page(self, page, ctm):
             self.page_ctm = ctm
@@ -318,6 +362,12 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
         def render_image(self, *args, **kwargs):
             before = len(self.cur_item._objs)
             super().render_image(*args, **kwargs)
+            if self.interpreter is not None:
+                shown = not self.interpreter.hidden()
+                for obj in self.cur_item._objs[before:]:
+                    key = picture_key(getattr(getattr(obj, "stream", None), "rawdata", None))
+                    if key:
+                        self.pictures[shown].add(key)
             self._keep_visible(before)
 
         def paint_path(self, *args, **kwargs):
@@ -466,14 +516,20 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             super().do_EMC()
 
         def do_Do(self, xobjid):
+            hidden = False
             if states:
                 try:
                     xobj = stream_value(self.xobjmap[literal_name(xobjid)])
-                    if "OC" in xobj and _hidden_group(xobj.get("OC"), states):
-                        return
+                    hidden = "OC" in xobj and _hidden_group(xobj.get("OC"), states)
                 except (KeyError, TypeError, ValueError):
                     pass
-            super().do_Do(xobjid)
+            # Interpret a hidden XObject as hidden content: nothing of it is
+            # kept, but its pictures are known to be off.
+            self.marks.append(hidden)
+            try:
+                super().do_Do(xobjid)
+            finally:
+                self.marks.pop()
 
     device = Device(pl_page.pdf.rsrcmgr, pageno=pl_page.page_number, laparams=pl_page.pdf.laparams)
     Interpreter(pl_page.pdf.rsrcmgr, device).process_page(pl_page.page_obj)
@@ -488,6 +544,7 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
                 if isinstance(obj, LTContainer):
                     prune(obj)
         prune(layout)
+    layout._booktr_hidden_pictures = frozenset(device.pictures[False] - device.pictures[True])
     return layout
 
 
@@ -598,6 +655,7 @@ def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
     if layout is not None:
         pl_page.flush_cache()
         pl_page._layout = layout
+    pl_page._booktr_hidden_pictures = getattr(layout, "_booktr_hidden_pictures", frozenset())
     objects = pl_page.objects
     try:
         dx, dtop, dy, width, height = _display_frame(pl_page, pdfium_page)
@@ -632,6 +690,19 @@ def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
     objects["char"] = chars
     pl_page._booktr_visible = True
     return pl_page
+
+
+def hidden_pictures(pl_page, pdfium_page, states: dict[int, bool] | None) -> frozenset[str]:
+    """Picture keys (see picture_key) painted on this page only in layers that are off.
+
+    A hidden layer may hold a second-language copy of a figure over the
+    original, or a page scan of an old edition under re-typeset text. PDFium
+    lists those image objects like any other, but no viewer displays them.
+    """
+    if not states:
+        return frozenset()
+    page = reader_page(pl_page, pdfium_page, states)
+    return getattr(page, "_booktr_hidden_pictures", frozenset())
 
 
 def _mark_names(obj) -> list[str]:

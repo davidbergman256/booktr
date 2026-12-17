@@ -24,7 +24,7 @@ from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, _line
                        to_text_frame, undecodable_share, vertical_writing, without_running_margins)
 from .fontsubst import open_layout_pdf
 from .legacy_encoding import looks_garbled
-from .visibility import _white, ocg_states, pdfium_text_may_hide, reader_page
+from .visibility import _white, hidden_pictures, ocg_states, pdfium_text_may_hide, picture_key, reader_page
 
 log = logging.getLogger("booktr.ingest")
 # 11: text-free pages printed as raster tiles/line strips are OCR'd;
@@ -133,7 +133,11 @@ log = logging.getLogger("booktr.ingest")
 #     end is rejoined without a space; pages record whether they end in a
 #     full line, open flush left and indent paragraphs, so a paragraph goes
 #     on across a page turn whatever its next page starts with.
-EXTRACTION_VERSION = 48
+# 49: optional-content layers whose /Usage /View /ViewState is OFF ("never
+#     visible" layers, print-only watermarks) are hidden like /D /OFF ones,
+#     and pictures painted only in hidden layers are no assets (no reprinted
+#     hidden figure copies, no OCR of a native page over a hidden scan).
+EXTRACTION_VERSION = 49
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -992,7 +996,8 @@ def _image_bitmap(obj):
         obj.set_matrix(matrix)
 
 
-def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
+def _extract_images(page, page_no: int, directory: Path, hidden: frozenset[str] = frozenset()) -> list[dict]:
+    """The page's raster pictures; ``hidden`` holds picture_key()s of ones in off layers."""
     import ctypes
 
     import pypdfium2.raw as raw
@@ -1009,6 +1014,13 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
         left, bottom, right, top = _displayed_bounds(obj, page_box)
         if right <= left or top <= bottom:
             continue
+        if hidden:
+            try:
+                key = picture_key(obj.get_data(decode_simple=False))
+            except Exception:  # noqa: BLE001 - an unreadable stream is judged as before
+                key = None
+            if key in hidden:
+                continue  # optional content no viewer displays
         bbox = _display_box(page, left, bottom, right, top)
         ident = f"img-p{page_no:04d}-{len(assets) + 1:03d}"
         relative = f"assets/{ident}.png"
@@ -2636,7 +2648,8 @@ def run(engine):
                     text = text_page.get_text_bounded() or ""
                 finally:
                     text_page.close()
-                assets = _extract_images(page, index + 1, job.dir)
+                assets = _extract_images(page, index + 1, job.dir,
+                                         hidden_pictures(layout_pdf.pages[index], page, oc_states))
                 bilevel = {asset["id"] for asset in assets if asset.pop("bilevel", False)}
                 objects = {asset["id"]: asset.pop("object") for asset in assets}
                 rasters = list(assets)

@@ -329,9 +329,9 @@ They both went home.
     visited = []
     original_extract = ingest._extract_images
 
-    def count(page, number, directory):
+    def count(page, number, directory, *args, **kwargs):
         visited.append(number)
-        return original_extract(page, number, directory)
+        return original_extract(page, number, directory, *args, **kwargs)
 
     monkeypatch.setattr(ingest, "_extract_images", count)
     actual = Engine(job, api, config).run()
