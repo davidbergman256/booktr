@@ -5,6 +5,7 @@ a long scanned book never accumulates every rendered page in memory.
 """
 from __future__ import annotations
 
+import ctypes
 import hashlib
 import io
 import json
@@ -68,7 +69,10 @@ log = logging.getLogger("booktr.ingest")
 # 30: native text is read in the visible CropBox frame: pages whose MediaBox
 #     is not at 0,0 or whose CropBox is smaller (printer's files) keep whole
 #     lines, drop slug text outside the CropBox and place pictures correctly.
-EXTRACTION_VERSION = 30
+# 31: native text painted over later by an opaque rectangle or a filled
+#     Square comment (an editor's whiteout) is not read; paper-white boxes are
+#     not vector illustrations.
+EXTRACTION_VERSION = 31
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -478,6 +482,8 @@ def _xref_damaged(layout_pdf, path, pages: int) -> bool:
             for objid in xref.get_objids():
                 try:
                     container, position, _ = xref.get_pos(objid)
+                except KeyError:
+                    continue  # a freed (type 0) xref-stream entry, e.g. a deleted page
                 except Exception:  # noqa: BLE001 - an unreadable entry is damage
                     return True
                 if container is not None:
@@ -939,6 +945,27 @@ def _join_repeats(groups: list[list[float]]) -> list[list[float]]:
     return groups
 
 
+def _paper_path(obj) -> bool:
+    """A path painted only in paper white (filled and/or stroked)."""
+    import pypdfium2.raw as raw
+
+    if obj.type != raw.FPDF_PAGEOBJ_PATH:
+        return False
+    mode, stroke = ctypes.c_int(), ctypes.c_int()
+    if not raw.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(mode), ctypes.byref(stroke)):
+        return False
+    painted = []
+    if mode.value:
+        painted.append(raw.FPDFPageObj_GetFillColor)
+    if stroke.value:
+        painted.append(raw.FPDFPageObj_GetStrokeColor)
+    for get in painted:
+        rgba = [ctypes.c_uint() for _ in range(4)]
+        if not get(obj.raw, *(ctypes.byref(v) for v in rgba)) or not all(v.value >= 247 for v in rgba[:3]):
+            return False
+    return bool(painted)
+
+
 def _vector_images(page, page_no: int, directory: Path, first_index: int,
                    raster_boxes: list[list[float]]) -> list[dict]:
     """Retain vector illustrations, joining nearby drawing components."""
@@ -951,6 +978,8 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
     gap = 12 * scale
     groups: list[list[float]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
+        if _paper_path(obj):
+            continue  # an editor's whiteout box is invisible on the page, not artwork
         box = _display_box(page, *_object_bounds(obj))
         box = [max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3])]
         if box[2] - box[0] < .5 or box[3] - box[1] < .5:

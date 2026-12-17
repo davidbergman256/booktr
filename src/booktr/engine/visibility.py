@@ -3,7 +3,9 @@
 A PDF text layer may carry text that no viewer displays: optional-content
 layers switched off by default (a second language on the same baselines),
 glyphs clipped away or placed outside the page, white text on a white page,
-and sub-point licence stamps. Reading them as prose interleaves foreign
+sub-point licence stamps, and text painted over later by an opaque box
+(an editor's "whiteout" or a filled comment box). Old and corrected glyphs
+under and over a whiteout share baselines. Reading them as prose interleaves foreign
 letters into every visible line. Invisible OCR text (render mode 3) is a
 separate case handled by scan detection and is deliberately kept here.
 """
@@ -127,8 +129,63 @@ def _apply_actual_text(objs: list, start: int, text: str) -> None:
     objs[start:] = [obj for obj in objs[start:] if id(obj) not in drop]
 
 
+def _numeric_color(color) -> bool:
+    if isinstance(color, (int, float)):
+        return True
+    return (isinstance(color, (tuple, list)) and len(color) in (1, 3, 4)
+            and all(isinstance(v, (int, float)) for v in color))
+
+
+def _rectangular(curve) -> bool:
+    """Is a filled path an axis-aligned rectangle ("re f", "re h f", four lines)?"""
+    path = getattr(curve, "original_path", None) or []
+    if any(segment[0] not in ("m", "l", "h") for segment in path):
+        return False
+    corners = {(round(x, 2), round(y, 2)) for x, y in curve.pts}
+    xs, ys = {x for x, _ in corners}, {y for _, y in corners}
+    return len(corners) == 4 and len(xs) == 2 and len(ys) == 2
+
+
+def _covers(box, char) -> bool:
+    """Does an opaque box hide most of a glyph's cell?"""
+    width, height = char.x1 - char.x0, char.y1 - char.y0
+    across = min(box[2], char.x1) - max(box[0], char.x0)
+    up = min(box[3], char.y1) - max(box[1], char.y0)
+    if width <= 0 or height <= 0:
+        return box[0] <= char.x0 <= box[2] and box[1] <= char.y0 <= box[3]
+    return across > 0 and up > 0 and across * up >= .6 * width * height
+
+
+def _covering_annotations(page_obj, ctm) -> list[tuple[float, float, float, float]]:
+    """Boxes of displayed, opaquely filled Square comments (a reviewer's white box)."""
+    boxes = []
+    annots = _resolve(page_obj.attrs.get("Annots"))
+    for ref in annots if isinstance(annots, list) else []:
+        try:
+            annot = _resolve(ref)
+            if not isinstance(annot, dict) or getattr(_resolve(annot.get("Subtype")), "name", "") != "Square":
+                continue
+            flags = _resolve(annot.get("F"))
+            if isinstance(flags, int) and flags & (2 | 32):  # Hidden, NoView
+                continue
+            opacity = _resolve(annot.get("CA"))
+            interior = _resolve(annot.get("IC"))
+            rect = _resolve(annot.get("Rect"))
+            if (isinstance(opacity, (int, float)) and opacity < .999 or not _numeric_color(interior)
+                    or not isinstance(rect, list) or len(rect) != 4):
+                continue
+            rect = [float(_resolve(v)) for v in rect]
+            box = _bbox([(rect[0], rect[1]), (rect[2], rect[3]), (rect[0], rect[3]), (rect[2], rect[1])], ctm)
+            if box is not None:
+                boxes.append(box)
+        except (TypeError, ValueError, AttributeError, RecursionError):
+            continue  # an unreadable comment never hides text
+    return boxes
+
+
 def _visible_layout(pl_page, states: dict[int, bool] | None):
-    """Interpret the page like pdfplumber, omitting off layers and clipped-out glyphs."""
+    """Interpret the page like pdfplumber, omitting off layers, clipped-out and covered glyphs."""
+    from pdfminer.layout import LTChar, LTContainer, LTCurve
     from pdfminer.pdfinterp import PDFPageInterpreter
     from pdfminer.psparser import PSLiteral, literal_name
     from pdfminer.pdftypes import stream_value
@@ -136,6 +193,22 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
 
     class Device(PDFPageAggregatorWithMarkedContent):
         interpreter = None
+        page_ctm = None
+
+        def __init__(self, *args, **kwargs):
+            super().__init__(*args, **kwargs)
+            self.painted: list = []  # visible glyphs in paint order
+            self.covered: set[int] = set()
+
+        def begin_page(self, page, ctm):
+            self.page_ctm = ctm
+            super().begin_page(page, ctm)
+
+        def cover(self, box) -> None:
+            """Hide every glyph painted so far that an opaque box covers."""
+            for char in self.painted:
+                if id(char) not in self.covered and _covers(box, char):
+                    self.covered.add(id(char))
 
         def _keep_visible(self, before: int) -> None:
             interpreter = self.interpreter
@@ -149,6 +222,7 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             before = len(self.cur_item._objs)
             advance = super().render_char(*args, **kwargs)
             self._keep_visible(before)
+            self.painted.extend(obj for obj in self.cur_item._objs[before:] if isinstance(obj, LTChar))
             return advance
 
         def render_image(self, *args, **kwargs):
@@ -160,25 +234,39 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             before = len(self.cur_item._objs)
             super().paint_path(*args, **kwargs)
             self._keep_visible(before)
+            if not self.painted or self.interpreter is None or not self.interpreter.opaque():
+                return
+            for obj in self.cur_item._objs[before:]:
+                # A filled rectangle painted after text hides it in every
+                # viewer (whiteout, redaction box); translucent or blended
+                # fills (highlights) do not.
+                if (isinstance(obj, LTCurve) and obj.fill and obj.width >= 2 and obj.height >= 2
+                        and _numeric_color(obj.non_stroking_color) and _rectangular(obj)):
+                    self.cover(obj.bbox)
 
     class Interpreter(PDFPageInterpreter):
         inherited_clip = None
         inherited_hidden = False
+        inherited_paint = (1.0, True, False)  # fill alpha, normal blend, soft mask
 
         def dup(self):
             child = super().dup()
             child.inherited_clip = self.clip
             child.inherited_hidden = self.hidden()
+            child.inherited_paint = self.paint
             return child
 
         def init_resources(self, resources):
             super().init_resources(resources)
             properties = _resolve((resources or {}).get("Properties"))
             self.properties = properties if isinstance(properties, dict) else {}
+            states = _resolve((resources or {}).get("ExtGState"))
+            self.extgstates = states if isinstance(states, dict) else {}
 
         def init_state(self, ctm):
             super().init_state(ctm)
             self.clip = self.inherited_clip
+            self.paint = self.inherited_paint
             self.clips = []
             self.marks: list[bool] = []
             self.spans: list[tuple | None] = []
@@ -204,14 +292,37 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             x0, y0, x1, y1 = self.clip
             return obj.x0 < x1 and obj.x1 > x0 and obj.y0 < y1 and obj.y1 > y0
 
+        def opaque(self) -> bool:
+            alpha, normal, masked = self.paint
+            return alpha >= .999 and normal and not masked
+
         def do_q(self):
-            self.clips.append(self.clip)
+            self.clips.append((self.clip, self.paint))
             super().do_q()
 
         def do_Q(self):
             if self.clips:
-                self.clip = self.clips.pop()
+                self.clip, self.paint = self.clips.pop()
             super().do_Q()
+
+        def do_gs(self, name):
+            try:
+                state = _resolve(self.extgstates.get(literal_name(name)))
+            except Exception:  # noqa: BLE001 - an unknown state only loses occlusion
+                state = None
+            if isinstance(state, dict):
+                alpha, normal, masked = self.paint
+                value = _resolve(state.get("ca"))
+                if isinstance(value, (int, float)):
+                    alpha = float(value)
+                if "BM" in state:
+                    blend = _resolve(state.get("BM"))
+                    blend = _resolve(blend[0]) if isinstance(blend, list) and blend else blend
+                    normal = getattr(blend, "name", "Normal") in ("Normal", "Compatible")
+                if "SMask" in state:
+                    masked = getattr(_resolve(state.get("SMask")), "name", "") != "None"
+                self.paint = (alpha, normal, masked)
+            super().do_gs(name)
 
         def _set_clip(self):
             points = [(seg[i], seg[i + 1]) for seg in self.curpath for i in range(1, len(seg) - 1, 2)]
@@ -272,7 +383,18 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
 
     device = Device(pl_page.pdf.rsrcmgr, pageno=pl_page.page_number, laparams=pl_page.pdf.laparams)
     Interpreter(pl_page.pdf.rsrcmgr, device).process_page(pl_page.page_obj)
-    return device.get_result()
+    layout = device.get_result()
+    if device.painted and device.page_ctm is not None:
+        for box in _covering_annotations(pl_page.page_obj, device.page_ctm):
+            device.cover(box)
+    if device.covered:
+        def prune(container):
+            container._objs = [obj for obj in container._objs if id(obj) not in device.covered]
+            for obj in container._objs:
+                if isinstance(obj, LTContainer):
+                    prune(obj)
+        prune(layout)
+    return layout
 
 
 def _white(color) -> bool:
