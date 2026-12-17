@@ -1,0 +1,139 @@
+{
+ "headings": [
+  "3 Continuous Random Variables",
+  "3.1 The Normal Distribution",
+  "3.2 Sums of Independent Variables"
+ ],
+ "paragraphs": [
+  "A random variable X is said to be normally distributed with mean μ and variance σ2 if its probability density function is given by",
+  "The constant in front of the exponential ensures that the total area under the curve equals one. To verify this, substitute z = (x − μ)/σ and note that dx = σ dz, which reduces the problem to evaluating the Gaussian integral1",
+  "Squaring the integral and changing to polar coordinates, where x2 + y2 = r2 and dx dy = r dr dθ, gives a quantity that can be integrated directly in closed form.2",
+  "The expected value of X follows from (3.1) by direct integration, because the integrand x f(x) is symmetric about the mean:",
+  "Similarly, the variance is Var(X) = E[X2] − (E[X])2 = σ2, so the parameters μ and σ completely describe the distribution. When μ = 0 and σ = 1 we obtain the standard normal distribution, whose cumulative distribution function is usually denoted by Φ.",
+  "Let X1, X2, …, Xn be independent random variables with means μi and variances σi2. Then the sum Sn = X1 + · · · + Xn has mean and variance",
+  "The central limit theorem states that, under mild conditions on the third moment E[|X|3], the standardized sum converges in distribution to the standard normal law as n → ∞:3",
+  "In practice, the approximation in (3.5) is already accurate for n ≥ 30 unless the summands are strongly skewed. For example, if each Xi is uniform on [0, 1], then μ = 1/2 and σ2 = 1/12, and twelve such variables give a sum whose variance is exactly 1.",
+  "Example 3.1. A machine fills bags whose weights have mean 500 g and standard deviation 4 g. The probability that the total weight of 25 bags exceeds 12 520 g is approximately 1 − Φ(1) ≈ 0.159, since the standard deviation of the total is 4√25 = 20 g."
+ ],
+ "paragraphs_unicode": [
+  "A random variable X is said to be normally distributed with mean μ and variance σ² if its probability density function is given by",
+  "The constant in front of the exponential ensures that the total area under the curve equals one. To verify this, substitute z = (x − μ)/σ and note that dx = σ dz, which reduces the problem to evaluating the Gaussian integral¹",
+  "Squaring the integral and changing to polar coordinates, where x² + y² = r² and dx dy = r dr dθ, gives a quantity that can be integrated directly in closed form.²",
+  "The expected value of X follows from (3.1) by direct integration, because the integrand x f(x) is symmetric about the mean:",
+  "Similarly, the variance is Var(X) = E[X²] − (E[X])² = σ², so the parameters μ and σ completely describe the distribution. When μ = 0 and σ = 1 we obtain the standard normal distribution, whose cumulative distribution function is usually denoted by Φ.",
+  "Let X1, X2, …, Xn be independent random variables with means μi and variances σi². Then the sum Sn = X1 + · · · + Xn has mean and variance",
+  "The central limit theorem states that, under mild conditions on the third moment E[|X|³], the standardized sum converges in distribution to the standard normal law as n → ∞:³",
+  "In practice, the approximation in (3.5) is already accurate for n ≥ 30 unless the summands are strongly skewed. For example, if each Xi is uniform on [0, 1], then μ = 1/2 and σ² = 1/12, and twelve such variables give a sum whose variance is exactly 1.",
+  "Example 3.1. A machine fills bags whose weights have mean 500 g and standard deviation 4 g. The probability that the total weight of 25 bags exceeds 12 520 g is approximately 1 − Φ(1) ≈ 0.159, since the standard deviation of the total is 4√25 = 20 g."
+ ],
+ "equations": [
+  {
+   "number": "(3.1)",
+   "tokens": [
+    "σ",
+    "π",
+    "μ",
+    "∞",
+    "e"
+   ]
+  },
+  {
+   "number": "(3.2)",
+   "tokens": [
+    "∫",
+    "∞",
+    "π",
+    "dz"
+   ]
+  },
+  {
+   "number": "(3.3)",
+   "tokens": [
+    "∫",
+    "μ",
+    "dx"
+   ]
+  },
+  {
+   "number": "(3.4)",
+   "tokens": [
+    "∑",
+    "μ",
+    "σ",
+    "Var"
+   ]
+  },
+  {
+   "number": "(3.5)",
+   "tokens": [
+    "lim",
+    "Φ",
+    "σ",
+    "≤"
+   ]
+  }
+ ],
+ "footnotes": {
+  "1": "The result is often attributed to Laplace, although Abraham de Moivre used it earlier in his work on the binomial distribution.",
+  "2": "The polar substitution works only because the integrand is radially symmetric; the same trick fails for e−x3.",
+  "3": "A finite third moment is sufficient but not necessary; the Lindeberg condition is the sharp requirement."
+ },
+ "order": [
+  [
+   "p",
+   "A random variable $X$ is said to be normally distributed with mean μ and variance σ^{2} if its probability density function is given by"
+  ],
+  [
+   "eq",
+   "3.1"
+  ],
+  [
+   "p",
+   "The constant in front of the exponential ensures that the total area under the curve equals one. To verify this, substitute $z$ = ($x$ − μ)/σ and note that $dx$ = σ $dz,$ which reduces the problem to evaluating the Gaussian integral[fn1]"
+  ],
+  [
+   "eq",
+   "3.2"
+  ],
+  [
+   "p",
+   "Squaring the integral and changing to polar coordinates, where $x$^{2} + $y$^{2} = $r$^{2} and $dx$ $dy$ = $r$ $dr$ $dθ,$ gives a quantity that can be integrated directly in closed form.[fn2]"
+  ],
+  [
+   "p",
+   "The expected value of $X$ follows from (3.1) by direct integration, because the integrand $x$ $f$($x$) is symmetric about the mean:"
+  ],
+  [
+   "eq",
+   "3.3"
+  ],
+  [
+   "p",
+   "Similarly, the variance is Var($X$) = $E$[$X$^{2}] − ($E$[$X$])^{2} = σ^{2}, so the parameters μ and σ completely describe the distribution. When μ = 0 and σ = 1 we obtain the standard normal distribution, whose cumulative distribution function is usually denoted by Φ."
+  ],
+  [
+   "p",
+   "Let $X$_{1}, $X$_{2}, …, $X$_{n} be independent random variables with means μ_{i} and variances σ_{i}^{2}. Then the sum $S$_{n} = $X$_{1} + · · · + $X$_{n} has mean and variance"
+  ],
+  [
+   "eq",
+   "3.4"
+  ],
+  [
+   "p",
+   "The central limit theorem states that, under mild conditions on the third moment $E$[|$X$|^{3}], the standardized sum converges in distribution to the standard normal law as $n$ → ∞:[fn3]"
+  ],
+  [
+   "eq",
+   "3.5"
+  ],
+  [
+   "p",
+   "In practice, the approximation in (3.5) is already accurate for $n$ ≥ 30 unless the summands are strongly skewed. For example, if each $X$_{i} is uniform on [0, 1], then μ = 1/2 and σ^{2} = 1/12, and twelve such variables give a sum whose variance is exactly 1."
+  ],
+  [
+   "p",
+   "Example 3.1. A machine fills bags whose weights have mean 500 g and standard deviation 4 g. The probability that the total weight of 25 bags exceeds 12 520 g is approximately 1 − Φ(1) ≈ 0.159, since the standard deviation of the total is 4√25 = 20 g."
+  ]
+ ]
+}
