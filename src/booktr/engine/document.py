@@ -1284,6 +1284,71 @@ def _vertical_blocks(chars: list[dict], width: float, height: float) -> list[dic
     return sorted(blocks, key=lambda block: (block["bbox"][1], -block["bbox"][2]))
 
 
+def _mirrored(char: dict) -> bool:
+    """A glyph drawn mirror-wise (its text matrix flips handedness)."""
+    matrix = char.get("matrix") or ()
+    if len(matrix) < 4:
+        return False
+    a, b, c, d = (float(v) for v in matrix[:4])
+    return a * d - b * c < -1e-6
+
+
+def without_reflections(chars: list[dict]) -> list[dict]:
+    """Drop mirrored "reflection" copies of text runs printed nearby.
+
+    WordArt, Publisher and Canva reflections draw a heading again flipped
+    about the line below it (text matrix d < 0), faded. A reader sees
+    upside-down decoration, but its glyphs carry the heading's text, so it
+    would be read as a second copy of the heading (or merged into it when
+    the reflection touches the line). A run of mirrored glyphs is dropped,
+    with its word spaces, only when an upright run with the same letters
+    lies within a few ems beside or below/above it on an overlapping
+    span; mirrored text with no upright twin is left alone.
+    """
+    if not any(_mirrored(char) for char in chars if (char.get("text") or "").strip()):
+        return chars
+
+    def runs(mirror: bool) -> list[list[int]]:
+        found: list[list[int]] = []
+        for n, char in enumerate(chars):
+            if not (char.get("text") or "").strip() or _mirrored(char) != mirror:
+                continue
+            if found:
+                last = chars[found[-1][-1]]
+                size = max(float(last.get("size") or 0), 1.0)
+                if (n - found[-1][-1] <= 3 and char.get("fontname") == last.get("fontname")
+                        and abs(float(char["bottom"]) - float(last["bottom"])) < .3 * size
+                        and abs(float(char["x0"]) - float(last["x1"])) < 2 * size):
+                    found[-1].append(n)
+                    continue
+            found.append([n])
+        return found
+
+    def box(run: list[int]) -> tuple[float, float, float, float]:
+        return (min(float(chars[n]["x0"]) for n in run), min(float(chars[n]["top"]) for n in run),
+                max(float(chars[n]["x1"]) for n in run), max(float(chars[n]["bottom"]) for n in run))
+
+    upright: dict[str, list[tuple]] = {}
+    for run in runs(False):
+        text = "".join(chars[n]["text"] for n in run)
+        if sum(ch.isalnum() for ch in text) >= 2:
+            upright.setdefault(text, []).append(box(run))
+    dropped: set[int] = set()
+    for run in runs(True):
+        text = "".join(chars[n]["text"] for n in run)
+        x0, top, x1, bottom = box(run)
+        for ux0, utop, ux1, ubottom in upright.get(text, ()):
+            reach = 3 * (ubottom - utop)
+            across = min(x1, ux1) - max(x0, ux0) >= .5 * min(x1 - x0, ux1 - ux0)
+            down = min(bottom, ubottom) - max(top, utop) >= .5 * min(bottom - top, ubottom - utop)
+            if (across and max(top - ubottom, utop - bottom) <= reach
+                    or down and max(x0 - ux1, ux0 - x1) <= reach):
+                dropped.update(range(run[0], run[-1] + 1))
+                break
+    return [char for n, char in enumerate(chars)
+            if not (n in dropped and _mirrored(char))]
+
+
 def to_text_frame(items: list[dict], quarter: int, width: float, height: float) -> list[dict]:
     """Copy top-down page boxes into the upright reading frame of turned text."""
     framed = []
@@ -1337,6 +1402,7 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     Grouping sideways glyphs by page baselines turns every printed column of
     letters into a one-letter "line". Block boxes stay in page coordinates.
     """
+    chars = without_reflections(chars)
     vertical = [char for char in chars if vertical_writing(char)]
     if vertical:
         layout = extract_oriented_layout([char for char in chars if not vertical_writing(char)], rules, width,

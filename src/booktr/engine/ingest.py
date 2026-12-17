@@ -149,7 +149,9 @@ log = logging.getLogger("booktr.ingest")
 #     line reads as its own line; stacked Greek spacing accents compose.
 # 54: a lone native folio below all text in the outer tenth (Word's 12 pt
 #     footer field over smaller body type) may be up to 1.35x body size.
-EXTRACTION_VERSION = 54
+# 55: a mirrored (WordArt reflection) copy of a native text run beside its
+#     upright twin is dropped; mirrored text without a twin is kept.
+EXTRACTION_VERSION = 55
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
