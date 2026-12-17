@@ -218,6 +218,12 @@ def audit(path, book, final, *, directory=None):
                 text = page.get_textpage()
                 try:
                     printed = text.get_text_bounded().rstrip()
+                    # A run Typst could not wrap is clipped at the paper edge;
+                    # signs (an underscore answer line) escape the text check.
+                    width, height = page.get_size()
+                    whole = text.get_text_bounded(-1, -1, width + 1, height + 1)
+                    if len("".join(text.get_text_range().split())) > len("".join(whole.split())):
+                        raise BookTrError("typeset", f"Text runs off page {index + 1}")
                     if any(unicodedata.bidirectional(c) in ("R", "AL") for c in printed):
                         # PDFium reorders a line with Hebrew/Arabic by its own
                         # guess and can reverse the Czech words around a quote.

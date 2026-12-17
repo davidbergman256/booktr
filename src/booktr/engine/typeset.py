@@ -12,6 +12,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from collections import defaultdict
 from pathlib import Path
 
@@ -46,19 +47,50 @@ _LONG_RUN = re.compile(r"[^\s\u200b]{20,}")
 # Where a URL, path or address may wrap: after its separators (not between
 # two of the same, "https://"), never before the end of the run.
 _RUN_BREAK = re.compile(r"(?<=[/\\?&=.,;:@#%~|+])(?![/\\?&=.,;:@#%~|+]|$)")
-# Latin letters and digits only: Thai, Chinese and Japanese wrap by themselves.
-_RUN_PIECE = re.compile(r"[0-9A-Za-z\u00c0-\u024f]{13,}")
+# Scripts Typst wraps by itself (Thai, Lao, Myanmar, Khmer, Chinese, Japanese,
+# Korean, emoji) and right-to-left scripts, whose pieces a row of boxes would
+# print in the wrong order: their runs are left to Typst.
+_OWN_WRAP = ("\u0590-\u08ff\u0e00-\u0eff\u1000-\u109f\u1100-\u11ff\u1780-\u17ff"
+             "\u2600-\u27bf\u2e80-\ua4cf\uac00-\ud7ff\uf900-\ufaff\ufb1d-\ufdff"
+             "\ufe30-\ufe4f\ufe70-\uffef\U00010800-\U00010fff\U0001e800-\U0001efff"
+             "\U0001f000-\U0001faff\U00020000-\U0003ffff")
+# Combining marks that belong to the letter before them (accents, titlos,
+# Indic vowel signs and viramas): a piece keeps them.
+_MARKS = "\u0300-\u036f\u0483-\u0489\u0900-\u0dff\u135d-\u135f\u1ab0-\u1aff\u1dc0-\u1dff\u20d0-\u20ff\ufe00-\ufe0f\ufe20-\ufe2f"
+# Letters and digits of any other script: Latin, Greek, Cyrillic, Armenian,
+# Georgian, Ethiopic, Indic, math alphanumerics...
+_RUN_PIECE = re.compile(f"[^\\W_{_OWN_WRAP}](?:[^\\W_{_OWN_WRAP}]|[{_MARKS}])" + "{12,}")
+# A row of underscores, dots, rules or other signs (an answer line, a form
+# field, a divider): no letter, no separator Typst may end a line after.
+_RUN_SIGNS = re.compile(f"(?:[^\\w\\s\u200b-\u200d{_OWN_WRAP}]|_)" + "{24,}")
+
+
+def _chunks(piece: str, step: int) -> str:
+    """Split every `step` characters, never before a mark or around a virama/joiner."""
+    out, start = [], 0
+    while len(piece) - start > step:
+        cut = start + step
+        while cut < len(piece) and (unicodedata.category(piece[cut])[0] == "M"
+                                    or unicodedata.combining(piece[cut - 1]) == 9
+                                    or piece[cut] in "\u200c\u200d" or piece[cut - 1] in "\u200c\u200d"):
+            cut += 1
+        out.append(piece[start:cut])
+        start = cut
+    out.append(piece[start:])
+    return "\u200b".join(part for part in out if part)
 
 
 def _breakable(run: str) -> str:
     """Give a run without a break opportunity places where a line may end.
 
     Typst only wraps at spaces, hyphens and hyphenatable words, so a hex
-    digest, a long URL or a 5,000-character "word" would run off the paper.
-    A break after a URL's separators, and every 8 characters of a long
-    piece with digits (or every 12 of a letters-only piece longer than any
-    real word), lets such a run wrap inside the text area. The breaks are
-    marked with U+200B here; escape_typst sets the pieces as boxes.
+    digest, a long URL, a 5,000-character "word", a Greek or Georgian line
+    in scriptio continua or a row of underscores would run off the paper.
+    A break after a URL's separators, every 8 characters of a long piece
+    with digits (or every 12 of a letters-only piece longer than any real
+    word, in any script) and every 12 signs of a long row of signs lets
+    such a run wrap inside the text area. The breaks are marked with
+    U+200B here; escape_typst sets the pieces as boxes.
     """
     def pieces(match):
         piece = match[0]
@@ -70,9 +102,10 @@ def _breakable(run: str) -> str:
             step = 12
         else:
             return piece
-        return "\u200b".join(piece[i:i + step] for i in range(0, len(piece), step))
+        return _chunks(piece, step)
 
-    return _RUN_PIECE.sub(pieces, _RUN_BREAK.sub("\u200b", run))
+    run = _RUN_PIECE.sub(pieces, _RUN_BREAK.sub("\u200b", run))
+    return _RUN_SIGNS.sub(lambda match: _chunks(match[0], 12), run)
 
 
 def _escape_runs(text: str) -> str:
