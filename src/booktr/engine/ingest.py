@@ -140,7 +140,9 @@ log = logging.getLogger("booktr.ingest")
 # 50: native glyphs covered by later opaque shapes (rounded/curved fills,
 #     thick strokes), opaque pictures and cover comments (Ink, Stamp, ...)
 #     are dropped, and such covers are not reprinted as illustrations.
-EXTRACTION_VERSION = 50
+# 51: a native running head beside a folio that counts on with the pages
+#     around it (the current chapter title of a long book) is dropped.
+EXTRACTION_VERSION = 51
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -284,6 +286,10 @@ def artifacts_valid(job) -> bool:
 def _running_margins(pdf) -> set[str]:
     """Find recurring short margin lines without a second character parse."""
     counts = Counter()
+    # Folios printed in a page's margin bands, and the text that shares a
+    # line with one: the current chapter title in a recto running head.
+    folios: dict[int, set[int]] = {}
+    headed: list[tuple[int, int, str]] = []
     for index in range(len(pdf)):
         page = pdf[index]
         text_page = page.get_textpage()
@@ -319,11 +325,26 @@ def _running_margins(pdf) -> set[str]:
                     if region == "footer" and re.match(r"^\s*(?:\d{1,3}|[*†‡§‖¶]+)[.)]?\s*\D", line):
                         continue  # repeated short author notes are still notes
                     seen.add(key)
+                    folio = re.fullmatch(r"\s*(\d{1,4})\s+(?=\S*[^\W\d])\S.*?|\s*\S.*?[^\W\d]\S*\s+(\d{1,4})\s*",
+                                         line)
+                    if folio and len(key) <= 60 and len(key.split()) <= 10:
+                        headed.append((index, int(folio[1] or folio[2]), key))
+                for number in re.findall(r"^\s*(\d{1,4})\s*$", text, re.M):
+                    folios.setdefault(index, set()).add(int(number))
             counts.update(seen)
         finally:
             text_page.close()
             page.close()
-    return {key for key, count in counts.items() if count >= max(3, len(pdf) * .15)}
+    repeated = {key for key, count in counts.items() if count >= max(3, len(pdf) * .15)}
+    for index, number, _key in headed:
+        folios.setdefault(index, set()).add(number)
+    # A recto head names the current chapter, so in a long book it recurs on
+    # too few pages to pass the frequency test. Its folio still gives it
+    # away: the number counts on with the pages around it.
+    for index, number, key in headed:
+        if any(number + step in folios.get(index + step, ()) for step in (-3, -2, -1, 1, 2, 3)):
+            repeated.add(key)
+    return repeated
 
 
 def _page_annots(page) -> list[dict]:
@@ -2664,6 +2685,8 @@ def run(engine):
         pending_labels: set[str] = set()
         for index in range(total):
             engine.checkpoint_wait()
+            # A long book takes minutes to read page by page; show it moving.
+            engine.report("ingest", index + 1, total)
             key = f"p{index:04d}"
             if job.has_chunk("ingest", key):
                 try:
