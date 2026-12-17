@@ -5,6 +5,7 @@ note anchors remain opaque tokens until the renderer resolves them.
 """
 from __future__ import annotations
 
+import math
 import re
 import statistics
 import unicodedata
@@ -720,6 +721,21 @@ def _script_text(script: str, lowered: bool) -> str:
 _LIGATURES = str.maketrans({"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi",
                             "\ufb04": "ffl", "\ufb05": "st", "\ufb06": "st"})
 _WRAP_HYPHENS = ("-", "\u2010")  # ASCII and U+2010 HYPHEN (Quartz/Pages ToUnicode)
+_CJK_HANGING = "\u3001\u3002\uff0c\uff0e"
+_CJK_OPENING = "\u2018\u201c\u3008\u300a\u300c\u300e\u3010\u3014\u3016\u3018\u301a\u301d\uff08\uff3b\uff5b"
+# Chinese and Japanese characters (with their punctuation) are written without
+# spaces; two of them carry about as much as one English word.
+_CJK_UNIT = re.compile(r"[\u3001-\u303f\u3040-\u30ff\u3100-\u312f\u31a0-\u31ff\u3400-\u4dbf\u4e00-\u9fff"
+                       r"\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]")
+WORD_UNIT = re.compile(_CJK_UNIT.pattern + r"|[^\s" + _CJK_UNIT.pattern[1:-1] + r"]+")
+
+
+def word_count(text: str) -> int:
+    """Whitespace words, with Chinese and Japanese characters at half a word each."""
+    cjk = len(_CJK_UNIT.findall(text))
+    if not cjk:
+        return len(text.split())
+    return len(_CJK_UNIT.sub(" ", text).split()) + math.ceil(cjk / 2)
 
 
 def plain_text(text: str) -> str:
@@ -743,8 +759,12 @@ def join_wrapped(text: str, line: str, *, typst_text=False) -> str:
     if text.endswith("\u00ad") or (not typst_text and text.endswith((*_WRAP_HYPHENS, "\u2e17"))
                                     and line[:1].islower()):
         return text[:-1] + line
-    if _CJK.match(text[-1:]) and _CJK.match(line[:1]):
-        return text + line  # Chinese and Japanese wrap between characters.
+    # Chinese and Japanese wrap between characters, also next to a curly
+    # quote or a Latin word run into them ("。" + "“外", "GPS" + "の電波");
+    # a Japanese title inside English prose keeps its spaces.
+    before, after = text[-64:].split()[-1:], line[:64].split()[:1]
+    if before and after and _CJK.search(before[0]) and _CJK.search(after[0]):
+        return text + line
     return text + " " + line
 
 
@@ -858,13 +878,15 @@ def repair_type3_sizes(chars: list[dict]) -> list[dict]:
 
 
 # A printed page number on its own: arabic, lowercase roman (front matter),
-# "- 7 -", "7 / 120" or Word's "Page 7 of 120" field. Uppercase roman is left
-# alone: a lone "IV" near the top of a page is usually a chapter number.
+# "- 7 -", "7 / 120", Word's "Page 7 of 120" field or Chinese "第 7 页".
+# Uppercase roman is left alone: a lone "IV" near the top of a page is
+# usually a chapter number.
 _FOLIO_RE = re.compile(
     r"(?:(?:page|p\.|strana|str\.|stránka|seite|página|pagina)\s*)?"
     r"(?:\d{1,4}|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))"
     r"(?:\s*(?:/|of|z|ze|von|de|di)\s*\d{1,4})?"
-    r"|[-–—]\s*(?:\d{1,4}|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))\s*[-–—]",
+    r"|[-–—]\s*(?:\d{1,4}|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))\s*[-–—]"
+    r"|第\s*\d{1,4}\s*[页頁]",
     re.IGNORECASE,
 )
 
@@ -878,6 +900,7 @@ _PAGE_TOP_FURNITURE = re.compile(r"(?:[A-Z]?\d{1,4}[A-Z]?\s+)?(?:\(CONTINUED\)|C
                                  r"(?:\s+[A-Z]?\d{1,4}[A-Z]?)?")
 _CONTINUED_CUE = re.compile(r"[A-Z][A-Z0-9 .'’-]*(?:\([A-Z0-9 .'’]+\)\s*)*\(CONT['’]?D\)")
 _SCRIPT_FOLIO = re.compile(r"\d{1,4}\.")
+_DECORATED_FOLIO = re.compile(r"[-–—]\s*\d{1,4}\s*[-–—]|第\s*\d{1,4}\s*[页頁]")
 
 
 def is_folio(text: str) -> bool:
@@ -962,6 +985,34 @@ def vertical_writing(char: dict) -> bool:
     reports the negative vertical displacement as the glyph's advance.
     """
     return float(char.get("adv") or 0) < 0 and text_orientation(char) == 0
+
+
+_RUBY_GLYPH = re.compile(r"[\u3041-\u30ff\u31f0-\u31ff\u3100-\u312f\u31a0-\u31bf]")  # kana, bopomofo
+_IDEOGRAPH = re.compile(r"[\u3005-\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
+
+
+def _without_ruby(chars: list[dict]) -> list[dict]:
+    """Drop horizontal ruby (furigana): small kana set right above kanji.
+
+    Ruby is a pronunciation aid, not text. Kept, each ruby line became a
+    paragraph of its own and cut the line below it off the paragraph.
+    """
+    smalls = [c for c in chars if _RUBY_GLYPH.fullmatch(c.get("text", ""))]
+    if not smalls:
+        return chars
+    bases = sorted((c for c in chars if _IDEOGRAPH.fullmatch(c.get("text", ""))), key=lambda c: -float(c["size"]))
+    ruby = set()
+    for small in smalls:
+        size = float(small["size"])
+        for base in bases:
+            if float(base["size"]) < size * 1.5:
+                break
+            gap = base["top"] - small["bottom"]
+            if (-size * .5 <= gap <= size * .8
+                    and small["x0"] < base["x1"] + size * 2 and small["x1"] > base["x0"] - size * 2):
+                ruby.add(id(small))
+                break
+    return [c for c in chars if id(c) not in ruby] if ruby else chars
 
 
 def _vertical_blocks(chars: list[dict], width: float, height: float) -> list[dict]:
@@ -1265,6 +1316,13 @@ def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> 
     def same_edge(a, b):
         return abs(a["x0"] - b["x0"]) < a["size"]
 
+    def edge(line):
+        """Right end of the measure: CJK punctuation may hang past it."""
+        last = line["chars"][-1]
+        if last["text"] and last["text"][-1] in _CJK_HANGING:
+            return last["x1"] - (last["x1"] - last["x0"]) / len(last["text"])
+        return line["x1"]
+
     breaks, eligible = set(), set()
     left = min((line["x0"] for line in lines), default=0)
     sparse = all(line["x1"] - line["x0"] < (width - 2 * left) * .65 for line in lines)
@@ -1287,13 +1345,21 @@ def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> 
         for char in line["chars"]:
             if char["text"].isspace() or (first and char["x0"] - first[-1]["x1"] > line["size"] * .2):
                 break
+            # Chinese and Japanese break between any two characters, but
+            # never right after an opening bracket.
+            if first and (_CJK.match(char["text"]) or _CJK.match(first[-1]["text"])) and (
+                    first[-1]["text"] not in _CJK_OPENING):
+                break
             first.append(char)
         if not first:
             continue
         room = first[-1]["x1"] - first[0]["x0"] + previous["size"] * .3
         if len(first[0]["text"]) > 1:  # a whole PDFium text line: share its width
             run = first[0]["text"]
-            room = (first[0]["x1"] - first[0]["x0"]) * len(run.split()[0]) / len(run) + previous["size"] * .3
+            word = run.split()[0]
+            word = word[:next((i for i, ch in enumerate(word) if i and (_CJK.match(ch) or _CJK.match(word[i - 1]))
+                               and word[i - 1] not in _CJK_OPENING), len(word))]
+            room = (first[0]["x1"] - first[0]["x0"]) * len(word) / len(run) + previous["size"] * .3
         group = [previous, line]
         k = n - 1
         while k > 0 and contiguous(lines[k - 1], lines[k]) and same_edge(lines[k - 1], previous):
@@ -1304,8 +1370,8 @@ def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> 
             k += 1
             group.append(lines[k])
         slack = previous["size"] * .1
-        if (previous["x1"] + room < max(member["x1"] for member in group) - slack
-                and previous["x1"] - previous["x0"] + room < max(m["x1"] - m["x0"] for m in group) - slack):
+        if (previous["x1"] + room < max(edge(member) for member in group) - slack
+                and previous["x1"] - previous["x0"] + room < max(edge(m) - m["x0"] for m in group) - slack):
             breaks.add(n)
     start = 0
     while start < len(lines):
@@ -1313,7 +1379,7 @@ def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> 
         while end < len(lines) and contiguous(lines[end - 1], lines[end]) and same_edge(lines[end], lines[start]):
             end += 1
         pairs = range(start + 1, end)
-        if (end - start >= 3 and all(len(body[k][1].split()) <= 6 for k in range(start, end))
+        if (end - start >= 3 and all(word_count(body[k][1]) <= 6 for k in range(start, end))
                 and (sum(k in breaks for k in pairs) >= max(2, len(pairs) / 2)
                      or sparse and all(k in eligible for k in pairs))):
             breaks.update(k for k in pairs if k in eligible)
@@ -1733,7 +1799,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     type, note labels and raised body references; all raw geometry remains in
     the ingest artifact for inspection instead of inventing missing content.
     """
-    chars = decode_legacy_cyrillic(readable_glyphs(without_overprints(chars)))
+    chars = _without_ruby(decode_legacy_cyrillic(readable_glyphs(without_overprints(chars))))
     if not chars:
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     sizes = Counter(round(float(c["size"]), 1) for c in chars if c.get("text", "").strip())
@@ -1946,6 +2012,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             continue
         if _SCRIPT_FOLIO.fullmatch(text.strip()) and (line["top"] < height * .045 or line["bottom"] > height * .95):
             continue
+        # "- 7 -" and "第 7 页" are never prose: in the outer eighth of the
+        # page they are folios, however close the full text block sits.
+        if _DECORATED_FOLIO.fullmatch(text.strip()) and (line["top"] > height * .875 or line["bottom"] < height * .125):
+            continue
         # A pocket book's folio can sit higher: the last line on the page,
         # well clear of the text block, no larger than body type.
         if (is_folio(text) and n == len(body) - 1
@@ -1973,7 +2043,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         heading = line["size"] >= body_size * 1.24 and len(text) < 150
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2
         column = line.get("column")
-        indented = line["x0"] > margins.get(column, left_margin) + body_size * .65
+        # Chinese and Japanese indent with ideographic spaces (U+3000), which
+        # PDFs draw as glyphs with a box at the margin: measure the ink.
+        start = min((c["x0"] for c in line["chars"] if c["text"].strip()), default=line["x0"])
+        indented = start > margins.get(column, left_margin) + body_size * .65
         inset = insets.get(n)
         # A block quote is its own block; inside it a line continues the
         # paragraph when it starts at the block's edge below a full line.
@@ -2072,8 +2145,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
               "footnote_continuations": continuations, "external_footnotes": external}
     if more:
         result["more"] = True  # the last speech goes on overleaf
-    if spread_part:
+    if spread_part or opens_indented is False and indented_starts > 0:
         # An unindented opening line on a page that indents its paragraphs
-        # continues the paragraph from the facing book page.
+        # continues the paragraph from the facing (or previous) book page.
         result["opens_unindented"] = opens_indented is False and indented_starts > 0
     return result

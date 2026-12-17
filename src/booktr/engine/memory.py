@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from ..errors import BookTrError
 from .checkpoints import cached_call, checkpoint_key, model_settings
+from .document import word_count
 from .translate import _pack
 from .validation import parse_text_map, text_schema
 
@@ -63,7 +64,7 @@ def run(engine, book, entries):
     paragraphs = [{"id": key, "text": text} for key, text in entries.items()]
     chunks = _pack(paragraphs, "passage", PASSAGE_WORDS)
     # A single very long paragraph is indivisible, so include it in full.
-    if len(chunks) == 1 and sum(len(t.split()) for t in entries.values()) <= 4500:
+    if len(chunks) == 1 and sum(map(word_count, entries.values())) <= 4500:
         system, user = DIRECT, prefix + "\n\n".join(entries.values())
         profiles = []
         synopses = {}

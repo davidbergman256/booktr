@@ -1,6 +1,7 @@
 """Paragraph-aligned translation with book memory and neighboring source context."""
 from __future__ import annotations
 
+import bisect
 import json
 import logging
 import math
@@ -8,6 +9,7 @@ import re
 
 from ..errors import BookTrError
 from .checkpoints import checkpoint_key, model_settings
+from .document import _CJK_UNIT, WORD_UNIT, word_count
 from .validation import immutable_source_entries, normalize_cached_text_map, parse_text_map, text_schema, validate_text_map
 
 log = logging.getLogger("booktr.translate")
@@ -33,9 +35,23 @@ Footnotes are original author notes: translate their complete text, preserving
 quotations, citations, numbers and meaning. No commentary."""
 
 
+def _units(text: str) -> tuple[list[re.Match], list[float]]:
+    """Words and running totals, a Chinese or Japanese character counting half (word_count)."""
+    units = list(WORD_UNIT.finditer(text))
+    totals = [0.0]
+    for unit in units:
+        totals.append(totals[-1] + (.5 if _CJK_UNIT.fullmatch(unit[0]) else 1))
+    return units, totals
+
+
 def _neighbor_text(paragraphs: list[dict], *, tail: bool = False) -> str:
-    words = "\n\n".join(p["text"] for p in paragraphs).split()
-    return " ".join(words[-CONTEXT_WORDS:] if tail else words[:CONTEXT_WORDS])
+    text = "\n\n".join(p["text"] for p in paragraphs)
+    units, totals = _units(text)
+    if tail:
+        span = units[bisect.bisect_left(totals, totals[-1] - CONTEXT_WORDS):]
+    else:
+        span = units[:bisect.bisect_right(totals, CONTEXT_WORDS) - 1]
+    return re.sub(r"\s+", " ", text[span[0].start():span[-1].end()]) if span else ""
 
 
 def _pack(paragraphs: list[dict], chapter: str, max_words: int, kind: str = "prose") -> list[dict]:
@@ -43,7 +59,7 @@ def _pack(paragraphs: list[dict], chapter: str, max_words: int, kind: str = "pro
     current: list[dict] = []
     words = 0
     for paragraph in paragraphs:
-        count = len(paragraph["text"].split())
+        count = word_count(paragraph["text"])
         if current and words + count > max_words:
             chunks.append({"key": f"{chapter}-{len(chunks)}", "chapter": chapter, "kind": kind, "paragraphs": current})
             current, words = [], 0
@@ -57,24 +73,31 @@ def _pack(paragraphs: list[dict], chapter: str, max_words: int, kind: str = "pro
     return chunks
 
 
+def _last_mark(text: str, word: re.Match) -> str:
+    """Last character of a word before closing quotes; for a CJK character, of the text up to it."""
+    if _CJK_UNIT.fullmatch(word[0]):
+        return text[:word.end()].rstrip("“”’\"')」』）")[-1:]
+    return word[0].rstrip("“”’\"')")[-1:]
+
+
 def _split_long(paragraph, limit):
     """Split oversized prose at sentence boundaries, retaining one public ID."""
     text, key = paragraph["text"], paragraph["id"]
-    words = list(re.finditer(r"\S+", text))
-    if len(words) <= limit:
+    words, totals = _units(text)
+    if totals[-1] <= limit:
         yield paragraph
         return
     start = 0
     part = 0
     while start < len(words):
-        end = min(len(words), start + limit)
+        end = min(len(words), max(start + 1, bisect.bisect_right(totals, totals[start] + limit) - 1))
         if end < len(words):
             # Avoid a tiny last fragment. Prefer sentence then clause boundaries.
-            span = len(words) - start
-            target = start + math.ceil(span / math.ceil(span / limit))
+            span = totals[-1] - totals[start]
+            target = bisect.bisect_left(totals, totals[start] + span / math.ceil(span / limit))
             candidates = range(start + max(1, (target - start) // 2), end + 1)
-            for marks in (".!?", ",;:"):
-                options = [i for i in candidates if words[i-1][0].rstrip("“”’\"')")[-1:] in marks]
+            for marks in (".!?。！？", ",;:、，；："):
+                options = [i for i in candidates if _last_mark(text, words[i-1]) in marks]
                 if options:
                     end = min(options, key=lambda i: abs(i-target))
                     break
@@ -121,7 +144,7 @@ def plan_chunks(book, config):
     cap = getattr(config, "chunk_words", MAX_CHUNK_WORDS)
     if not memory.enabled(config):
         return build_chunks(book, cap)
-    total = sum(len(p["text"].split()) for ch in book["chapters"] for p in ch["paragraphs"])
+    total = sum(word_count(p["text"]) for ch in book["chapters"] for p in ch["paragraphs"])
     target = min(cap, max(350, math.ceil(total / 140))) if cap == MAX_CHUNK_WORDS else cap
     return build_chunks(book, target, split_long=True)
 

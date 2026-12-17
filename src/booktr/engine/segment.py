@@ -11,7 +11,7 @@ import unicodedata
 from collections import Counter, defaultdict
 
 from ..errors import BookTrError
-from .document import SCHEMA_VERSION, ends_wrapped, is_folio, join_wrapped
+from .document import _CJK, SCHEMA_VERSION, ends_wrapped, is_folio, join_wrapped
 
 log = logging.getLogger("booktr.segment")
 
@@ -291,6 +291,28 @@ def book_title(job, pages) -> str:
     return next((t for t in candidates if t), stem or job.title)
 
 
+# Chinese and Japanese paragraphs end with a full stop, a question or
+# exclamation mark, an ellipsis or a closing quotation mark.
+_CJK_PARAGRAPH_END = re.compile(r"[。．！？!?…‥」』”’）)】》〉][\s\u3000]*$")
+_CJK_OPENING = ("「", "『", "“", "‘", "（", "(", "《", "〈", "【")
+
+
+def _cjk_carries(previous: str, para: str, opens_unindented) -> bool:
+    """Chinese or Japanese text at the top of a page continues the last paragraph.
+
+    These scripts have no lower case to tell a continuation by. The previous
+    page stopped in mid-sentence, or this page opens flush left although its
+    paragraphs are indented (and not with dialogue, which is set flush left).
+    """
+    last, first = previous[-1:], para[:1]
+    if not (_CJK.match(last) and (_CJK.match(first) or first.isalnum())
+            or _CJK.match(first) and last.isalnum()):
+        return False
+    if not _CJK_PARAGRAPH_END.search(previous):
+        return True
+    return bool(opens_unindented) and not para.startswith(_CJK_OPENING)
+
+
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
     """Postaví book.json: kapitoly a odstavce se stabilními ID."""
     chapters: list[dict] = []
@@ -385,7 +407,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                        or para[:1].islower() and not re.search(r'[.!?:;][”"\u2019]?$', previous)
                        or para[:1].isupper() and re.search(
                            r"\b(?:(?:Mr|Mrs|Ms|Dr|Prof|St|Mme)\.|the|of|from|into|at|with|by|to|in|and|for)$",
-                           previous))
+                           previous)
+                       or _cjk_carries(previous, para, isinstance(page, dict) and page.get("opens_unindented")))
             # Verse continues only verse, line by line; prose only prose.
             if (first_in_page and previous and carries
                     and bool(verse) == bool(current["paragraphs"][target].get("verse"))

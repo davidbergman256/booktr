@@ -6,6 +6,7 @@ import logging
 
 from ..errors import BookTrError
 from .checkpoints import cached_call, checkpoint_key, model_settings
+from .document import word_count
 from .translate import MAX_CHUNK_WORDS, _pack
 from .validation import source_entries
 
@@ -266,7 +267,7 @@ separately and preserve every marker."""
 
 def fits_one_request(entries: dict[str, str], max_words: int) -> bool:
     return (len(entries) <= 100 and sum(map(len, entries.values())) <= 12000
-            and sum(len(text.split()) for text in entries.values()) <= min(max_words, 1200))
+            and sum(map(word_count, entries.values())) <= min(max_words, 1200))
 
 
 SINGLE_PROFILE = SYSTEM + """
@@ -314,7 +315,7 @@ def run(engine):
     if memory.enabled(engine.config):
         return memory.run(engine, book, entries)
     if (sum(map(len, entries.values())) <= 32000 and len(entries) <= 500
-            and sum(len(text.split()) for text in entries.values()) <= 4500):
+            and sum(map(word_count, entries.values())) <= 4500):
         return _single_profile(engine, book, entries)
     items: list[tuple[str, dict]] = []
     for chapter in book["chapters"]:

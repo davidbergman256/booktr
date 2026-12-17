@@ -114,7 +114,11 @@ log = logging.getLogger("booktr.ingest")
 # 43: a page without a text layer whose drawings are lettering converted to
 #     outlines is OCR'd and that lettering is not reprinted; a chart drawn
 #     beside it keeps its own picture.
-EXTRACTION_VERSION = 43
+# 44: horizontal Chinese/Japanese: ruby (furigana) dropped, U+3000 indents
+#     and flush-left lines after a short line start paragraphs, "第 N 页"
+#     folios dropped, paragraphs carried across page turns, CJK line joins
+#     next to curly quotes or run-in Latin words without a space.
+EXTRACTION_VERSION = 44
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -2029,6 +2033,8 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
     if any(row["size"] < common * .95 for row in rows):
         return None
     for row, line in zip(rows, lines):
+        # A Chinese or Japanese first-line indent is ideographic spaces (1 em each).
+        row["x0"] += (len(line) - len(line.lstrip("\u3000"))) * row["size"]
         row["text"] = line.strip()
         if not row["text"]:
             return None
