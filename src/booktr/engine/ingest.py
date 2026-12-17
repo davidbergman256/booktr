@@ -90,7 +90,10 @@ log = logging.getLogger("booktr.ingest")
 # 36: right-aligned table columns are no two-column gutter; each native table
 #     row is its own block; a drawn cell grid or row shading behind live
 #     table text is not exported as a picture.
-EXTRACTION_VERSION = 36
+# 37: diagonal (watermark/stamp) native glyphs are not read; a running header
+#     with a constant run and a varying chapter name on one baseline, and a
+#     margin line whose middle lies in the margin band, are page furniture.
+EXTRACTION_VERSION = 37
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -243,10 +246,22 @@ def _running_margins(pdf) -> set[str]:
             # A two-up sheet carries one running header per book page on a
             # shared baseline. Read each half too; spread_gutter splits them.
             spans = [(0, width)] + ([(0, width / 2), (width / 2, width)] if width >= height * 1.2 else [])
+            bands = [("header", height * .915, height), ("footer", 0, height * .06)]
             regions = [(region, text_page.get_text_bounded(left=ox + left, bottom=oy + bottom,
                                                            right=ox + right, top=oy + top))
                        for left, right in spans
-                       for region, bottom, top in [("header", height * .915, height), ("footer", 0, height * .06)]]
+                       for region, bottom, top in bands]
+            # A header often sets a constant book title at one end and the
+            # current chapter at the other on one baseline. PDFium splits
+            # such a line into separate runs; count each run on its own.
+            runs = 0 if page.get_rotation() else text_page.count_rects(0, text_page.count_chars())
+            for n in range(runs):
+                left, bottom, right, top = text_page.get_rect(n)
+                middle = (bottom + top) / 2 - oy
+                region = next((region for region, low, high in bands if low <= middle <= high), None)
+                if region:
+                    regions.append((region, text_page.get_text_bounded(left=left, bottom=bottom,
+                                                                       right=right, top=top)))
             seen = set()
             for region, text in regions:
                 for line in text.splitlines():

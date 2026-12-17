@@ -8,15 +8,19 @@ sub-point licence stamps, and text painted over later by an opaque box
 under and over a whiteout share baselines. Reading them as prose interleaves foreign
 letters into every visible line. Invisible OCR text (render mode 3) is a
 separate case handled by scan detection and is deliberately kept here.
+Diagonal text is a watermark or stamp ("DRAFT", "CONFIDENTIAL") laid over
+the page, not part of the book, and is dropped as well.
 """
 from __future__ import annotations
 
 import ctypes
 import logging
+import math
 
 log = logging.getLogger("booktr.ingest")
 
 MIN_VISIBLE_SIZE = 1.0  # points; smaller glyphs cannot be read on screen or paper
+DIAGONAL = (20.0, 70.0)  # degrees off the page axes: watermark / stamp text, never prose
 INK = 230  # 8-bit grey: darker pixels under a white glyph mean it is printed on something
 
 
@@ -559,6 +563,20 @@ def _shift(obj: dict, dx: float, dtop: float, dy: float) -> None:
         obj["path"] = [(cmd, *((x + dx, top + dtop) for x, top in pts)) for cmd, *pts in obj["path"]]
 
 
+def diagonal(char: dict) -> bool:
+    """A glyph written at a slant across the page (a watermark or stamp).
+
+    Upright, sideways and upside-down text, slightly skewed lines of a
+    crooked scan and sheared (synthetic italic) glyphs are not diagonal.
+    """
+    matrix = char.get("matrix") or (1, 0)
+    a, b = float(matrix[0]), float(matrix[1])
+    if not (a or b):
+        return False
+    angle = math.degrees(math.atan2(abs(b), abs(a)))
+    return DIAGONAL[0] <= angle <= DIAGONAL[1]
+
+
 def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
     """Restrict a pdfplumber page's objects to what a viewer shows.
 
@@ -598,7 +616,10 @@ def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
     chars = [c for c in objects.get("char", [])
              if not (c["x1"] <= 0 or c["x0"] >= width or c["bottom"] <= 0 or c["top"] >= height)
              # Type3 glyphs may report a sub-point size with a normal advance.
-             and max(float(c.get("size") or 0), c["x1"] - c["x0"], c["bottom"] - c["top"]) >= MIN_VISIBLE_SIZE]
+             and max(float(c.get("size") or 0), c["x1"] - c["x0"], c["bottom"] - c["top"]) >= MIN_VISIBLE_SIZE
+             # A diagonal watermark's letters would land in body lines and
+             # read as one-letter headings or splice into words.
+             and not diagonal(c)]
     white = [c for c in chars if c.get("text", "").strip() and _white(c.get("non_stroking_color"))]
     if white and pdfium_page is not None:
         try:

@@ -680,6 +680,27 @@ def margin_key(text: str) -> str:
     return re.sub(r"^# (?=.*\D)|(?<=\D) #$", "", key)
 
 
+def _margin_runs(line: dict) -> list[str]:
+    """The whole margin line, then each run set apart by a wide gap.
+
+    A running header that pairs the book title with the current chapter
+    name on one baseline is recognised by its constant run; the rest of
+    the line (the chapter name) is the same page furniture.
+    """
+    texts = [_line_text(line)]
+    spans: list[list[float]] = []
+    for char in sorted((c for c in line["chars"] if c.get("text", "").strip()), key=lambda c: c["x0"]):
+        if spans and char["x0"] - spans[-1][1] <= max(float(char.get("size") or 0), 1.0):
+            spans[-1][1] = max(spans[-1][1], char["x1"])
+        else:
+            spans.append([char["x0"], char["x1"]])
+    if len(spans) > 1:
+        for x0, x1 in spans:
+            run = [c for c in line["chars"] if x0 <= (c["x0"] + c["x1"]) / 2 <= x1]
+            texts.append(_line_text({**line, "chars": run}))
+    return texts
+
+
 def without_running_margins(chars: list[dict], height: float,
                             repeated: set[str]) -> list[dict]:
     if not repeated:
@@ -689,13 +710,16 @@ def without_running_margins(chars: list[dict], height: float,
     body_size = sizes.most_common(1)[0][0] if sizes else 0
     omitted = set()
     for line in lines:
-        in_margin = line["bottom"] < height * .085 or line["top"] > height * .94
-        text = _line_text(line)
+        # The same bands as ingest._running_margins: PDFium places a line by
+        # its middle, so a footer that rises a little above the band counts.
+        middle = (line["top"] + line["bottom"]) / 2
+        in_margin = middle < height * .085 or middle > height * .94
         # Repeated keys come from PDFium's stream-order text. A line drawn
         # glyph by glyph from right to left (an LTR line written backwards)
         # reads mirrored there but in visual order here: accept either.
-        if in_margin and line["size"] <= body_size * 1.1 and (
-                margin_key(text) in repeated or margin_key(text[::-1]) in repeated):
+        if in_margin and line["size"] <= body_size * 1.1 and any(
+                margin_key(text) in repeated or margin_key(text[::-1]) in repeated
+                for text in _margin_runs(line)):
             omitted.update(id(char) for char in line["chars"])
     return [char for char in chars if id(char) not in omitted]
 
