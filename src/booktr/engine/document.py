@@ -78,7 +78,10 @@ def _lines(chars: list[dict]) -> list[dict]:
             abs(char["bottom"] - line["baseline"]) <= max(1.8, size * 0.22)
             or (size < line["size"] * .85
                 and char["bottom"] >= line["top"]
-                and char["top"] <= line["baseline"] - line["size"] * .25)
+                and char["top"] <= line["baseline"] - line["size"] * .25
+                # A lone initial several lines tall is a drop cap: text
+                # beside it is body lines, never its superscripts.
+                and not (len(line["chars"]) == 1 and size < line["size"] * .5))
         )]
         if matches:
             line = min(matches, key=lambda line: abs(char["bottom"] - line["baseline"]))
@@ -92,12 +95,61 @@ def _lines(chars: list[dict]) -> list[dict]:
         line["chars"].sort(key=lambda c: c["x0"])
         line["x0"] = min(c["x0"] for c in line["chars"])
         line["x1"] = max(c["x1"] for c in line["chars"])
-    return sorted(lines, key=lambda line: (line["top"], line["x0"]))
+    return _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
+
+
+def _with_drop_caps(lines: list[dict]) -> list[dict]:
+    """Read a drop cap as the first letter of the line it opens.
+
+    A drop cap is a lone letter (possibly after an opening quote) at least
+    twice the size of the two or more lines set beside it. Its top aligns
+    with the first of them, so it joins that line's first word ("T" + "HE
+    LAMP"), and the lines beside it start at the paragraph's real margin.
+    """
+    for cap in [line for line in lines if line["chars"]]:
+        glyphs = [c for c in cap["chars"] if not c["text"].isspace()]
+        if not (1 <= len(glyphs) <= 2 and glyphs[-1]["text"].isalpha()):
+            continue
+        width = cap["x1"] - cap["x0"]
+        beside = [line for line in lines if line is not cap and line["chars"]
+                  and line["size"] * 2 <= cap["size"]
+                  and cap["x1"] - width * .2 <= line["x0"] <= cap["x1"] + cap["size"] * .5
+                  and cap["top"] - line["size"] <= line["top"] < cap["bottom"] - line["size"] * .5]
+        if len(beside) < 2:
+            continue
+        first = min(beside, key=lambda line: line["top"])
+        if first["top"] > cap["top"] + (cap["bottom"] - cap["top"]) * .35:
+            continue
+        start = first["chars"][0]["x0"]
+        joined = [{**glyph, "size": first["size"], "top": first["top"], "bottom": first["baseline"],
+                   "x0": min(glyph["x0"], start - .1), "x1": start} for glyph in glyphs]
+        first["chars"][:0] = joined
+        cap["chars"] = []
+        for line in beside:
+            line["x0"] = cap["x0"]
+    return [line for line in lines if line["chars"]]
+
+
+def _tracking(line: dict) -> float:
+    """Uniform extra letter spacing (Tc/TJ tracking, "C H A P T E R"), else 0.
+
+    Most gaps between adjacent letters of a line are inside words, so a
+    lower quartile above the word-gap threshold is spacing added to every
+    letter. Only gaps clearly wider than that separate words.
+    """
+    chars = line["chars"]
+    gaps = sorted(b["x0"] - a["x1"] for a, b in zip(chars, chars[1:])
+                  if a["text"].isalpha() and b["text"].isalpha())
+    if len(gaps) < 4:
+        return 0.0
+    quartile = gaps[len(gaps) // 4]
+    return quartile if quartile > max(.7, line["size"] * .08) else 0.0
 
 
 def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
     parts: list[str] = []
     chars = line["chars"]
+    tracking = _tracking(line)
     previous = None
     i = 0
     while i < len(chars):
@@ -136,7 +188,7 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
                 i = j
                 continue
         if (previous and not previous["text"].isspace() and not char["text"].isspace()
-                and char["x0"] - previous["x1"] > max(.7, line["size"] * .08)):
+                and char["x0"] - previous["x1"] > max(.7, line["size"] * .08) + tracking):
             parts.append(" ")
         parts.append(char["text"])
         previous = char
