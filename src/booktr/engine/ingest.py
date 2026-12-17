@@ -97,7 +97,11 @@ log = logging.getLogger("booktr.ingest")
 #     instead of note references or plain digits, indices as X₁; a display
 #     formula (enlarged ∫/∑ or a flush-right number) is one body block in
 #     linear notation, not a heading plus stray limit/fraction paragraphs.
-EXTRACTION_VERSION = 38
+# 39: a picture that is itself lines of print (an inserted scanned page under
+#     a visible licence stamp, a pasted screenshot of paragraphs) on a page
+#     with native text is OCR'd with the native text as hint, not reprinted
+#     as an English picture or dropped as decoration.
+EXTRACTION_VERSION = 39
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -891,6 +895,98 @@ def _faint(path: Path) -> bool:
             break
     far = sum(count for value, count in enumerate(histogram) if abs(value - median) > 32)
     return far < .1 * 64 * 64
+
+
+# Prose lines that make a raster printed text (a scanned page, a pasted
+# screenshot of paragraphs) rather than artwork.
+TEXT_RASTER_LINES = 3
+
+
+def _text_lines(path: Path, skip: list[tuple[float, float]] = ()) -> int:
+    """Lines of running text in a picture: 0 for photos, art, diagrams and grids.
+
+    A line is a band of dark-on-light (or light-on-dark) ink across much of
+    the picture, densest in its middle (x-height, not box edges), broken into
+    many irregular runs (letters and words, not a row of equal boxes); most
+    lines share a left edge. ``skip`` gives (top, bottom) fractions of the
+    picture's height covered by live text painted over it, which do not count.
+    """
+    from PIL import Image, ImageChops
+
+    try:
+        with Image.open(path) as picture:
+            picture.draft("L", (1200, 1200))
+            gray = picture.convert("L")
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return 0
+    gray.thumbnail((1000, 1000), Image.Resampling.BOX)
+    width, height = gray.size
+    if width < 64 or height < 32:
+        return 0
+    histogram = gray.histogram()
+    seen = 0
+    for median, count in enumerate(histogram):
+        seen += count
+        if seen * 2 >= width * height:
+            break
+    if median < 128:  # light text on a dark screen
+        gray = ImageChops.invert(gray)
+        median = 255 - median
+        histogram = histogram[::-1]
+    if median < 150:
+        return 0  # no paper or screen background
+    ink_level = median - 80
+    ink = sum(histogram[:ink_level])
+    if ink > .3 * width * height or sum(histogram[ink_level:median - 32]) > 1.5 * ink:
+        return 0  # photographic tones, not printed text
+    mask = gray.point(lambda value: 255 if value < ink_level else 0)
+    # Columns inked top to bottom (a book gutter's shadow, a frame) are no text.
+    keep = Image.new("L", (width, 1))
+    keep.putdata([0 if value > 128 else 255 for value in mask.resize((width, 1), Image.Resampling.BOX).tobytes()])
+    mask = ImageChops.multiply(mask, keep.resize((width, height), Image.Resampling.NEAREST))
+    rows = list(mask.resize((1, height), Image.Resampling.BOX).tobytes())
+    for top, bottom in skip:
+        for y in range(max(int(top * height) - 2, 0), min(int(bottom * height) + 3, height)):
+            rows[y] = 0
+    bands, start = [], None
+    for y, value in enumerate(rows + [0]):
+        if value > 1 and start is None:
+            start = y
+        elif value <= 1 and start is not None:
+            bands.append((start, y))
+            start = None
+    lines = []
+    for top, bottom in bands:
+        tall = bottom - top
+        if not 4 <= tall <= height / 3:
+            continue
+        densest = max(range(top, bottom), key=lambda y: rows[y])
+        if not top + .15 * tall <= densest <= bottom - .15 * tall:
+            continue  # ruled boxes and frames: ink on the band's edges
+        band = list(mask.crop((0, top, width, bottom)).resize((width, 1), Image.Resampling.BOX).tobytes())
+        inked = [x for x, value in enumerate(band) if value > 8]
+        if not inked:
+            continue
+        runs, run = [], 0
+        for value in band + [0]:
+            if value > 8:
+                run += 1
+            elif run:
+                runs.append(run)
+                run = 0
+        span = inked[-1] - inked[0]
+        mean = sum(runs) / len(runs)
+        spread = (sum((run - mean) ** 2 for run in runs) / len(runs)) ** .5 / mean
+        if (span >= .3 * width and len(runs) >= max(6, span / (4 * tall))
+                and .04 <= sum(band) / 255 / max(span, 1) <= .5 and spread >= .25):
+            lines.append((top, bottom, inked[0]))
+    if len(lines) < TEXT_RASTER_LINES:
+        return len(lines)
+    typical = sorted(bottom - top for top, bottom, _ in lines)[len(lines) // 2]
+    lines = [line for line in lines if typical / 2 <= line[1] - line[0] <= typical * 2]
+    aligned = max((sum(1 for other in lines if abs(other[2] - line[2]) <= .02 * width) for line in lines),
+                  default=0)
+    return len(lines) if aligned * 2 >= len(lines) else 0
 
 
 def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
@@ -2181,6 +2277,20 @@ def run(engine):
                 # Faint ones under prose are page decoration, never printed.
                 settled: set[str] = set()
                 decoration: set[str] = set()
+                text_rasters: set[str] = set()
+                page_chars: list[list[dict]] = []
+
+                def text_raster(asset) -> bool:
+                    """The raster is printed prose itself, beyond any live text painted over it."""
+                    if not page_chars:
+                        page_chars.append(reader_page(layout_pdf.pages[index], page, oc_states).chars)
+                    x0, y0, x1, y1 = asset["bbox"]
+                    tall = max(y1 - y0, 1e-6)
+                    skip = [((c["top"] - y0) / tall, (c["bottom"] - y0) / tall) for c in page_chars[0]
+                            if c["text"].strip() and x0 <= (c["x0"] + c["x1"]) / 2 <= x1
+                            and y0 <= (c["top"] + c["bottom"]) / 2 <= y1]
+                    return _text_lines(job.dir / asset["path"], skip) >= TEXT_RASTER_LINES
+
                 for asset in rasters:
                     box = asset["bbox"]
                     over, hidden, beside = painted.get(asset["id"], (0, 0, 0))
@@ -2188,6 +2298,12 @@ def run(engine):
                         continue
                     if over >= BACKGROUND_TEXT_CHARS and (asset["role"] == "scan_background"
                                                           or beside >= MIN_TEXT_CHARS):
+                        if text_raster(asset):
+                            # A scanned page under a short visible stamp (a
+                            # licence line, a Bates number): its own lines of
+                            # print outnumber what is painted over it.
+                            text_rasters.add(asset["id"])
+                            continue
                         # Prose printed over a page-sized picture (paper
                         # texture, picture-book art) or a large figure.
                         settled.add(asset["id"])
@@ -2201,7 +2317,8 @@ def run(engine):
                             settled.add(asset["id"])
                 for asset in rasters:
                     over, hidden, _ = painted.get(asset["id"], (0, 0, 0))
-                    if not hidden and over >= BACKGROUND_TEXT_CHARS and _faint(job.dir / asset["path"]):
+                    if (not hidden and over >= BACKGROUND_TEXT_CHARS and asset["id"] not in text_rasters
+                            and _faint(job.dir / asset["path"])):
                         decoration.add(asset["id"])
                     if asset["id"] in settled:
                         asset["role"] = "illustration"
@@ -2233,6 +2350,17 @@ def run(engine):
                         >= width * height * .35 and covers_text(a) for a in rasters if a["id"] not in settled
                     ) or not any(height * .085 < c["top"] < height * .94 and c["text"].strip()
                                  for c in chars)
+                if not full_scan and not large_partial_scan and text.strip():
+                    # A pasted screenshot or scan clip of body prose is text to
+                    # translate, not a picture to reprint in English: OCR the
+                    # page with its native text as the hint.
+                    for asset in rasters:
+                        box = asset["bbox"]
+                        if (asset["id"] not in settled and not painted.get(asset["id"], (0, 0, 0))[1]
+                                and (box[2] - box[0]) * (box[3] - box[1]) >= width * height * .03
+                                and (asset["id"] in text_rasters or text_raster(asset))):
+                            asset["role"] = "scan_background"
+                            large_partial_scan = True
                 if not full_scan and not large_partial_scan and text.strip():
                     # A scan smaller than the media box (a paperback scanned
                     # at actual size onto Letter) under a hidden OCR layer.
