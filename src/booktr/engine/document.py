@@ -14,6 +14,8 @@ from .legacy_encoding import decode_legacy_cyrillic
 
 SCHEMA_VERSION = 2
 NOTE_TOKEN = re.compile(r"\[\[FN:([\w.-]+)\]\]")
+# Kana, CJK ideographs and punctuation, full-width forms (no word spaces).
+_CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]")
 _NOTE_START = re.compile(r"^(\d{1,3}|[*†‡§]+)(?:[.)]?\s+|(?=[A-Za-zÀ-ž]))(.+)$")
 
 
@@ -500,6 +502,8 @@ def join_wrapped(text: str, line: str, *, typst_text=False) -> str:
     if text.endswith("\u00ad") or (not typst_text and text.endswith((*_WRAP_HYPHENS, "\u2e17"))
                                     and line[:1].islower()):
         return text[:-1] + line
+    if _CJK.match(text[-1:]) and _CJK.match(line[:1]):
+        return text + line  # Chinese and Japanese wrap between characters.
     return text + " " + line
 
 
@@ -647,6 +651,62 @@ def text_orientation(char: dict) -> int:
     return 0
 
 
+def vertical_writing(char: dict) -> bool:
+    """An upright glyph of a vertical (tategaki, Identity-V) CJK font.
+
+    Such glyphs keep an upright text matrix, so text_orientation reads them
+    as horizontal, but the font advances them down the page: pdfminer
+    reports the negative vertical displacement as the glyph's advance.
+    """
+    return float(char.get("adv") or 0) < 0 and text_orientation(char) == 0
+
+
+def _vertical_blocks(chars: list[dict], width: float, height: float) -> list[dict]:
+    """Read vertical CJK as columns, top to bottom and right to left.
+
+    Ruby (furigana) is a pronunciation aid printed in a narrow column beside
+    the characters it reads; it is dropped rather than interleaved. Columns
+    of one size and pitch that share their vertical extent form a paragraph.
+    """
+    glyphs = [c for c in chars if c.get("text", "").strip()]
+    bases = sorted(glyphs, key=lambda c: -float(c["size"]))
+    ruby = set()
+    for small in glyphs:
+        size = float(small["size"])
+        if re.match(r"[\u3400-\u9fff\uf900-\ufaff]", small["text"]):
+            continue
+        for base in bases:
+            if float(base["size"]) < size * 1.5:
+                break
+            gap = max(small["x0"] - base["x1"], base["x0"] - small["x1"])
+            if -size * .25 <= gap <= size * .6 and small["top"] < base["bottom"] and small["bottom"] > base["top"]:
+                ruby.add(id(small))
+                break
+    # In the frame of text read top to bottom, each column is a "line" and
+    # successive columns run from the right edge of the page leftwards.
+    lines = _lines(to_text_frame([c for c in glyphs if id(c) not in ruby], 3, width, height))
+    columns: list[list[dict]] = []
+    for line in sorted(lines, key=lambda line: line["baseline"]):
+        size = line["size"]
+        block = next((block for block in reversed(columns)
+                      if abs(block[-1]["size"] - size) < size * .1
+                      and 0 < line["baseline"] - block[-1]["baseline"] <= size * 2.5
+                      and line["x0"] < max(c["x1"] for c in block) and line["x1"] > min(c["x0"] for c in block)),
+                     None)
+        if block is None:
+            columns.append([line])
+        else:
+            block.append(line)
+    blocks = []
+    for block in columns:
+        text = _join_lines([_line_text(line) for line in block])
+        if text:
+            box = [min(c["x0"] for c in block), min(c["top"] for c in block),
+                   max(c["x1"] for c in block), max(c["bottom"] for c in block)]
+            blocks.append({"type": "paragraph", "text": text, "bbox": _from_text_frame(box, 3, width, height)})
+    return sorted(blocks, key=lambda block: (block["bbox"][1], -block["bbox"][2]))
+
+
 def to_text_frame(items: list[dict], quarter: int, width: float, height: float) -> list[dict]:
     """Copy top-down page boxes into the upright reading frame of turned text."""
     framed = []
@@ -691,6 +751,21 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     Grouping sideways glyphs by page baselines turns every printed column of
     letters into a one-letter "line". Block boxes stay in page coordinates.
     """
+    vertical = [char for char in chars if vertical_writing(char)]
+    if vertical:
+        layout = extract_oriented_layout([char for char in chars if not vertical_writing(char)], rules, width,
+                                         height, page, annotations, previous_note, **options)
+        layout = {"footnote_continuations": [], "external_footnotes": [], **layout}
+        for block in _vertical_blocks(vertical, width, height):
+            # Set into the page between the paragraphs above and below it; a
+            # sidebar beside the text follows the text it stands next to.
+            x0, top, x1, bottom = block["bbox"]
+            at = next((n for n, other in enumerate(layout["blocks"])
+                       if other["bbox"][1] >= bottom - 2 and other["bbox"][0] < x1 and other["bbox"][2] > x0),
+                      len(layout["blocks"]))
+            layout["blocks"].insert(at, block)
+        layout["text"] = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in layout["blocks"])
+        return layout
     groups: dict[int, list[dict]] = {}
     for char in chars:
         groups.setdefault(text_orientation(char), []).append(char)

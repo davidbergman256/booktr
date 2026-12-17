@@ -43,7 +43,9 @@ log = logging.getLogger("booktr.ingest")
 #     clusters replace their glyphs and bidi controls are dropped.
 # 21: glyph clusters inside marked content with /ActualText (Word and
 #     LibreOffice stacked Greek/Latin diacritics) are read as that text.
-EXTRACTION_VERSION = 21
+# 22: vertical (tategaki) CJK is read in columns, right to left, without
+#     its ruby; it no longer splits into one-glyph heading rows.
+EXTRACTION_VERSION = 22
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
