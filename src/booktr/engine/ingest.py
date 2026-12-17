@@ -22,6 +22,7 @@ from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, _lines, extract_layout,
                        extract_oriented_layout, footnote_id, margin_key, note_tokens, spread_gutter, text_orientation,
                        to_text_frame, undecodable_share, vertical_writing, without_running_margins)
+from .decrypt import CRYPT_FILTER, decrypted_copy
 from .fontsubst import open_layout_pdf
 from .legacy_encoding import has_legacy_words, looks_garbled
 from .visibility import _white, hidden_pictures, ocg_states, pdfium_text_may_hide, picture_key, reader_page
@@ -2837,7 +2838,7 @@ def _visual_request(engine, system, request, png, parse, *, retry=""):
         return result
 
 
-def _without_security(pdf) -> bytes | None:
+def _without_security(pdf, path=None) -> bytes | None:
     """A decrypted copy of an encrypted PDF that opened without a password, else None.
 
     Owner-password ("restricted", no copy/print) books open in every reader;
@@ -2846,11 +2847,21 @@ def _without_security(pdf) -> bytes | None:
     incremental update. pdfminer then AES-decrypts those as well and fails
     ("Invalid IV size") or returns random bytes, while PDFium tolerates them.
     Let PDFium write one decrypted copy that both readers share.
+    A stream that opts out with its own /Crypt filter is decrypted into
+    noise by PDFium (a blank picture), so such books are decrypted here.
     """
     import pypdfium2.raw as raw
 
-    if raw.FPDF_GetSecurityHandlerRevision(pdf.raw) == -1:
+    revision = raw.FPDF_GetSecurityHandlerRevision(pdf.raw)
+    if revision == -1:
         return None
+    if path is not None and revision >= 4:
+        data = Path(path).read_bytes()
+        if CRYPT_FILTER.search(data):
+            copy = decrypted_copy(data)
+            if copy is not None and _page_count(copy) == len(pdf):
+                return copy
+            log.warning("Could not decrypt the per-stream crypt filters of the source PDF")
     buffer = io.BytesIO()
     try:
         pdf.save(buffer, flags=raw.FPDF_REMOVE_SECURITY)
@@ -2858,6 +2869,35 @@ def _without_security(pdf) -> bytes | None:
         log.warning("Could not write a decrypted copy of the source PDF")
         return None
     return buffer.getvalue()
+
+
+def _page_count(data: bytes) -> int:
+    import pypdfium2 as pdfium
+
+    try:
+        document = pdfium.PdfDocument(data)
+    except pdfium.PdfiumError:
+        return -1
+    try:
+        return len(document)
+    finally:
+        document.close()
+
+
+def _open_source(pdfium, path):
+    """The source PDF in PDFium, and the bytes it was read from when not the file itself."""
+    try:
+        return pdfium.PdfDocument(str(path)), path
+    except pdfium.PdfiumError as exc:
+        if getattr(exc, "err_code", None) not in PDFIUM_LOCKED:
+            raise
+        # PDFium asks for a password when strings and streams use different
+        # crypt filters, though the empty password opens the book anywhere else.
+        data = decrypted_copy(Path(path).read_bytes())
+        if data is None:
+            raise
+        log.warning("Source PDF uses mixed crypt filters; reading a decrypted copy")
+        return pdfium.PdfDocument(data), data
 
 
 def _open_error(exc: Exception) -> BookTrError:
@@ -2880,9 +2920,8 @@ def run(engine):
     try:
         import pypdfium2 as pdfium
 
-        pdf = pdfium.PdfDocument(str(job.source_pdf))
-        source = job.source_pdf
-        decrypted = _without_security(pdf)
+        pdf, source = _open_source(pdfium, job.source_pdf)
+        decrypted = None if isinstance(source, bytes) else _without_security(pdf, source)
         if decrypted is not None:
             # PDFium's decrypted copy also has a freshly written
             # cross-reference table, so damaged xref data is repaired too.
