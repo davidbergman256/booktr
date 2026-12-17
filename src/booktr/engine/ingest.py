@@ -167,6 +167,8 @@ def _page_valid(page: object, directory: Path, expected_index: int) -> bool:
                 return False
             if asset.get("role") != "scan_background" and _oversized(destination):
                 return False  # extracted before IMAGE_MAX_PIXELS: extract again
+            if destination.suffix == ".jpg" and _has_icc(destination.read_bytes()):
+                return False  # passed through with a stray profile before the fix
             if "asset_hashes" in page:
                 # A different, well-formed picture would pass Image.verify().
                 if page["asset_hashes"].get(asset["path"]) != _asset_hash(destination):
@@ -593,6 +595,38 @@ def _displayed_bounds(obj, page_box):
     return left, bottom, right, top
 
 
+def _without_icc(data: bytes) -> bytes | None:
+    """The JPEG without APP2 ICC_PROFILE segments; None if its headers are malformed.
+
+    A PDF image dictionary's /ColorSpace overrides a profile embedded in the
+    JPEG stream (viewers and PDFium ignore it), but Typst honours the profile
+    and would re-tag a /DeviceRGB picture as Adobe RGB, Display P3 etc.
+    """
+    if data[:2] != b"\xff\xd8":
+        return None
+    out, at = bytearray(data[:2]), 2
+    while at + 4 <= len(data):
+        if data[at] != 0xFF:
+            return None
+        marker = data[at + 1]
+        if marker == 0xFF:  # fill byte before a marker
+            at += 1
+            continue
+        if marker == 0xDA:  # start of scan: entropy-coded data follows
+            return bytes(out + data[at:])
+        length = int.from_bytes(data[at + 2:at + 4], "big")
+        if length < 2 or at + 2 + length > len(data):
+            return None
+        if not (marker == 0xE2 and data[at + 4:at + 16] == b"ICC_PROFILE\0"):
+            out += data[at:at + 2 + length]
+        at += 2 + length
+    return None
+
+
+def _has_icc(data: bytes) -> bool:
+    return _without_icc(data) not in (None, data)
+
+
 def _original_jpeg(obj, picture):
     """Avoid inflating an opaque, unmodified JPEG into a large lossless PNG."""
     from PIL import Image, ImageChops, ImageStat
@@ -613,8 +647,10 @@ def _original_jpeg(obj, picture):
             # apparently unmasked JPEG. Confirm its displayed appearance.
             preview = original.resize((48, 48)).convert("RGB")
             rendered = picture.resize((48, 48)).convert("RGB")
+            # The check above compared the raw samples, which is what the PDF
+            # shows; drop an embedded profile so Typst shows those samples too.
             if max(ImageStat.Stat(ImageChops.difference(preview, rendered)).mean) < 2:
-                return data
+                return _without_icc(data)
     except (OSError, ValueError):
         pass
     return None
