@@ -1,0 +1,4 @@
+{"pdf": "harbour-lights-plates-large.pdf", "harness_args": ["--mock", "pseudo", "--ocr-truth", "harbour-lights-plates-large_truth.json"], "slow": false, "timeout": 300,
+ "variants": ["harbour-lights-plates-bleed.pdf", "harbour-lights-plates-moderate.pdf"],
+ "generator": "make_pdfs.py",
+ "notes": "Scanned (no text layer, EPSON Scan JPEG per leaf) photo-plate section of a local-history book: 3 plates with one-line captions, each followed by a genuinely blank verso written as an empty page. Case PDF: photograph fills ~87% of the leaf, caption in the bottom margin. Variants: plates-bleed (full-bleed photo, caption printed inside it), plates-moderate (control, ~60%). Run a variant with --ocr-truth <stem>_truth.json. Regenerate: toolsvenv/bin/python make_pdfs.py . plates-large plates-bleed plates-moderate"}

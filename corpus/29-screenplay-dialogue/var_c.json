@@ -1,0 +1,282 @@
+{
+ "units": [
+  {
+   "kind": "title",
+   "text": "THE LAST FERRY"
+  },
+  {
+   "kind": "front",
+   "text": "Written by"
+  },
+  {
+   "kind": "front",
+   "text": "Hana Novak"
+  },
+  {
+   "kind": "front",
+   "text": "Shooting Script - Blue Revision"
+  },
+  {
+   "kind": "front",
+   "text": "Lighthouse Pictures"
+  },
+  {
+   "kind": "front",
+   "text": "14 Quay Street, Leith"
+  },
+  {
+   "kind": "front",
+   "text": "+44 131 555 0199"
+  },
+  {
+   "kind": "transition",
+   "text": "FADE IN:"
+  },
+  {
+   "kind": "scene",
+   "text": "EXT. HARBOUR FERRY TERMINAL - NIGHT"
+  },
+  {
+   "kind": "action",
+   "text": "Rain needles the floodlights. A single ferry, the ST. AGNES, idles against the pier, her engines coughing grey smoke into the dark."
+  },
+  {
+   "kind": "action",
+   "text": "MARTA KOWALSKI (60s, oilskin coat, a suitcase held together with string) hurries along the wet planks. She stops at the ticket booth."
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "Is this the last crossing tonight? I was told there would be one more after midnight, but the timetable has been torn down.",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "action",
+   "text": "Behind the glass, the TICKET CLERK (20s, headphones around his neck) does not look up from his phone."
+  },
+  {
+   "kind": "cue",
+   "text": "TICKET CLERK",
+   "speaker": "TICKET CLERK"
+  },
+  {
+   "kind": "speech",
+   "text": "Last one. Captain says she leaves when she leaves.",
+   "speaker": "TICKET CLERK"
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "paren",
+   "text": "(pressing a coin to the glass)",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "Then I will wait for her. I have waited thirty years for this boat, and a little more rain will not hurt me now.",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "cue",
+   "text": "OLD CAPTAIN (O.S.)",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "speech",
+   "text": "All aboard who are coming aboard!",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "action",
+   "text": "Marta turns. On the gangway stands the OLD CAPTAIN (70s, white beard, a lantern swinging from one fist). Their eyes meet. Something passes between them."
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "paren",
+   "text": "(barely a whisper)",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "Tomas?",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "scene",
+   "text": "INT. ST. AGNES - PASSENGER SALOON - CONTINUOUS"
+  },
+  {
+   "kind": "cue",
+   "text": "OLD CAPTAIN",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "paren",
+   "text": "(quietly)",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "speech",
+   "text": "She came to the harbour the morning you left. She told me you had married a doctor in Gdansk and that you never wanted to see me again. I believed her, because I was young and proud and very stupid. I sailed",
+   "speaker": "OLD CAPTAIN",
+   "split": "before_page_turn"
+  },
+  {
+   "kind": "speech",
+   "text": "south that same week and did not come back for eleven years. By then the house was sold and nobody would tell me where you had gone. I asked at every church in the county. I asked the postman, the baker, the priest. I even asked your sister, who slammed the door in my face and set the dog on me. So I stopped asking. I took this old boat because it crosses the only water you ever loved, and I told myself that one day you would buy a ticket.",
+   "speaker": "OLD CAPTAIN",
+   "split": "after_page_turn"
+  },
+  {
+   "kind": "action",
+   "text": "Marta sits heavily on a bench. She opens the suitcase. Inside: a bundle of letters, yellowed, tied with the same string."
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA",
+   "dual": true
+  },
+  {
+   "kind": "speech",
+   "text": "You never wrote. Not one letter in all those years, not even when my father died.",
+   "speaker": "MARTA",
+   "dual": true
+  },
+  {
+   "kind": "cue",
+   "text": "OLD CAPTAIN",
+   "speaker": "OLD CAPTAIN",
+   "dual": true
+  },
+  {
+   "kind": "speech",
+   "text": "I wrote every week. Your mother burned them before you could read a single line.",
+   "speaker": "OLD CAPTAIN",
+   "dual": true
+  },
+  {
+   "kind": "action",
+   "text": "Silence. The engines shudder. The deck tilts as the ferry pulls away from the pier."
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "She did not burn all of them.",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA (V.O.)",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "I found them in her attic the week she died. Two hundred and twelve letters. I read every one on the train.",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "action",
+   "text": "The Old Captain finally turns around. His hands are shaking."
+  },
+  {
+   "kind": "cue",
+   "text": "OLD CAPTAIN",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "paren",
+   "text": "(beat)",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "speech",
+   "text": "Then you know.",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "paren",
+   "text": "(he sits beside her)",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "speech",
+   "text": "You know everything I could never say out loud.",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "transition",
+   "text": "DISSOLVE TO:"
+  },
+  {
+   "kind": "scene",
+   "text": "EXT. ST. AGNES - OPEN DECK - DAWN"
+  },
+  {
+   "kind": "action",
+   "text": "The rain has stopped. A pale sun rises over a flat grey sea. Marta and the Old Captain stand at the rail, the bundle of letters between them."
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "Where does this boat go after the island?",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "cue",
+   "text": "OLD CAPTAIN",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "speech",
+   "text": "Nowhere. It comes back.",
+   "speaker": "OLD CAPTAIN"
+  },
+  {
+   "kind": "cue",
+   "text": "MARTA",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "paren",
+   "text": "(smiling for the first time)",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "speech",
+   "text": "Good. Then we have time.",
+   "speaker": "MARTA"
+  },
+  {
+   "kind": "action",
+   "text": "She unties the string. One by one, she begins to read the letters aloud as gulls wheel above the wake."
+  },
+  {
+   "kind": "transition",
+   "text": "FADE OUT."
+  },
+  {
+   "kind": "transition",
+   "text": "THE END"
+  }
+ ]
+}

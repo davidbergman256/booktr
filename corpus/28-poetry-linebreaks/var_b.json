@@ -1,0 +1,663 @@
+{
+ "units": [
+  {
+   "kind": "front",
+   "text": "The Salt Road"
+  },
+  {
+   "kind": "front",
+   "text": "Poems"
+  },
+  {
+   "kind": "front",
+   "text": "Margaret Ellery Vance"
+  },
+  {
+   "kind": "dedication",
+   "text": "for my mother,"
+  },
+  {
+   "kind": "dedication",
+   "text": "who kept the lamp lit"
+  },
+  {
+   "kind": "title",
+   "text": "Low Tide at Saltmarsh",
+   "poem": 0
+  },
+  {
+   "kind": "line",
+   "text": "The water leaves the way a guest does,",
+   "poem": 0,
+   "section": 0,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "slowly, then all at once,",
+   "poem": 0,
+   "section": 0,
+   "stanza": 0,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and the mud lies open like a ledger",
+   "poem": 0,
+   "section": 0,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "no one wanted to read.",
+   "poem": 0,
+   "section": 0,
+   "stanza": 0,
+   "line": 3,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "Gulls write their small accounts",
+   "poem": 0,
+   "section": 0,
+   "stanza": 1,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "in the margins of the channel.",
+   "poem": 0,
+   "section": 0,
+   "stanza": 1,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "My father taught me every name",
+   "poem": 0,
+   "section": 0,
+   "stanza": 1,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "for what the tide forgets.",
+   "poem": 0,
+   "section": 0,
+   "stanza": 1,
+   "line": 3,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "Now I say them to the wind:",
+   "poem": 0,
+   "section": 0,
+   "stanza": 2,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "sandwort, glasswort, sea lavender,",
+   "poem": 0,
+   "section": 0,
+   "stanza": 2,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "the samphire green as a rumour,",
+   "poem": 0,
+   "section": 0,
+   "stanza": 2,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "the crab that will not stay.",
+   "poem": 0,
+   "section": 0,
+   "stanza": 2,
+   "line": 3,
+   "indent": 0
+  },
+  {
+   "kind": "title",
+   "text": "Inventory",
+   "poem": 1
+  },
+  {
+   "kind": "line",
+   "text": "one kettle",
+   "poem": 1,
+   "section": 0,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "chipped at the spout",
+   "poem": 1,
+   "section": 0,
+   "stanza": 0,
+   "line": 1,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "still singing",
+   "poem": 1,
+   "section": 0,
+   "stanza": 0,
+   "line": 2,
+   "indent": 2
+  },
+  {
+   "kind": "line",
+   "text": "two coats on the hook",
+   "poem": 1,
+   "section": 0,
+   "stanza": 0,
+   "line": 3,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "his and the one",
+   "poem": 1,
+   "section": 0,
+   "stanza": 0,
+   "line": 4,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "I wear to feel him",
+   "poem": 1,
+   "section": 0,
+   "stanza": 0,
+   "line": 5,
+   "indent": 2
+  },
+  {
+   "kind": "line",
+   "text": "a drawer of keys",
+   "poem": 1,
+   "section": 0,
+   "stanza": 1,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "to doors",
+   "poem": 1,
+   "section": 0,
+   "stanza": 1,
+   "line": 1,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "that are someone else's now",
+   "poem": 1,
+   "section": 0,
+   "stanza": 1,
+   "line": 2,
+   "indent": 2
+  },
+  {
+   "kind": "line",
+   "text": "NOTHING ELSE TO DECLARE",
+   "poem": 1,
+   "section": 0,
+   "stanza": 2,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "title",
+   "text": "What the Heron Said",
+   "poem": 2
+  },
+  {
+   "kind": "line",
+   "text": "I asked the heron by the weir",
+   "poem": 2,
+   "section": 0,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "why she should stand so still.",
+   "poem": 2,
+   "section": 0,
+   "stanza": 0,
+   "line": 1,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "She said, the river brings me all",
+   "poem": 2,
+   "section": 0,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "I need, and always will.",
+   "poem": 2,
+   "section": 0,
+   "stanza": 0,
+   "line": 3,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "I asked the heron at the ford",
+   "poem": 2,
+   "section": 0,
+   "stanza": 1,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "why she should never sing.",
+   "poem": 2,
+   "section": 0,
+   "stanza": 1,
+   "line": 1,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "She said, the silence is a song",
+   "poem": 2,
+   "section": 0,
+   "stanza": 1,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "for those who wait for spring.",
+   "poem": 2,
+   "section": 0,
+   "stanza": 1,
+   "line": 3,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "I asked the heron in the reeds",
+   "poem": 2,
+   "section": 0,
+   "stanza": 2,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "why she should live alone.",
+   "poem": 2,
+   "section": 0,
+   "stanza": 2,
+   "line": 1,
+   "indent": 1
+  },
+  {
+   "kind": "line",
+   "text": "She lifted once, and took the light,",
+   "poem": 2,
+   "section": 0,
+   "stanza": 2,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and left me with a stone.",
+   "poem": 2,
+   "section": 0,
+   "stanza": 2,
+   "line": 3,
+   "indent": 1
+  },
+  {
+   "kind": "title",
+   "text": "Three Small Weathers",
+   "poem": 3
+  },
+  {
+   "kind": "section",
+   "text": "i",
+   "poem": 3
+  },
+  {
+   "kind": "line",
+   "text": "Fog on the harbour:",
+   "poem": 3,
+   "section": 0,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "the boats are rumours",
+   "poem": 3,
+   "section": 0,
+   "stanza": 0,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "of boats.",
+   "poem": 3,
+   "section": 0,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "section",
+   "text": "ii",
+   "poem": 3
+  },
+  {
+   "kind": "line",
+   "text": "Rain all night.",
+   "poem": 3,
+   "section": 1,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "The gutter rehearses",
+   "poem": 3,
+   "section": 1,
+   "stanza": 0,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "its one word.",
+   "poem": 3,
+   "section": 1,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "section",
+   "text": "iii",
+   "poem": 3
+  },
+  {
+   "kind": "line",
+   "text": "After the storm",
+   "poem": 3,
+   "section": 2,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "a single gull",
+   "poem": 3,
+   "section": 2,
+   "stanza": 0,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "standing on its shadow.",
+   "poem": 3,
+   "section": 2,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "title",
+   "text": "Sonnet for a Drowned Bell",
+   "poem": 4
+  },
+  {
+   "kind": "line",
+   "text": "They say a bell went down off Carrow Head",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "the winter that the chapel roof gave way,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and on still nights it rings beneath the bay",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "for every sailor that the sea has wed.",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 3,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "I never heard it, though I lay in bed",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 4,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and listened till the windows turned to grey;",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 5,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "I heard the shingle and the drag of spray,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 6,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "the clock, my mother breathing, nothing said.",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 7,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "But once, at forty, rowing out alone,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 8,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "beyond the point where the last buoy swings,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 9,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "I felt a hum come up through wood and bone,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 10,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "the kind of sound a body knows, not hears,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 11,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and rowed back in, and did not count the years,",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 12,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and have not been afraid of quiet things.",
+   "poem": 4,
+   "section": 0,
+   "stanza": 0,
+   "line": 13,
+   "indent": 0
+  },
+  {
+   "kind": "title",
+   "text": "Instructions for the Lamp",
+   "poem": 5
+  },
+  {
+   "kind": "line",
+   "text": "Trim the wick.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 0,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "Wipe the glass.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 0,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "Wait.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 0,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "When the dark comes,",
+   "poem": 5,
+   "section": 0,
+   "stanza": 1,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "and it will,",
+   "poem": 5,
+   "section": 0,
+   "stanza": 1,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "do not argue with it.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 1,
+   "line": 2,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "Light the lamp.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 2,
+   "line": 0,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "Tell no one.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 2,
+   "line": 1,
+   "indent": 0
+  },
+  {
+   "kind": "line",
+   "text": "That is all.",
+   "poem": 5,
+   "section": 0,
+   "stanza": 2,
+   "line": 2,
+   "indent": 0
+  }
+ ]
+}

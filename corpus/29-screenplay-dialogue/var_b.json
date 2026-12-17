@@ -1,0 +1,251 @@
+{
+ "units": [
+  {
+   "kind": "title",
+   "text": "THE KEEPER"
+  },
+  {
+   "kind": "front",
+   "text": "A Play in One Act"
+  },
+  {
+   "kind": "front",
+   "text": "by Hana Novak"
+  },
+  {
+   "kind": "act",
+   "text": "CHARACTERS"
+  },
+  {
+   "kind": "cast",
+   "text": "EDITH a lighthouse keeper's widow, sixty",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "cast",
+   "text": "JONAH her son, thirty",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "cast",
+   "text": "RADIO the voice of a fishing skipper, heard only",
+   "speaker": "RADIO"
+  },
+  {
+   "kind": "direction",
+   "text": "The action takes place in the kitchen of a lighthouse on a small island off the coast of Scotland. The present day."
+  },
+  {
+   "kind": "act",
+   "text": "ACT ONE"
+  },
+  {
+   "kind": "act",
+   "text": "Scene 1"
+  },
+  {
+   "kind": "direction",
+   "text": "(A lighthouse keeper's kitchen on a small island. Evening. A storm outside. A table, two chairs, a stove with a kettle. A radio crackles on the dresser. EDITH, sixty, sits mending a net. The door bangs open and JONAH, her son, thirty, enters, soaked to the skin.)"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "The boat's gone. The mooring line snapped clean through.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "Then you'll have to stay the night. (She does not look up from the net.) There's soup on the stove and your old bed is made.",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "I didn't come back to stay, Mother. I came back to sell the light.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "direction",
+   "text": "(A long pause. EDITH puts the net down.)"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "Sell it. To whom? The gulls?",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "The trust has a buyer. A hotel company. They want to turn the tower into a suite for honeymooners. Forty thousand pounds, Mother. Enough for a flat in town, near the hospital, near me.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "(rising) Your father kept this light burning for thirty-one years. Not one night dark. Not one ship lost on the reef while he was keeper.",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "Father is dead. And the light has been automatic since nineteen ninety-eight.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "direction",
+   "text": "(EDITH crosses to the window. Lightning. She stands very still.)"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "Automatic. (Beat.) Do you know what automatic means out here? It means nobody watching. It means a bulb that fails on a Tuesday and a boy from the mainland who comes to change it on a Friday.",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "(softening) Mum.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "Don't.",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "direction",
+   "text": "(The radio crackles: a garbled voice, a ship's call sign. They both freeze.)"
+  },
+  {
+   "kind": "cue",
+   "text": "RADIO",
+   "speaker": "RADIO"
+  },
+  {
+   "kind": "speech",
+   "text": "Mayday, mayday, mayday. This is the fishing vessel Morning Star. We have lost power two miles west of the reef.",
+   "speaker": "RADIO"
+  },
+  {
+   "kind": "direction",
+   "text": "(EDITH is already pulling on her oilskin. JONAH stares at her, then at the door.)"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "Well? Are you going to stand there, or are you going to help me?",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "direction",
+   "text": "(Blackout.)"
+  },
+  {
+   "kind": "act",
+   "text": "Scene 2"
+  },
+  {
+   "kind": "direction",
+   "text": "(The same. Dawn. The storm has passed. JONAH sits at the table, wrapped in a blanket. EDITH pours tea.)"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "Six men. If the lamp had been dark they would have hit the reef.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "I know.",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "cue",
+   "text": "JONAH",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "speech",
+   "text": "(after a moment) I'll ring the trust in the morning. I'll tell them the light is not for sale.",
+   "speaker": "JONAH"
+  },
+  {
+   "kind": "direction",
+   "text": "(EDITH sets the teapot down. She allows herself the smallest smile.)"
+  },
+  {
+   "kind": "cue",
+   "text": "EDITH",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "speech",
+   "text": "Drink your tea.",
+   "speaker": "EDITH"
+  },
+  {
+   "kind": "direction",
+   "text": "(Lights fade.)"
+  },
+  {
+   "kind": "act",
+   "text": "END OF PLAY"
+  }
+ ]
+}
