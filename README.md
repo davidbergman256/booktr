@@ -41,23 +41,17 @@ Run the workflow with `scriptPath` = `$H/workflow/loop.js` and these args:
 The script passes harness instructions to agents that hard-code `${S}/harness/...`.
 They need the env vars above, which the agent prompt tells them to export.
 
-## Status at handoff (tip 79daf0a, 5 fixes merged)
+## Status (cloud run finished, tip a8c385e)
 
-| Case | Status |
-| --- | --- |
-| 01 tiled-raster-scan (issue #2) | fixed |
-| 02 tiled-scan-per-line | fixed |
-| 04 scan-good-hidden-ocr | fixed |
-| 06 rotated-pages | fixed (needs `--mock pseudo`) |
-| 03 ccitt-jbig2-scan | failing: sparse pages with small JBIG2/CCITT masks skip OCR. Unmerged attempt on `loop/03-ccitt-jbig2-scan-i1` |
-| 05 scan-garbage-hidden-ocr | failing: garbage hidden OCR layer used instead of OCR. Unmerged attempt on `loop/05-…-i1` |
-| 07 two-up-spreads | failing: `bad_pdf` "Cannot confidently locate source footnotes" (JSON decode). Unmerged attempt on `loop/07-…-i1` |
-| 08 two-column-academic | failing: footnotes swallow neighbouring-column prose. Unmerged attempt on `loop/08-…-i1` |
-| 09 no-tounicode-font | failing: undecodable glyph-code text layer is translated instead of OCRed |
-| 10 type3-fonts | failing: undecodable Type3 text (cid:N) not OCRed, blocks split per line |
-| 11 ligatures-hyphenation | failing: paragraphs broken at hyphenation/ligatures |
-| 12 rtl-embedded | failing: Hebrew/Arabic runs in visual, not logical, order |
-| 13–60 | not hunted yet |
+- Corpus: 92 cases (01–59 seeds, FA01–FA16 and FB01–FB17 hunter follow-ups). All 92 pass `regress.py --all` on the tip:
+  90 marked FIXED, 2 BASELINE_PASS (51-mock-empty-translation, FA07-encrypted-owner-only-restrictions).
+- `claude/pdf-hardening`: 98 commits over a8f4595 (v0.3.0). pytest 685 passed / 24 skipped, smoke_e2e OK.
+  EXTRACTION_VERSION consolidated to 11 (one bump over v0.3.0); the old all-scan migration was removed by the resume-state review fix.
+- Final phase (`workflow/final.js`, continued by a hand-built part 2 after a usage-limit stop): six review lenses, adversarial
+  verification, fixes merged as R-clean-regressions, R-resume-state, R-privacy-ux, R-interactions, R-performance (see ledger).
+- Cloud-box notes: agent() runs 2 at a time per workflow, so seeds were split over two concurrent workflows sharing `integ.lock`;
+  `harness/pusher.sh` pushes the integrator-validated tip; `harness/run.sh` caps each run at 12 GB address space.
+  Workflow cache-resume does not work for these concurrent scripts (call order differs); continue by rebuilding args from the journals.
 
 Mock note: `--mock normal` returns `CZ: <English>`. BookTr correctly rejects that
 as copied English for digital PDFs. Use `--mock pseudo` for text-layer English

@@ -620,3 +620,8 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Behaviour change: audit opens pdfplumber lazily once (only if a page needs the reading-order path), `_reading_text` takes that reader, reads `reader.pages[index].chars` and closes the page afterwards; the reader is closed alongside the PDFium document. Extracted text is unchanged.
 - Tests: none added.
 - Validated tip 5ad4bdc: pytest 685 passed/24 skipped, smoke OK, gate 91/91 (--tag integ).
+
+## R-interactions — a8c385ec007dabc5cdbd0282515c9b47c9a2d723
+- Root cause: tile/outlined-text page-scan helpers ran only on pages with no text at all, so live headers, footers or folios in the margin bands disabled them. The sparse bilevel mask rule used a whole-document text-layer flag, so one native notice page or a flattened FreeText note turned it off for every page. When an encrypted source was replaced with PDFium's decrypted bytes, the cut-off check was skipped, because PDFium had already repaired the cut-off download without saying so.
+- Files: src/booktr/engine/ingest.py (cherry-pick of b450dec; conflict resolved by keeping c4ab694's removal of matches_old_scan/_read_as_released, so the fix's _read_as_released hunk was dropped as moot)
+- Behaviour: tiled, sparse and outlined scans are now OCR'd when the page's body band (0.085h-0.94h) holds fewer than MIN_TEXT_CHARS, even with live print furniture. The sparse mask rule applies per page (no own text outside annotation boxes, with at least 4 in 5 such pages). Cut-off encrypted files keep the damage map and the Czech warnings. EXTRACTION_VERSION stays 11.
