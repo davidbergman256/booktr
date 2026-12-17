@@ -111,7 +111,10 @@ log = logging.getLogger("booktr.ingest")
 #     numerals are no chapter headings.
 # 42: 1-bit stencil layers (MRC text, stamps, handwriting) drawn over a
 #     page-sized scan background are part of the scan, not illustrations.
-EXTRACTION_VERSION = 42
+# 43: a page without a text layer whose drawings are lettering converted to
+#     outlines is OCR'd and that lettering is not reprinted; a chart drawn
+#     beside it keeps its own picture.
+EXTRACTION_VERSION = 43
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1172,6 +1175,102 @@ def _curved_art(page, bbox: list[float], limit: int = 24) -> bool:
                 if curves >= limit:
                     return True
     return False
+
+
+def _outlined_text(page, bbox: list[float]) -> tuple[int, list[float] | None]:
+    """Glyphs of running text converted to outlines in a vector drawing (0 if
+    it is art), and the box of any chart or drawing joined to that text.
+
+    "Create Outlines" proofs and ``gs -dNoOutputFonts`` print every letter as
+    a small filled path: no font, no text layer, yet the drawing is lines of
+    print that only OCR can read. A drawing counts as such lettering when
+    nearly all its shapes are glyph-sized, varied (letters, not a row of equal
+    dots or squares), partly curved, and lined up in rows of closely spaced
+    pieces whose bands fill much of its height. Charts, diagrams and
+    ornaments keep bars, boxes and large shapes, or leave most of their
+    height empty of type (a row of tick labels under a plot). A chart set
+    close to outlined paragraphs joins their drawing; its box takes the bars
+    and the short label lines beside them, not the paragraphs' full lines.
+    """
+    import pypdfium2.raw as raw
+
+    width, height = page.get_size()
+    tallest = 40 * max(1.0, (width * height) ** .5 / REFERENCE_PAGE_SIDE)
+    pieces: list[tuple[list[float], bool]] = []
+    art: list[list[float]] = []
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
+        if _paper_path(obj):
+            continue
+        box = _display_box(page, *_object_bounds(obj))
+        if not (bbox[0] - 1 <= box[0] and bbox[1] - 1 <= box[1] and box[2] <= bbox[2] + 1 and box[3] <= bbox[3] + 1):
+            continue
+        if box[2] - box[0] < .5 or box[3] - box[1] < .5:
+            continue  # rules and axes, as in _vector_images
+        mode, stroke = ctypes.c_int(), ctypes.c_int()
+        if (obj.type != raw.FPDF_PAGEOBJ_PATH or not raw.FPDFPath_GetDrawMode(obj.raw, ctypes.byref(mode),
+                                                                             ctypes.byref(stroke))
+                or not mode.value or box[3] - box[1] > tallest):
+            art.append(box)
+            continue
+        moves = curves = 0
+        for n in range(raw.FPDFPath_CountSegments(obj.raw)):
+            kind = raw.FPDFPathSegment_GetType(raw.FPDFPath_GetPathSegment(obj.raw, n))
+            moves += kind == raw.FPDF_SEGMENT_MOVETO
+            curves += kind == raw.FPDF_SEGMENT_BEZIERTO
+        if box[2] - box[0] > tallest and not (moves >= 3 and curves >= 4):
+            art.append(box)  # a bar or a band, not a letter (nor a word drawn as one path)
+            continue
+        pieces.append((box, curves > 0))
+    lines: list[list[tuple[list[float], bool]]] = []
+    for piece in sorted(pieces, key=lambda p: (p[0][1] + p[0][3]) / 2):
+        middle = (piece[0][1] + piece[0][3]) / 2
+        line = next((line for line in lines if min(p[0][1] for p in line) <= middle
+                     <= max(p[0][3] for p in line)), None)
+        if line is None:
+            lines.append([piece])
+        else:
+            line.append(piece)
+    text: list[tuple[list[float], bool]] = []
+    covered = 0.0
+    for line in lines:
+        line.sort(key=lambda p: p[0][0])
+        tall = max(p[0][3] for p in line) - min(p[0][1] for p in line)
+        runs = [[line[0]]]
+        for previous, piece in zip(line, line[1:]):
+            if piece[0][0] - previous[0][2] > tall:
+                runs.append([])
+            runs[-1].append(piece)
+        if any(len(run) >= 3 for run in runs):
+            text.extend(piece for run in runs if len(run) >= 3 for piece in run)
+            covered += tall
+    if len(text) < 4 or len(text) < .8 * (len(pieces) + len(art)):
+        return 0, None
+    if sum(curved for _, curved in text) < .2 * len(text):
+        return 0, None  # rows of squares or bars: a waffle chart, a grid of swatches
+    sizes = [p[0][2] - p[0][0] for p in text]
+    mean = sum(sizes) / len(sizes)
+    if (sum((size - mean) ** 2 for size in sizes) / len(sizes)) ** .5 < .2 * mean:
+        return 0, None  # equal dots or icons in a row
+    if covered < .3 * (bbox[3] - bbox[1]):
+        return 0, None
+    if not art:
+        return len(text), None
+    figure = [min(b[0] for b in art), min(b[1] for b in art), max(b[2] for b in art), max(b[3] for b in art)]
+    reach = 2 * sorted(max(p[0][3] for p in line) - min(p[0][1] for p in line) for line in lines)[len(lines) // 2]
+    extents = [[min(p[0][0] for p in line), min(p[0][1] for p in line),
+                max(p[0][2] for p in line), max(p[0][3] for p in line)] for line in lines]
+    grown = True
+    while grown:  # tick labels and legends beside the drawing, not full text lines
+        grown = False
+        for box in extents:
+            if (figure[0] - reach <= box[0] and box[2] <= figure[2] + reach
+                    and box[1] <= figure[3] + reach and figure[1] - reach <= box[3]
+                    and not (figure[0] <= box[0] and figure[1] <= box[1]
+                             and box[2] <= figure[2] and box[3] <= figure[3])):
+                figure = [min(figure[0], box[0]), min(figure[1], box[1]),
+                          max(figure[2], box[2]), max(figure[3], box[3])]
+                grown = True
+    return len(text), figure
 
 
 def _union_coverage(boxes: list[list[float]], width: float, height: float) -> float:
@@ -2409,6 +2508,23 @@ def run(engine):
                         box = asset["bbox"]
                         if asset["id"] in bilevel or box[2] - box[0] >= 3 * (box[3] - box[1]):
                             asset["role"] = "scan_background"
+                if not text.strip() and not full_scan:
+                    # Text converted to outlines ("Create Outlines" proofs,
+                    # gs -dNoOutputFonts) is print without a text layer: OCR
+                    # the rendered page like a scan and never reprint its
+                    # English lettering. Charts and art beside it stay.
+                    scale = max(1.0, (width * height) ** .5 / REFERENCE_PAGE_SIDE)
+                    for asset in [a for a in assets if a not in rasters]:
+                        glyphs, figure = _outlined_text(page, asset["bbox"])
+                        if not glyphs:
+                            continue
+                        asset["role"] = "scan_background"
+                        large_partial_scan = True
+                        if figure and figure[2] - figure[0] >= 18 * scale and figure[3] - figure[1] >= 18 * scale:
+                            ident = f"img-p{index + 1:04d}-{len(assets) + 1:03d}"
+                            _save_crop(page, figure, job.dir / f"assets/{ident}.png")
+                            assets.append({"id": ident, "path": f"assets/{ident}.png", "source_page": index + 1,
+                                           "bbox": figure, "role": "illustration"})
                 # A glyph-code text layer looks like prose to every extractor
                 # but is not the printed text. Read the rendered page instead.
                 # Opaque Type3/subset glyph names without ToUnicode decode to
