@@ -592,3 +592,31 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Behaviour change: EXTRACTION_VERSION = 11 with one themed comment block (FINAL: extend the v11 comment, never bump again on this branch); migration is `EXTRACTION_VERSION == 11 and matches_old_scan(sig(9 or 10))`. Audit narrowed matches_old_scan: it now refuses damaged/cut-off xref files (rebuilt copy, v65/v68), per-stream /Crypt filter files (own decrypted copy), PDFs with hidden OCG layers (hidden pictures no longer assets, v49), rotated or offset/cropped pages (display-frame picture bounds), and pages with drawn vector shapes (vector pictures/outlined lettering judged anew, v43). New helpers ingest._read_as_released and ingest._drawing_boxes (shared with _vector_images). Verified with real v0.3.0-built jobs: plain scans still migrate; refused v0.3.0 books replay OCR from their visual checkpoints (0 API calls).
 - Tests: migration test parametrized over old 9/10; new test_migration_of_scans_refuses_what_extraction_reads_anew (rotated, shifted xref), mutation-checked.
 - Validated tip 460b90a: pytest 689 passed/24 skipped (before a docstring-only edit; affected files re-ran 46 passed), smoke OK, gate 91/91 (--tag cons).
+
+## R-clean-regressions — cedf3cb6ee658c0ac6fd2d9a0a8cfb29203313a2 (from a0e0e60)
+- Root cause: (1) document._isolated_folio's top branch dropped any body-size number that was the first line of a page, sat in the top 10% and stood >1.5 leadings above the next line, without checking weight or an existing foot folio, so bold diary years ("1943".."1947") and bare chapter numbers vanished. (2) extract_layout continuation detection: after a page with notes, any short column rule followed within 25 pt by note-sized text opened a continuation region (sentence-end check applied only to Word's wide rules), so a table header rule pulled table rows, the next heading and paragraphs into the previous note when notes were (near) body size.
+- Files: src/booktr/engine/document.py, src/booktr/engine/ingest.py (v11 comment only; EXTRACTION_VERSION stays 11)
+- Behaviour change: a bold/heavy top number, or one on a page whose foot already has a folio, stays as a heading (plain lone top numbers still dropped); a rule continues a finished note only if the following text differs (>=0.5 pt) from the column text above it, and a rejected rule no longer ends the search.
+- Integration: cherry-picked without the fixer's new tests/test_top_numbers_and_table_rules.py, per the user's instruction not to introduce new tests.
+- Validated tip cedf3cb: pytest 689 passed/24 skipped, smoke OK, gate 91/91 (--tag integ).
+
+## R-resume-state — c4ab694296e72821390f3ff1dfe8063da43665e0 (from dcf1a9d)
+- Root cause: (1) Engine._prepare_extraction's all-scan migration accepted v0.3.0 (extraction 9/10) scan jobs via ingest.matches_old_scan and called ensure_fingerprint("extraction", sig, [], []), keeping old pages.json/book.json and every downstream artifact, so resumed v0.3.0 scan books never got the v11 segmentation/OCR-page fixes. (2) Junk-prefix stripping before %PDF- and portfolio/cover-sheet unwrapping (attached_book) ran only in Job._from_source, so a job resumed via Job(dir)/Engine.run read the raw v0.3.0 source.pdf.
+- Files: src/booktr/engine/__init__.py, src/booktr/engine/ingest.py, src/booktr/state.py, tests/test_publication_fidelity.py
+- Behaviour change: the all-scan migration and ingest.matches_old_scan/_read_as_released are removed, so older extractions are simply rebuilt (v0.3.0 OCR replays from visual checkpoints with 0 new API calls). The new Job.normalize_source_pdf() strips the junk prefix and unwraps attached books in an existing source.pdf atomically at the start of Engine.run. This supersedes the migration-narrowing part of the consolidation entry above. EXTRACTION_VERSION stays 11.
+- Tests: no new tests. The existing migration test was adapted to test_scans_of_older_extractions_are_extracted_anew_replaying_ocr, and test_migration_of_scans_refuses_what_extraction_reads_anew was dropped along with the removed migration.
+- Validated tip c4ab694: pytest 685 passed/24 skipped, smoke OK, gate 91/91 (--tag integ).
+
+## R-privacy-ux — f7aa9929e5f74d713b994ddfb2a60ce6e779f6c3 (from 5b920a1)
+- Root cause: ingest writes Czech reader notices to jobs/<sha>/warnings.json (e.g. "Soubor PDF je neúplný … stáhněte knihu znovu.", "Strana 8 … chybí obrázek."), but gui.App.show_done only checked the list was non-empty and showed the generic "Některá místa vyžadují kontrolu. Podrobnosti jsou u uložené knihy." although no details are saved next to the book or in the output PDF, so the re-download advice never reached the reader.
+- Files: src/booktr/gui.py
+- Behaviour change: new App.job_warnings() reads warnings.json (read/format errors ignored, empty entries dropped) and show_done displays "Upozornění:" plus up to 6 notices (then "… a další upozornění (N).") under the completion summary, above "Uloženo do:"; the misleading generic line is gone.
+- Tests: none added.
+- Validated tip f7aa992: pytest 685 passed/24 skipped, smoke OK, gate 91/91 (--tag integ).
+
+## R-performance — 5ad4bdc05f302ea8f0d9b7857653b3cd7a4be868 (from 66735fd)
+- Root cause: publication.audit called `_reading_text(path, page, index)`, which ran `pdfplumber.open(path, pages=[index + 1])` once per output page with Hebrew/Arabic letters or combining-mark clusters; each open rebuilds the pdfminer document and walks the whole page tree, so the audit was O(pages^2) for mixed-script and IPA books.
+- Files: src/booktr/engine/publication.py
+- Behaviour change: audit opens pdfplumber lazily once (only if a page needs the reading-order path), `_reading_text` takes that reader, reads `reader.pages[index].chars` and closes the page afterwards; the reader is closed alongside the PDFium document. Extracted text is unchanged.
+- Tests: none added.
+- Validated tip 5ad4bdc: pytest 685 passed/24 skipped, smoke OK, gate 91/91 (--tag integ).
