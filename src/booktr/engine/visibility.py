@@ -301,12 +301,61 @@ def _on_ink(chars: list[dict], pdfium_page) -> list[dict]:
     return shown
 
 
+def _display_frame(pl_page, pdfium_page) -> tuple[float, float, float, float, float]:
+    """Offsets from pdfplumber's frame to the displayed (CropBox) frame.
+
+    pdfplumber reports x in user space and ``top`` measured from a MediaBox
+    origin that may be negative, and never applies the CropBox. PDFium page
+    sizes, renders and picture boxes use the visible CropBox, top-left at 0,0.
+    Returns (dx, dtop, dy, width, height) of that displayed frame.
+    """
+    from pdfminer.utils import apply_matrix_rect
+
+    page = pl_page.page_obj
+    x0, y0, x1, y1 = page.mediabox
+    rotate = (page.rotate or 0) % 360
+    ctm = {90: (0, -1, 1, 0, -y0, x1), 180: (-1, 0, 0, -1, x1, y1),
+           270: (0, 1, -1, 0, y1, -x0)}.get(rotate, (1, 0, 0, 1, -x0, -y0))  # as pdfminer's process_page
+    if pdfium_page is not None:
+        box = pdfium_page.get_bbox()  # CropBox clipped to the MediaBox, as rendered
+    else:
+        crop = page.cropbox
+        box = (max(min(crop[0], crop[2]), min(x0, x1)), max(min(crop[1], crop[3]), min(y0, y1)),
+               min(max(crop[0], crop[2]), max(x0, x1)), min(max(crop[1], crop[3]), max(y0, y1)))
+    ax, ay, bx, by = apply_matrix_rect(ctm, (box[0], box[1], box[2], box[3]))
+    cx0, cy0, cx1, cy1 = min(ax, bx), min(ay, by), max(ax, bx), max(ay, by)
+    if cx1 - cx0 < 1 or cy1 - cy0 < 1:
+        return 0.0, 0.0, 0.0, float(pl_page.width), float(pl_page.height)
+    dx = -(float(pl_page.mediabox[0]) + cx0)
+    dtop = cy1 - float(pl_page.height) - float(pl_page.mediabox[1])
+    return dx, dtop, -cy0, cx1 - cx0, cy1 - cy0
+
+
+def _shift(obj: dict, dx: float, dtop: float, dy: float) -> None:
+    for key in ("x0", "x1"):
+        if key in obj:
+            obj[key] += dx
+    for key in ("top", "bottom", "doctop"):
+        if key in obj:
+            obj[key] += dtop
+    for key in ("y0", "y1"):
+        if key in obj:
+            obj[key] += dy
+    if "pts" in obj:
+        obj["pts"] = [(x + dx, top + dtop) for x, top in obj["pts"]]
+    if "path" in obj:
+        obj["path"] = [(cmd, *((x + dx, top + dtop) for x, top in pts)) for cmd, *pts in obj["path"]]
+
+
 def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
     """Restrict a pdfplumber page's objects to what a viewer shows.
 
     Returns the same page object; later ``.chars`` / ``.lines`` access sees
-    only visible content. Any interpreter failure keeps pdfplumber's own
-    parse, so a damaged file reads exactly as before.
+    only visible content, in the displayed CropBox frame that PDFium page
+    sizes, renders and picture boxes use (top-left 0,0), so pages whose
+    MediaBox is not at the origin or whose CropBox is smaller (printer's
+    files with slug lines) read like any other. Any interpreter failure keeps
+    pdfplumber's own parse, so a damaged file reads exactly as before.
     """
     if getattr(pl_page, "_booktr_visible", False) and "_objects" in vars(pl_page):
         return pl_page  # close() flushes the filtered objects; then filter again
@@ -320,7 +369,20 @@ def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
         pl_page.flush_cache()
         pl_page._layout = layout
     objects = pl_page.objects
-    width, height = float(pl_page.width), float(pl_page.height)
+    try:
+        dx, dtop, dy, width, height = _display_frame(pl_page, pdfium_page)
+    except Exception:
+        log.warning("Page box check failed on page %s", pl_page.page_number, exc_info=True)
+        dx = dtop = dy = 0.0
+        width, height = float(pl_page.width), float(pl_page.height)
+    if dx or dtop or dy:
+        for kind in objects.values():
+            for obj in kind:
+                _shift(obj, dx, dtop, dy)
+    for kind in ("line", "rect", "curve", "image"):
+        if kind in objects:  # crop marks and pictures outside the CropBox
+            objects[kind] = [o for o in objects[kind] if not (
+                o["x1"] < 0 or o["x0"] > width or o["bottom"] < 0 or o["top"] > height)]
     chars = [c for c in objects.get("char", [])
              if not (c["x1"] <= 0 or c["x0"] >= width or c["bottom"] <= 0 or c["top"] >= height)
              # Type3 glyphs may report a sub-point size with a normal advance.
@@ -371,15 +433,17 @@ def _clip_box(obj) -> tuple[float, float, float, float] | None:
     return (min(xs), min(ys), max(xs), max(ys)) if xs else None
 
 
-def pdfium_text_may_hide(obj, width: float, height: float) -> bool:
+def pdfium_text_may_hide(obj, width: float, height: float, origin: tuple[float, float] = (0.0, 0.0)) -> bool:
     """Could this PDFium text object be invisible to the reader?
 
     A cheap screen for the PDFium fast path: anything doubtful goes to the
-    glyph parser, which then removes exactly the invisible glyphs.
+    glyph parser, which then removes exactly the invisible glyphs. ``origin``
+    is the lower-left corner of the visible page box in user space.
     """
     import pypdfium2.raw as raw
 
     left, bottom, right, top = obj.get_bounds()
+    left, right, bottom, top = left - origin[0], right - origin[0], bottom - origin[1], top - origin[1]
     if right <= 0 or left >= width or top <= 0 or bottom >= height:
         return True
     if "OC" in _mark_names(obj):

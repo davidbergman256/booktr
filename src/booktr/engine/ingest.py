@@ -65,7 +65,10 @@ log = logging.getLogger("booktr.ingest")
 # 29: live text over a drawn shape (Word cover/blurb panel) is read natively,
 #     not OCR'd, and the shape is not exported as a picture; centred wrapped
 #     lines (captions, dedications) stay one paragraph.
-EXTRACTION_VERSION = 29
+# 30: native text is read in the visible CropBox frame: pages whose MediaBox
+#     is not at 0,0 or whose CropBox is smaller (printer's files) keep whole
+#     lines, drop slug text outside the CropBox and place pictures correctly.
+EXTRACTION_VERSION = 30
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -190,10 +193,13 @@ def _running_margins(pdf) -> set[str]:
         text_page = page.get_textpage()
         try:
             width, height = page.get_size()
+            # Bounded text is in user space: shift the bands to the page box.
+            ox, oy = page.get_bbox()[:2] if not page.get_rotation() else (0, 0)
             # A two-up sheet carries one running header per book page on a
             # shared baseline. Read each half too; spread_gutter splits them.
             spans = [(0, width)] + ([(0, width / 2), (width / 2, width)] if width >= height * 1.2 else [])
-            regions = [(region, text_page.get_text_bounded(left=left, bottom=bottom, right=right, top=top))
+            regions = [(region, text_page.get_text_bounded(left=ox + left, bottom=oy + bottom,
+                                                           right=ox + right, top=oy + top))
                        for left, right in spans
                        for region, bottom, top in [("header", height * .915, height), ("footer", 0, height * .06)]]
             seen = set()
@@ -1399,17 +1405,20 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
         # automatic hyphenation to U+0002. Read actual glyphs in those cases.
         return None
     rows = []
+    # Object bounds are in user space; the page box may not start at 0,0.
+    origin_x, origin_y = page.get_bbox()[:2]
     for obj in page.get_objects(max_depth=1):
         if obj.type != raw.FPDF_PAGEOBJ_TEXT:
             return None
-        if not hasattr(obj, "get_font_size") or pdfium_text_may_hide(obj, width, height):
+        if not hasattr(obj, "get_font_size") or pdfium_text_may_hide(obj, width, height, (origin_x, origin_y)):
             return None
         matrix = obj.get_matrix()
         if (matrix.a, matrix.b, matrix.c, matrix.d) != (1, 0, 0, 1):
             return None
         size = round(obj.get_font_size(), 2)
         left, _, right, _ = obj.get_bounds()
-        baseline = height - matrix.f
+        left, right = left - origin_x, right - origin_x
+        baseline = height - (matrix.f - origin_y)
         if rows and abs(baseline - rows[-1]["bottom"]) < .3:
             if (size != rows[-1]["size"] or left < rows[-1]["x1"] - 1
                     or left - rows[-1]["x1"] > size):
@@ -1418,7 +1427,7 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
         else:
             if rows and baseline - rows[-1]["bottom"] < .8 * size:
                 return None
-            rows.append({"x0": matrix.e, "x1": right, "size": size, "top": baseline - .8 * size,
+            rows.append({"x0": matrix.e - origin_x, "x1": right, "size": size, "top": baseline - .8 * size,
                          "bottom": baseline})
     # PDFium replaces a discretionary line hyphen AND the newline with
     # U+0002. Restore that boundary before matching the physical baselines.
