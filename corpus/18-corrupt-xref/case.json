@@ -1,0 +1,3 @@
+{"pdf": "f_info_grown_startxref.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["g_incremental_insert.pdf", "a_objstm_truncated.pdf", "base.pdf"],
+ "truth": "truth.json", "generator": "gen/make_all.sh"}

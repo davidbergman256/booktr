@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 
 from PIL import Image, ImageDraw
+from reportlab import rl_config
 from reportlab.lib.pagesizes import A5
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.utils import ImageReader
@@ -16,6 +17,7 @@ from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
 from reportlab.platypus import (Image as RLImage, PageBreak, Paragraph, SimpleDocTemplate, Spacer)
 
+rl_config.invariant = 1  # reproducible bytes (fixed dates and /ID)
 OUT = Path(sys.argv[1])
 FONTS = "/usr/share/fonts/truetype/crosextra/"
 pdfmetrics.registerFont(TTFont("Caladea", FONTS + "Caladea-Regular.ttf"))

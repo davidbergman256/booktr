@@ -1,0 +1,3 @@
+{"pdf": "e_thesis_roman_mirror.pdf", "harness_args": ["--mock", "pseudo", "--ocr-truth", "ocr_blank_truth.json"], "slow": false, "timeout": 300,
+ "variants": ["a_zero_content.pdf", "b_word_page_numbers.pdf", "c_scanner_noise.pdf", "d_word_page_x_of_y.pdf"],
+ "generator": "make_pdfs.py"}

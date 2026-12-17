@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>The House on Willow Lane.pdf - Download</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>body{font-family:Segoe UI,Arial,sans-serif;background:#f4f4f4}main{max-width:640px;margin:60px auto;background:#fff;padding:32px}</style>
+</head><body><main>
+<h1>The House on Willow Lane.pdf</h1>
+<p>Google Drive can't scan this file for viruses.</p>
+<p>The House on Willow Lane.pdf (14M) is too large for Google to scan for viruses. Would you still like to download this file?</p>
+<form id="download-form" action="https://drive.usercontent.example/download" method="get">
+<input type="submit" id="uc-download-link" value="Download anyway">
+<input type="hidden" name="id" value="1Xk9Qz_willow_lane"><input type="hidden" name="confirm" value="t">
+</form>
+<p class="small">Your download will start shortly. If it does not, <a href="#">click here</a>.</p>
+</main></body></html>
