@@ -1,0 +1,2 @@
+{"pdf": "t_crash_tail.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["s_stale_offsets.pdf", "m_mid_object.pdf"], "truth": "truth.json", "generator": "gen/make.py"}

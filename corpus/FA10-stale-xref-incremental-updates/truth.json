@@ -1,0 +1,89 @@
+{
+ "viewer_pages": [
+  [
+   "The Orchard Years",
+   "Margaret Ellison"
+  ],
+  [
+   "Chapter One: Ashcombe",
+   "We moved to Ashcombe in the spring of my eighth year, when the lane was still mud and the orchard behind the cottage had not been pruned for a decade. My father said the trees were older than the house, and he was probably right.",
+   "The cottage at Ashcombe had three rooms downstairs and two under the roof. My sister and I shared the smaller one, which smelled of apples in autumn and of damp plaster for the rest of the year.",
+   "Every morning the postman propped his red bicycle against the Ashcombe gate and walked the rest of the way on foot, because the ruts were deep enough to swallow a wheel. He brought letters, rumours and, one memorable Tuesday, a live goose in a sack."
+  ],
+  [
+   "Our neighbour at Brindle Farm kept bees in white hives along the hawthorn hedge. She never wore a veil and swore the bees recognised her voice, which none of us children ever dared to test.",
+   "In July the Brindle honey was taken off in a single long afternoon, and we were allowed to turn the handle of the extractor until our arms ached. For days afterwards every door handle in the house was faintly sticky.",
+   "Mrs Hale's beehives under the hawthorn hedge, from a photograph taken in 1953."
+  ],
+  [
+   "Chapter Two: The Winter of the Flood",
+   "The river at Cobbold Bridge rose in the night and by morning it had crossed the lower meadow. We watched from the bedroom window as fence posts drifted past like slow brown boats.",
+   "Father waded out to the Cobbold sheep pen with a lantern and a length of rope. He came back soaked to the chest, carrying a lamb under each arm and laughing at himself.",
+   "For a week the Cobbold road was closed, and the village sent bread across in a rowing boat that the vicar had borrowed from a cousin who fished on the estuary."
+  ],
+  [
+   "When the water at Dunmore Lane finally went down it left a brown line of silt along every wall, a tidemark that my mother scrubbed at all spring and never entirely removed.",
+   "The Dunmore orchard survived the winter, although the two oldest pear trees leaned towards the river ever after, as though they were still listening for it at night.",
+   "The flooded lane below Dunmore, photographed by the vicar in January 1955."
+  ],
+  [
+   "Chapter Three: Leaving",
+   "We left Elverton station on a grey September morning with two trunks, a crate of preserves and the cat in a basket that she disliked intensely.",
+   "From the Elverton train I could see the orchard for perhaps half a minute, a smudge of green above the hedges, and then the cutting closed around us and it was gone.",
+   "I have been back to Elverton only once since then. The cottage is a holiday let now, and somebody has cut down every one of the apple trees."
+  ]
+ ],
+ "rev2_pages": [
+  [
+   "The Orchard Years",
+   "Margaret Ellison"
+  ],
+  [
+   "Chapter One: Ashcombe",
+   "We moved to Ashcombe in the spring of my eighth year, when the lane was still mud and the orchard behind the cottage had not been pruned for a decade. My father said the trees were older than the house, and he was probably right.",
+   "The cottage at Ashcombe had three rooms downstairs and two under the roof. My sister and I shared the smaller one, which smelled of apples in autumn and of damp plaster for the rest of the year.",
+   "Every morning the postman propped his red bicycle against the Ashcombe gate and walked the rest of the way on foot, because the ruts were deep enough to swallow a wheel. He brought letters, rumours and, one memorable Tuesday, a live goose in a sack."
+  ],
+  [
+   "Our neighbour at Brindle Farm kept bees in white hives along the hedge. She wore no veil and claimed the bees knew her, which none of us children dared to test for ourselves.",
+   "In July the Brindle honey was taken off in a single afternoon. We were allowed to turn the handle of the extractor, and for days afterwards everything we touched was faintly sticky.",
+   "The orchard behind the cottage, drawn by my sister in 1952."
+  ],
+  [
+   "Chapter Two: The Winter of the Flood",
+   "The river at Cobbold Bridge rose in the night and by morning it had crossed the lower meadow. We watched from the bedroom window as fence posts drifted past like slow brown boats.",
+   "Father waded out to the Cobbold sheep pen with a lantern and a length of rope. He came back soaked to the chest, carrying a lamb under each arm and laughing at himself.",
+   "For a week the Cobbold road was closed, and the village sent bread across in a rowing boat that the vicar had borrowed from a cousin who fished on the estuary."
+  ],
+  [
+   "When the water at Dunmore Lane finally went down it left a brown line of silt along every wall, a tidemark that my mother scrubbed at all spring and never entirely removed.",
+   "The Dunmore orchard survived the winter, although the two oldest pear trees leaned towards the river ever after, as though they were still listening for it at night.",
+   "The flooded lane below Dunmore, photographed by the vicar in January 1955."
+  ],
+  [
+   "Chapter Three: Leaving",
+   "We left Elverton station on a grey September morning with two trunks, a crate of preserves and the cat in a basket that she disliked intensely.",
+   "From the Elverton train I could see the orchard for perhaps half a minute, a smudge of green above the hedges, and then the cutting closed around us and it was gone.",
+   "I have been back to Elverton only once since then. The cottage is a holiday let now, and somebody has cut down every one of the apple trees."
+  ]
+ ],
+ "stale_only": {
+  "p2_rev0": "Every morning the postman left his bicycle against the Ashcombe gate and walked the last stretch, because the ruts were deep enough to swallow a wheel. He brought news, gossip and, once, a goose.",
+  "p3_rev0": [
+   "Our neighbour at Brindle Farm kept bees in white hives along the hedge. She wore no veil and claimed the bees knew her, which none of us children dared to test for ourselves.",
+   "In July the Brindle honey was taken off in a single afternoon. We were allowed to turn the handle of the extractor, and for days afterwards everything we touched was faintly sticky.",
+   "The orchard behind the cottage, drawn by my sister in 1952."
+  ],
+  "p5_rev0": [
+   "When the water at Dunmore Lane finally went down it left a line of silt along every wall, a tidemark that my mother scrubbed at for months and never quite removed.",
+   "The Dunmore orchard survived, although two of the oldest trees leaned towards the river ever after, as though they were still listening for it.",
+   "The lower meadow at Dunmore after the flood, January 1955."
+  ]
+ },
+ "images": {
+  "page3_rev3": "hives",
+  "page3_rev0": "orchard",
+  "page5_rev2": "lane",
+  "page5_rev0": "meadow"
+ }
+}

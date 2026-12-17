@@ -13,7 +13,7 @@ Czech, Hungarian, German and Polish names, the way pdfTeX writes it with
   separate Td move;
 * word spaces are TJ kerns (no space glyphs), no /ToUnicode.
 
-Usage: make_pdf.py OUT.pdf [--variant lower|mixed|caps]
+Usage: make_pdf.py OUT.pdf [--variant lower|mixed]   (corpus file: tex_names_lower.pdf = lower)
   lower: capitals with accents only in the references (body pages: lowercase
          accents on the baseline only)
   mixed: capital accents in the body text too (Čech, Čapek, Ödön, Šarkovskii)

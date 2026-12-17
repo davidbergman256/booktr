@@ -1,0 +1,4 @@
+{"pdf": "a_info_selfref.pdf", "harness_args": ["--mock", "pseudo", "--timeout", "30"], "slow": false, "timeout": 300,
+ "variants": ["b_prev_selfloop.pdf", "c_info_cycle_prev_stream.pdf", "base.pdf"],
+ "truth": "truth.json", "generator": "gen/make.py",
+ "note": "harness_args --timeout 30 overrides regress's --timeout: run_pdf.pdf_summary (pdfplumber) itself hangs on the self-referential /Info and eats the single SIGALRM, after which the engine runs without an alarm; regress's outer timeout (300+60 s) then catches an app hang."}
