@@ -79,6 +79,15 @@ class Job:
                 whole.update(chunk)
                 copied.update(chunk)
         digest, expected = whole.hexdigest(), copied.hexdigest()
+        # A PDF Portfolio or an "open the attachment" cover sheet only wraps
+        # the book: the job keeps the embedded book PDF and its name.
+        book = None
+        if filename == 'source.pdf':
+            from .engine.attachments import attached_book
+
+            book = attached_book(source_path if not offset else source_path.read_bytes()[offset:])
+            if book is not None:
+                expected = hashlib.sha1(book[0]).hexdigest()
         job = cls(base_dir / f'{prefix}{digest}')
         destination = job.dir / filename
         copied_digest = None
@@ -88,7 +97,9 @@ class Job:
         if copied_digest != expected:
             temporary = job.dir / f'.source-{uuid.uuid4().hex}.tmp'
             try:
-                if offset:
+                if book is not None:
+                    temporary.write_bytes(book[0])
+                elif offset:
                     with source_path.open('rb') as source, temporary.open('wb') as target:
                         source.seek(offset)
                         shutil.copyfileobj(source, target, 1 << 20)
@@ -101,7 +112,7 @@ class Job:
             finally:
                 temporary.unlink(missing_ok=True)
         if not job.progress():
-            job.set_progress(title=source_path.stem, status="new", stage="", cur=0, tot=0)
+            job.set_progress(title=(book and book[1]) or source_path.stem, status="new", stage="", cur=0, tot=0)
         return job
 
     @property
