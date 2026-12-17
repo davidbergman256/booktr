@@ -17,7 +17,8 @@ from pathlib import Path
 from ..errors import BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
-                       footnote_id, margin_key, note_tokens, spread_gutter, without_running_margins)
+                       footnote_id, margin_key, note_tokens, spread_gutter, undecodable_share,
+                       without_running_margins)
 from .legacy_encoding import looks_garbled
 from .visibility import ocg_states, pdfium_text_may_hide, reader_page
 
@@ -36,7 +37,12 @@ log = logging.getLogger("booktr.ingest")
 # 17: two-column pages are read column by column; wrapped titles, column
 #     footnotes and alternating running headers are recognised.
 # 18: U+2010/soft-hyphen wraps rejoin, ligatures expand, raised folios drop.
-EXTRACTION_VERSION = 18
+# 19: Type3 bitmap-font sizes come from glyph advances; pages whose text layer
+#     is mostly undecodable ((cid:N), control characters) are OCR'd.
+EXTRACTION_VERSION = 19
+# Share of visible glyphs without a character mapping that makes the native
+# text layer unusable. A few unmapped math symbols do not.
+UNDECODABLE_SHARE = .1
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -968,6 +974,8 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
         row["text"] = line.strip()
         if not row["text"]:
             return None
+        if row["x1"] - row["x0"] > 3 * row["size"] * len(row["text"]):
+            return None  # Type3 font sized by its FontMatrix: read glyph geometry
         row["bottom"] += .2 * row["size"]
     rows = without_running_margins(rows, height, margins)
     return extract_layout(rows, width, height, index, narration_only=narration_only)
@@ -1268,8 +1276,11 @@ def run(engine):
                             asset["role"] = "scan_background"
                 # A glyph-code text layer looks like prose to every extractor
                 # but is not the printed text. Read the rendered page instead.
-                undecodable = (not full_scan and not large_partial_scan
-                               and _undecodable_text_layer(layout_pdf.pages[index], text))
+                # Opaque Type3/subset glyph names without ToUnicode decode to
+                # "(cid:N)" or control characters in every extractor.
+                undecodable = not full_scan and not large_partial_scan and (
+                    bool(text.strip()) and undecodable_share(layout_pdf.pages[index].chars) >= UNDECODABLE_SHARE
+                    or _undecodable_text_layer(layout_pdf.pages[index], text))
                 if undecodable:
                     log.info("Source page %d has an undecodable text layer; using OCR", index + 1)
                 if not (assets or annotations[index] or undecodable):
@@ -1349,6 +1360,8 @@ def run(engine):
                         items.append((key, None))
                     pl_page.close()
                 else:
+                    if undecodable:
+                        layout_pdf.pages[index].close()
                     if index > 0:
                         body_needs_ocr = True
                     metadata["source_text"] = "" if undecodable else text

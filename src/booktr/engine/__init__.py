@@ -148,9 +148,11 @@ class Engine:
         # book lacks.
         # Version 18 rejoins U+2010/soft-hyphen wraps, expands ligatures and
         # drops raised folios in native text; OCR'd scan pages are unchanged.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18) and any(
+        # Version 19 only changes pages with a native text layer (Type3
+        # sizes, undecodable glyphs), which an all-scan book has none of.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
-                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17)):
+                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

@@ -397,6 +397,61 @@ def _original_note_start(line: dict, definition: dict | None, raised_labels: set
     return None
 
 
+_UNDECODABLE = re.compile(r"\(cid:\d+\)|[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
+
+
+def undecodable_share(chars: list[dict]) -> float:
+    """Fraction of visible glyphs whose text layer maps to no character.
+
+    Type3 or subset fonts with opaque glyph names and no ToUnicode map yield
+    "(cid:N)" or control characters although the page renders perfectly.
+    """
+    visible = [c["text"] for c in chars if c.get("text", "").strip()]
+    return sum(bool(_UNDECODABLE.search(text)) for text in visible) / len(visible) if visible else 0.0
+
+
+def repair_type3_sizes(chars: list[dict]) -> list[dict]:
+    """Give glyphs whose reported size is not their em a size from their widths.
+
+    pdfminer measures a Type3 glyph by the Tf size alone. Bitmap fonts from
+    dvips/Ghostscript use `Tf 1` with a FontMatrix in device pixels, so 10 pt
+    type is reported as 0.24 pt while every glyph advances tens of "ems".
+    Font sizes of runs follow from advances of the same glyphs elsewhere on
+    the page; the absolute em from the usual average advance of text.
+    """
+    def bogus(char):
+        return char.get("text", "").strip() and char["x1"] - char["x0"] > 3 * max(float(char["size"]), .01)
+
+    if not any(bogus(c) for c in chars):
+        return chars
+    widths: dict[str, Counter] = {}
+    for char in chars:
+        if bogus(char):
+            widths.setdefault(char["text"], Counter())[round(char["x1"] - char["x0"], 2)] += 1
+    reference = {text: counts.most_common(1)[0][0] for text, counts in widths.items()}
+    runs: list[list[int]] = []
+    for n, char in enumerate(chars):
+        if not bogus(char):
+            continue
+        last = chars[runs[-1][-1]] if runs else None
+        if (last is not None and runs[-1][-1] == n - 1 and abs(last["bottom"] - char["bottom"]) < .5
+                and tuple(last.get("matrix") or ())[:4] == tuple(char.get("matrix") or ())[:4]):
+            runs[-1].append(n)
+        else:
+            runs.append([n])
+    scales = {}
+    for run in runs:
+        scale = statistics.median((chars[n]["x1"] - chars[n]["x0"]) / reference[chars[n]["text"]] for n in run)
+        scales.update((n, scale) for n in run)
+    body = [chars[n]["x1"] - chars[n]["x0"] for n, scale in scales.items() if abs(scale - 1) < .05]
+    em = statistics.median(body or [chars[n]["x1"] - chars[n]["x0"] for n in scales]) / .48
+    repaired = list(chars)
+    for n, scale in scales.items():
+        size = round(em * scale, 2)
+        repaired[n] = {**chars[n], "size": size, "height": size, "top": chars[n]["bottom"] - size}
+    return repaired
+
+
 def margin_key(text: str) -> str:
     key = re.sub(r"\d+", "#", re.sub(r"\s+", " ", text.strip())).casefold()
     # Facing pages print the folio at alternating ends of the same header.
@@ -481,7 +536,7 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     for char in chars:
         groups.setdefault(text_orientation(char), []).append(char)
     if set(groups) <= {0}:
-        return extract_layout(chars, width, height, page, note_separators(rules, width),
+        return extract_layout(repair_type3_sizes(chars), width, height, page, note_separators(rules, width),
                               annotations, previous_note, **options)
     visible = {q: sum(bool(c.get("text", "").strip()) for c in group) for q, group in groups.items()}
     dominant = max(groups, key=lambda q: (visible[q], q == 0))
@@ -489,7 +544,8 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     for quarter in sorted(groups, key=lambda q: (q != dominant, q)):
         w, h = (height, width) if quarter % 2 else (width, height)
         main = quarter == dominant
-        layout = extract_layout(to_text_frame(groups[quarter], quarter, width, height), w, h, page,
+        layout = extract_layout(repair_type3_sizes(to_text_frame(groups[quarter], quarter, width, height)),
+                                w, h, page,
                                 note_separators(to_text_frame(rules, quarter, width, height), w),
                                 to_text_frame(annotations or [], quarter, width, height) if main else None,
                                 previous_note if main else None, **options)
