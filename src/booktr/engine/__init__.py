@@ -138,7 +138,11 @@ class Engine:
         # Version 12 reads FreeText/form-field text as page content; the
         # old scan is only kept for pages without such annotations.
         # Version 13 only stops reading native text that viewers never show.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13) and ingest.matches_old_scan(self, extraction_signature(9)):
+        # Version 14 OCRs pages whose only text is a misaligned invisible
+        # layer; old all-scan books have no text layer, so v9-v13 ones keep
+        # their OCR.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14) and any(
+                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10, 11, 12, 13)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

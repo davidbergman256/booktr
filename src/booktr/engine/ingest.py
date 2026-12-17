@@ -26,7 +26,9 @@ log = logging.getLogger("booktr.ingest")
 #     read as page content (flattened copy); vector bounds in forms located.
 # 13: native text a viewer never shows (optional content switched off,
 #     clipped away, off the page, white on paper, sub-point) is not read.
-EXTRACTION_VERSION = 13
+# 14: pages whose text is nearly all invisible over page-sized rasters are
+#     OCR'd from the image even when the hidden layer is off the picture.
+EXTRACTION_VERSION = 14
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -462,13 +464,18 @@ def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
     over it. Whatever its size, such a raster is the scanned page itself,
     not an illustration. Require the hidden text over rasters to be most of
     the page's text, so a native page with an OCR'd picture keeps it.
+
+    OCR software with a resolution bug shifts or scales the layer off the
+    picture (often into a margin), and it may be garbage. When nearly all of
+    the page's text is invisible, a reader sees only the pictures; if they
+    are page-sized they are the scan, wherever the layer landed.
     """
     import pypdfium2.raw as raw
 
     if not rasters:
         return []
     inside = [0] * len(rasters)
-    hidden = total = 0
+    hidden = total = invisible = 0
     text_page = page.get_textpage()
     try:
         for i in range(text_page.count_chars()):
@@ -478,6 +485,7 @@ def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
             total += 1
             if raw.FPDFTextObj_GetTextRenderMode(obj) != raw.FPDF_TEXTRENDERMODE_INVISIBLE:
                 continue
+            invisible += 1
             # Char boxes are in user space; raster bboxes are as displayed.
             box = _display_box(page, *text_page.get_charbox(i))
             x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
@@ -490,9 +498,13 @@ def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
             hidden += over
     finally:
         text_page.close()
-    if not hidden or hidden * 2 < total:
-        return []
-    return [asset for asset, count in zip(rasters, inside) if count]
+    if hidden and hidden * 2 >= total:
+        return [asset for asset, count in zip(rasters, inside) if count]
+    width = page.get_size()[0]
+    area = sum((a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1]) for a in rasters)
+    if invisible and invisible >= .9 * total and area >= .25 * width * height:
+        return list(rasters)
+    return []
 
 
 def _scan_tiles(assets: list[dict], width: float, height: float) -> list[dict]:
