@@ -22,6 +22,51 @@ def footnote_id(page: int, number: int) -> str:
     return f"fn-p{page:04d}-{number:03d}"
 
 
+def without_overprints(chars: list[dict]) -> list[dict]:
+    """Read overprinted copies of a glyph once, as PDF viewers do.
+
+    Fake bold draws each run twice a fraction of a point apart, and drop
+    shadows draw a lighter copy offset a little right and down. Either would
+    otherwise interleave into "TThhee" letter salad. A genuine repeated
+    letter ("ll", "ee") sits a full advance further along the same
+    baseline, so a copy counts as overprint only when it overlaps most of
+    the glyph on the baseline, or sits on a slightly lower or higher
+    baseline (a shadow) within one advance. The topmost copy is kept.
+    """
+    kept: list[dict] = []
+    cells: dict[tuple, list[int]] = {}
+    for char in reversed(chars):
+        text = char.get("text")
+        if not text or text in ("\r", "\n", "\t"):
+            kept.append(char)
+            continue
+        size = max(float(char.get("size") or 0), 1.0)
+        width = max(float(char["x1"]) - float(char["x0"]), size * .1)
+        gx, gy = int(float(char["x0"]) // size), int(float(char["bottom"]) // size)
+        duplicate = False
+        for cx in (gx - 1, gx, gx + 1):
+            for cy in (gy - 1, gy, gy + 1):
+                for index in cells.get((text, round(size * 2), cx, cy), ()):
+                    other = kept[index]
+                    dx = abs(float(char["x0"]) - float(other["x0"]))
+                    dy = abs(float(char["bottom"]) - float(other["bottom"]))
+                    if dy > size * .3:
+                        continue
+                    if dx < width * .6 if dy < .5 else dx < width:
+                        duplicate = True
+                        break
+                if duplicate:
+                    break
+            if duplicate:
+                break
+        if duplicate:
+            continue
+        cells.setdefault((text, round(size * 2), gx, gy), []).append(len(kept))
+        kept.append(char)
+    kept.reverse()
+    return kept
+
+
 def _lines(chars: list[dict]) -> list[dict]:
     """Group baselines before small superscripts, preserving positioned markers."""
     lines: list[dict] = []
@@ -280,6 +325,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     type, note labels and raised body references; all raw geometry remains in
     the ingest artifact for inspection instead of inventing missing content.
     """
+    chars = without_overprints(chars)
     if not chars:
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     sizes = Counter(round(float(c["size"]), 1) for c in chars if c.get("text", "").strip())
