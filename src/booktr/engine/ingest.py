@@ -19,7 +19,8 @@ from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, footnote_id,
                        margin_key, note_tokens, without_running_margins)
 
 log = logging.getLogger("booktr.ingest")
-EXTRACTION_VERSION = 10
+# 11: text-free pages printed as raster tiles/line strips are OCR'd.
+EXTRACTION_VERSION = 11
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -363,6 +364,40 @@ def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
     if not hidden or hidden * 2 < total:
         return []
     return [asset for asset, count in zip(rasters, inside) if count]
+
+
+def _scan_tiles(assets: list[dict], width: float, height: float) -> list[dict]:
+    """Return the raster pieces of a text-free page printed as many small images.
+
+    Print drivers (Microsoft Print to PDF, Edge, Word) may emit an image-only
+    page as a grid of bands or one picture per text line, so no single raster
+    looks like a scan. Require several line-shaped strips, or adjoining tiles
+    covering much of the page; a photo gallery with gutters stays native. A
+    picture far larger than its sibling tiles remains a real illustration.
+    """
+    if len(assets) < 3:
+        return []
+    page_area = width * height
+
+    def area(asset):
+        box = asset["bbox"]
+        return (box[2] - box[0]) * (box[3] - box[1])
+
+    median = sorted(area(a) for a in assets)[len(assets) // 2]
+    tiles = [a for a in assets if area(a) < max(page_area * .05, median * 4)]
+    if len(tiles) < 3:
+        return []
+    covered = sum(area(a) for a in tiles)
+    strips = sum(1 for a in tiles if a["bbox"][2] - a["bbox"][0] >= 3 * (a["bbox"][3] - a["bbox"][1]))
+
+    def adjoins(a, b):
+        return (a is not b and a["bbox"][0] <= b["bbox"][2] + 1 and b["bbox"][0] <= a["bbox"][2] + 1
+                and a["bbox"][1] <= b["bbox"][3] + 1 and b["bbox"][1] <= a["bbox"][3] + 1)
+
+    if ((strips >= 3 and strips * 2 >= len(tiles) and covered >= page_area * .03)
+            or (covered >= page_area * .35 and all(any(adjoins(a, b) for b in tiles) for a in tiles))):
+        return tiles
+    return []
 
 
 def _vector_images(page, page_no: int, directory: Path, first_index: int,
@@ -790,6 +825,7 @@ def run(engine):
                     text_page.close()
                 assets = _extract_images(page, index + 1, job.dir)
                 rasters = list(assets)
+                tiles = [] if text.strip() else _scan_tiles(assets, width, height)
                 assets.extend(_vector_images(page, index + 1, job.dir, len(assets) + 1,
                                               [a["bbox"] for a in assets]))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
@@ -822,7 +858,12 @@ def run(engine):
                     for asset in _hidden_ocr_scans(page, rasters, height):
                         asset["role"] = "scan_background"
                         large_partial_scan = True
-                if large_partial_scan:
+                if tiles:
+                    # OCR the rendered page; its text tiles are never artwork.
+                    for asset in tiles:
+                        asset["role"] = "scan_background"
+                    large_partial_scan = True
+                elif large_partial_scan:
                     for asset in assets:
                         if ((asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
                                 >= width * height * .35):

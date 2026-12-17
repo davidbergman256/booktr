@@ -133,7 +133,8 @@ class Engine:
         # Version 10 changed native image extraction. An all-scan v9 book
         # has no native illustrations to rebuild. Require the identical PDF,
         # OCR contract, model and rendered inputs before keeping the OCR.
-        if ingest.EXTRACTION_VERSION == 10 and ingest.matches_old_scan(self, extraction_signature(9)):
+        # Version 11 only reroutes pages that v9 did not OCR, so it is safe too.
+        if ingest.EXTRACTION_VERSION in (10, 11) and ingest.matches_old_scan(self, extraction_signature(9)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
