@@ -181,6 +181,10 @@ def main() -> int:
                 else:
                     report["extraction_report"] = data
     text = json.dumps(report, ensure_ascii=False, default=str)
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError:  # lone surrogates (e.g. undecodable file names): \u-escape them
+        text = json.dumps(report, ensure_ascii=True, default=str)
     (out / "report.json").write_text(text, "utf-8")
     print(text)
     return 0 if report["success"] else 1

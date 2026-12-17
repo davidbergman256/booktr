@@ -1,0 +1,51 @@
+{
+ "title_units": [
+  "Harbor Basin Water Quality Study",
+  "Final Report",
+  "Prepared by the Office of Environmental Monitoring",
+  "March 2025"
+ ],
+ "units": [
+  "Executive Summary",
+  "This report presents the results of a two-year monitoring program in the Harbor Basin, a shallow estuary that receives runoff from four municipal storm drains and two agricultural creeks. The study was commissioned by the regional council after repeated beach closures during the summer of 2022.",
+  "Sampling crews collected more than nine hundred water samples at eighteen stations between April 2023 and March 2025. Each sample was analysed for bacteria, nutrients, dissolved oxygen and suspended sediment, and the results were compared with the state recreational water standards.",
+  "The findings show that bacterial levels exceed the standard mainly after heavy rain, and that the northern shore is affected far more often than the open water near the harbor mouth. The report closes with seven recommendations for the council and the county health office.",
+  "Chapter 1: Introduction",
+  "The Harbor Basin covers roughly six square kilometres and is nowhere deeper than four metres at low tide. Its northern shore is lined with public beaches, a marina and a small fishing pier, while the southern shore is mostly salt marsh protected by the county as a bird sanctuary.",
+  "Concerns about water quality are not new. Local anglers reported cloudy water and fish kills as early as the 1980s, and a volunteer group began measuring water clarity from the pier in 1996. Their records, kept in notebooks for almost thirty years, were an important starting point for this study.",
+  "The council asked the monitoring office to answer three questions. Where does the contamination come from, how often does it reach levels that are unsafe for swimmers, and which measures would reduce it most quickly at a reasonable cost? The chapters that follow address these questions in turn.",
+  "This report is written for council members, health officials and interested residents. Technical details of the laboratory methods and the full station tables are collected in the appendix, so that the main chapters can be read without a background in chemistry or statistics.",
+  "We are grateful to the volunteers of the Pier Watch group, who shared their notebooks and joined many of the early morning sampling trips, and to the harbor master, who gave our boats a berth free of charge for the whole length of the program.",
+  "Chapter 2: Sampling Methods",
+  "Eighteen sampling stations were chosen to represent the main sources of runoff and the main areas used for swimming. Six stations lie at the mouths of drains and creeks, eight along the beaches and four in open water between the marsh and the harbor mouth.",
+  "Crews visited every station once a week in the dry season and twice a week from October to March. In addition, a rain event program sent crews out within six hours of any storm that brought more than twenty millimetres of rain in a single day.",
+  "All samples were kept on ice and delivered to the county laboratory on the same day. Quality control included field blanks, duplicate samples at one station in ten, and an annual audit by an independent laboratory, which found no significant errors in the results.",
+  "PART TWO",
+  "Findings and Recommendations",
+  "Chapter 3: Results",
+  "Bacterial counts at the open water stations stayed well below the standard on almost every visit. At the beach stations the picture was very different: one sample in five exceeded the standard, and nearly all of those exceedances followed a storm by less than two days.",
+  "The drain at Willow Street was the largest single source. Its outflow carried bacteria at levels up to forty times the standard after rain, and dye tests showed that the plume drifted along the northern shore toward the two most popular beaches within a few hours.",
+  "Nutrient levels were highest near the agricultural creeks in late spring, when fields are fertilised. These nutrients feed algae blooms that lower dissolved oxygen at night, and two small fish kills in the summer of 2024 coincided with the lowest oxygen readings of the whole program.",
+  "Chapter 4: Recommendations",
+  "The council should fund a diversion and treatment unit at the Willow Street drain before the summer of 2026. Of all the measures we examined, this one would remove the largest share of bacteria for the money spent.",
+  "Beach advisories should be issued automatically after any rain event of more than twenty millimetres and kept in place for forty-eight hours, without waiting for laboratory results. Our data show that this simple rule would have caught nine out of ten unsafe days.",
+  "The county should work with farmers along the two creeks to plant buffer strips and to time fertiliser use away from the spring rains. The volunteer monitoring at the pier should continue, with modest support from the council for equipment and training.",
+  "Appendix A: Laboratory Methods",
+  "Bacteria were measured as enterococci using the membrane filtration method, with results reported as colony forming units per one hundred millilitres. Nutrients were measured by standard colorimetric methods on filtered samples within forty-eight hours of collection.",
+  "Dissolved oxygen and temperature were measured in the field with a calibrated optical probe, at half a metre below the surface and at half a metre above the bottom. Readings were taken at least ten metres away from the boat to avoid disturbance of the water."
+ ],
+ "headings": [
+  "Executive Summary",
+  "Chapter 1: Introduction",
+  "Chapter 2: Sampling Methods",
+  "PART TWO",
+  "Chapter 3: Results",
+  "Chapter 4: Recommendations",
+  "Appendix A: Laboratory Methods"
+ ],
+ "notice": "This page intentionally left blank.",
+ "furniture": [
+  "Harbor Basin Water Quality Study"
+ ],
+ "pages": 16
+}
