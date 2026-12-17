@@ -163,9 +163,10 @@ class Engine:
         # layer (backgrounds, captioned plates); old scans had no text layer.
         # Version 27 only changes which reader pairs native text with PDFium's
         # pages in a damaged PDF; scan pages were always rendered by PDFium.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27) and any(
+        # Version 28 only drops native roman/"Page X of Y" folio lines.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
-                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26)):
+                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

@@ -60,7 +60,9 @@ log = logging.getLogger("booktr.ingest")
 # 27: PDFs with damaged cross-reference data (wrong offsets, broken startxref,
 #     unreferenced incremental updates) are read from PDFium's repaired copy,
 #     page for page as viewers show them.
-EXTRACTION_VERSION = 27
+# 28: lowercase roman folios (front matter), "- 7 -" and "Page 7 of 120" page
+#     numbers in the outer margin are dropped like arabic folios.
+EXTRACTION_VERSION = 28
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1

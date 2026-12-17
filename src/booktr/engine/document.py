@@ -634,6 +634,27 @@ def repair_type3_sizes(chars: list[dict]) -> list[dict]:
     return repaired
 
 
+# A printed page number on its own: arabic, lowercase roman (front matter),
+# "- 7 -", "7 / 120" or Word's "Page 7 of 120" field. Uppercase roman is left
+# alone: a lone "IV" near the top of a page is usually a chapter number.
+_FOLIO_RE = re.compile(
+    r"(?:(?:page|p\.|strana|str\.|stránka|seite|página|pagina)\s*)?"
+    r"(?:\d{1,4}|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))"
+    r"(?:\s*(?:/|of|z|ze|von|de|di)\s*\d{1,4})?"
+    r"|[-–—]\s*(?:\d{1,4}|(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3}))\s*[-–—]",
+    re.IGNORECASE,
+)
+
+
+def is_folio(text: str) -> bool:
+    """Whether a line holds nothing but a page number (page furniture)."""
+    text = re.sub(r"\s+", " ", text.strip())
+    if not text or not _FOLIO_RE.fullmatch(text):
+        return False
+    # Roman folios are lowercase; a bare word such as "Page" is no folio.
+    return not re.search(r"(?<![A-Za-z])[IVXLC]+(?![A-Za-z])", text) and bool(re.search(r"\d|[ivxlc]", text))
+
+
 def margin_key(text: str) -> str:
     key = re.sub(r"\d+", "#", re.sub(r"\s+", " ", text.strip())).casefold()
     # Facing pages print the folio at alternating ends of the same header.
@@ -1053,12 +1074,12 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             footnotes.append(current)
             note_lines.add(n)
             active_continuation = None
-        elif current and in_region and abs(line["size"] - current["font_size"]) < 2 and not re.fullmatch(r"\d{1,4}", text):
+        elif current and in_region and abs(line["size"] - current["font_size"]) < 2 and not is_folio(text):
             current["text"] = _join_lines([current["text"], text], typst_text=typst_text)
             note_lines.add(n)
         elif (continuation_region and not footnotes and line["top"] > separator
               and abs(line["size"] - previous_note.get("font_size", 0)) < 1.5
-              and not re.fullmatch(r"\d{1,4}", text)):
+              and not is_folio(text)):
             if active_continuation is None:
                 active_continuation = {"id": previous_note["id"], "text": text, "source_page": page}
                 continuations.append(active_continuation)
@@ -1134,13 +1155,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     column_line = column_block = None  # last line of column text and its block
     for n, (line, text) in enumerate(body):
         # Only isolated page numbers in the outer margin are safe to drop.
-        if re.fullmatch(r"\d{1,4}", text) and (line["top"] < height * .045 or line["bottom"] > height * .95
+        if is_folio(text) and (line["top"] < height * .045 or line["bottom"] > height * .95
                                                or (line["size"] <= body_size * 1.1
                                                    and _isolated_folio(body, n, height, leading))):
             continue
         # A pocket book's folio can sit higher: the last line on the page,
         # well clear of the text block, no larger than body type.
-        if (re.fullmatch(r"\d{1,4}", text) and n == len(body) - 1
+        if (is_folio(text) and n == len(body) - 1
                 and line["top"] > height * .85 and line["size"] <= body_size * 1.05
                 and (not n or line["top"] - body[n - 1][0]["bottom"] > leading * 1.2)):
             continue

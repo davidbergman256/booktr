@@ -11,7 +11,7 @@ import unicodedata
 from collections import Counter, defaultdict
 
 from ..errors import BookTrError
-from .document import SCHEMA_VERSION, ends_wrapped, join_wrapped
+from .document import SCHEMA_VERSION, ends_wrapped, is_folio, join_wrapped
 
 log = logging.getLogger("booktr.segment")
 
@@ -508,10 +508,15 @@ def run(engine):
     lang = _source_language(engine, pages)
 
     book = build_book(pages, title=book_title(job, pages), source_lang=lang)
-    if not any(ch["heading"] or ch["paragraphs"] for ch in book["chapters"]) and not book["footnotes"]:
-        # Only the file name would be translated. Never report that as a
-        # finished Czech book (e.g. a scan whose pages yielded no text).
-        raise BookTrError("bad_pdf", f"No readable text found on any of {len(pages)} source pages")
+    texts = [text for ch in book["chapters"]
+             for text in [ch["heading"], *(p["text"] for p in ch["paragraphs"])] if text.strip()]
+    if not book["footnotes"] and all(is_folio(text) for text in texts):
+        # Only the file name (and stray page numbers) would be translated.
+        # Never report that as a finished Czech book (e.g. a scan whose pages
+        # yielded no text, or an empty Word export with page numbers). The
+        # same PDF can never become readable: do not offer it for resuming.
+        raise BookTrError("bad_pdf", f"No readable text found on any of {len(pages)} source pages",
+                          permanent=True)
     try:
         entries = source_entries(book)
     except ValueError as exc:
