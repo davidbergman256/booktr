@@ -1849,15 +1849,24 @@ def _verse_lines(body: list[tuple[dict, str]], body_size: float, leading: float,
     return result
 
 
-def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
+def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float,
+                    body_size: float) -> bool:
     """A body-size number alone above or below all text in the outer tenth.
 
     Small formats (A5, pocket books) print folios 10-15 mm from the edge,
-    farther in than the fixed 4.5%/5% bands allow for Letter/A4 pages.
+    farther in than the fixed 4.5%/5% bands allow for Letter/A4 pages, and
+    so do Letter/A4 pages with wide (LaTeX, Word) margins. A word processor
+    sets the footer's page field in its own style (Word: 12 pt "Footer")
+    whatever size the body text has, so a number below all text may be a
+    third larger than body type; above the text a larger lone number is
+    more likely a chapter number and must stay within a tenth.
     """
     line = body[n][0]
     if line["bottom"] > height * .9 and n == len(body) - 1:
-        return n == 0 or line["baseline"] - body[n - 1][0]["baseline"] > 1.5 * leading
+        return line["size"] <= body_size * 1.35 and (
+            n == 0 or line["baseline"] - body[n - 1][0]["baseline"] > 1.5 * leading)
+    if line["size"] > body_size * 1.1:
+        return False
     if line["top"] < height * .1 and n == 0:
         return len(body) == 1 or body[1][0]["baseline"] - line["baseline"] > 1.5 * leading
     return False
@@ -2348,8 +2357,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             continue
         # Only isolated page numbers in the outer margin are safe to drop.
         if is_folio(text) and (line["top"] < height * .045 or line["bottom"] > height * .95
-                                               or (line["size"] <= body_size * 1.1
-                                                   and _isolated_folio(body, n, height, leading))):
+                               or _isolated_folio(body, n, height, leading, body_size)):
             continue
         if _SCRIPT_FOLIO.fullmatch(text.strip()) and (line["top"] < height * .045 or line["bottom"] > height * .95):
             continue

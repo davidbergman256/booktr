@@ -147,7 +147,9 @@ log = logging.getLogger("booktr.ingest")
 #     call-out box behind live prose is not reprinted as an illustration.
 # 53: a raised tier of metrical marks or gloss words centred over a native
 #     line reads as its own line; stacked Greek spacing accents compose.
-EXTRACTION_VERSION = 53
+# 54: a lone native folio below all text in the outer tenth (Word's 12 pt
+#     footer field over smaller body type) may be up to 1.35x body size.
+EXTRACTION_VERSION = 54
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
