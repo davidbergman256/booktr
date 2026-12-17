@@ -179,14 +179,32 @@ def title_page_entries(book):
     return [p["id"] for p in paragraphs]
 
 
+def _mark_clusters(text):
+    """Whether a letter carries a combining mark that has no precomposed form.
+
+    Typst draws "ə̃", "r̥" or "ẹ́" as a base glyph plus mark glyphs. Its PDF
+    gives each glyph one ToUnicode entry, the whole cluster it first printed,
+    so a tilde reused under another letter reads as "ə̃" again and every
+    reader (PDFium included) prints stray letters beside the real ones.
+    """
+    clusters = unicodedata.normalize("NFC", text)
+    return any(unicodedata.category(c) in ("Mn", "Me")
+               and unicodedata.category(clusters[i - 1]) in ("Ll", "Lu", "Lt", "Lm")
+               for i, c in enumerate(clusters) if i)
+
+
 def _reading_text(path, page, index):
     import pdfplumber
 
-    from .document import _line_text, _lines
+    from .document import _line_text, _lines, _marks_of
     from .ingest import with_actual_text
 
     with pdfplumber.open(path, pages=[index + 1]) as pdf:
         chars = with_actual_text(page, pdf.pages[0].chars)
+    # A zero-advance mark glyph draws only its marks, whatever letters its
+    # ToUnicode entry or /ActualText span repeats; its base glyph prints the
+    # letter once.
+    chars = [{**char, "text": marks} if (marks := _marks_of(char)) else char for char in chars]
     # BookTr typesets Czech (lang "cs"): every paragraph has a left-to-right
     # base direction, even a line that is mostly a Hebrew quotation.
     return "\n".join(_line_text(line) for line in _lines(chars, ltr_base=True))
@@ -224,10 +242,14 @@ def audit(path, book, final, *, directory=None):
                     whole = text.get_text_bounded(-1, -1, width + 1, height + 1)
                     if len("".join(text.get_text_range().split())) > len("".join(whole.split())):
                         raise BookTrError("typeset", f"Text runs off page {index + 1}")
-                    if any(unicodedata.bidirectional(c) in ("R", "AL") for c in printed):
+                    if (any(unicodedata.bidirectional(c) in ("R", "AL") for c in printed)
+                            or _mark_clusters(printed)):
                         # PDFium reorders a line with Hebrew/Arabic by its own
                         # guess and can reverse the Czech words around a quote.
                         # Read such pages in reading order, as ingest does.
+                        # It also reads a reused mark glyph as its stale
+                        # cluster ("[ɛ̃]" -> "[ɛə̃]"); glyph by glyph, a mark
+                        # adds only its marks.
                         printed = _reading_text(path, page, index).rstrip()
                     number = index - int(bool(book.get("cover")))
                     if number > 0:
