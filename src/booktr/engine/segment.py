@@ -181,7 +181,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             for image in page.get("images", []):
                 asset = dict(image)
                 if page.get("width"):
-                    asset["page_width"] = page["width"]
+                    # A two-up sheet records the width of the picture's own book page.
+                    asset.setdefault("page_width", page["width"])
                 images.append(asset)
             if page_no == 1 and _is_cover(page):
                 cover = page["cover"]

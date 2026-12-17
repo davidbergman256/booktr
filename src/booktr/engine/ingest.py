@@ -15,11 +15,11 @@ from pathlib import Path
 
 from ..errors import BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
-from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, footnote_id,
-                       margin_key, note_tokens, without_running_margins)
+from .document import (NOTE_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, footnote_id,
+                       margin_key, note_tokens, spread_gutter, without_running_margins)
 
 log = logging.getLogger("booktr.ingest")
-EXTRACTION_VERSION = 10
+EXTRACTION_VERSION = 11
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -133,10 +133,14 @@ def _running_margins(pdf) -> set[str]:
         text_page = page.get_textpage()
         try:
             width, height = page.get_size()
-            header = text_page.get_text_bounded(left=0, bottom=height * .915, right=width, top=height)
-            footer = text_page.get_text_bounded(left=0, bottom=0, right=width, top=height * .06)
+            # A two-up sheet carries one running header per book page on a
+            # shared baseline. Read each half too; spread_gutter splits them.
+            spans = [(0, width)] + ([(0, width / 2), (width / 2, width)] if width >= height * 1.2 else [])
+            regions = [(region, text_page.get_text_bounded(left=left, bottom=bottom, right=right, top=top))
+                       for left, right in spans
+                       for region, bottom, top in [("header", height * .915, height), ("footer", 0, height * .06)]]
             seen = set()
-            for region, text in [("header", header), ("footer", footer)]:
+            for region, text in regions:
                 for line in text.splitlines():
                     key = margin_key(line)
                     if not key or len(key) > 120 or key == "#":
@@ -283,6 +287,22 @@ def _original_jpeg(obj, picture):
     return None
 
 
+def _decorative_band(bbox, width, height) -> bool:
+    """A narrow, full-height band: gutter shadow or edge tint of a sheet."""
+    return bbox[3] - bbox[1] >= height * .9 and bbox[2] - bbox[0] <= width * .15
+
+
+def _shading_strip(picture) -> bool:
+    """Columns of one tone each, varying across: a gradient, never art or a scan tile."""
+    from PIL import ImageChops
+
+    sample = picture.convert("RGBA").resize((min(picture.width, 48), min(picture.height, 48)))
+    def spread(edge):
+        difference = ImageChops.difference(sample, sample.crop(edge).resize(sample.size))
+        return max(high for _, high in difference.getextrema())
+    return spread((0, 0, sample.width, 1)) <= 6 and spread((0, 0, 1, sample.height)) >= 12
+
+
 def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
     import pypdfium2.raw as raw
 
@@ -302,6 +322,8 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
             # The PIL view can share PDFium's buffer. Release the view first
             # and let the bitmap finalizer free the buffer when unreferenced.
             with bitmap.to_pil() as picture:
+                if _decorative_band(bbox, width, height) and _shading_strip(picture):
+                    continue
                 crop = (round((bbox[0] - x0) * picture.width / (x1 - x0)),
                         round((bbox[1] - height + y1) * picture.height / (y1 - y0)),
                         round((bbox[2] - x0) * picture.width / (x1 - x0)),
@@ -352,7 +374,7 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
         groups.append(box)
     images: list[dict] = []
     for bbox in groups:
-        if bbox[2] - bbox[0] < 18 or bbox[3] - bbox[1] < 18:
+        if bbox[2] - bbox[0] < 18 or bbox[3] - bbox[1] < 18 or _decorative_band(bbox, width, height):
             continue
         ident = f"img-p{page_no:04d}-{first_index + len(images):03d}"
         relative = f"assets/{ident}.png"
@@ -564,6 +586,72 @@ def _repair_anchors(raw: str, metadata: dict) -> dict:
         return result
     except (ValueError, TypeError, KeyError) as exc:
         raise BookTrError("bad_pdf", f"Cannot confidently locate source footnotes on page {metadata['index']}: {exc}") from exc
+
+
+def _native_layout(chars, rules, images, width, height, page_no, annotations, previous_note,
+                   margins, *, narration_only=False, typst_text=False) -> dict:
+    """Read native glyphs, one book page at a time on a two-up sheet.
+
+    On a sheet, block and picture boxes use book-page coordinates: x within
+    its own book page and the right page stacked below the left one, so
+    ordering by y follows the reading order.
+    """
+    gutter = spread_gutter(chars, width, height)
+    parts = [(0.0, width)] if gutter is None else [(0.0, gutter), (gutter, width)]
+    merged: dict | None = None
+    for k, (left, right) in enumerate(parts):
+        def inside(item):
+            return gutter is None or (k == 0) == ((item["x0"] + item["x1"]) / 2 < gutter)
+
+        def local(item):
+            return item if gutter is None else {**item, "x0": item["x0"] - left, "x1": item["x1"] - left}
+
+        span = right - left
+        separators = [line["top"] for line in rules
+                      if abs(line["bottom"] - line["top"]) < 2 and inside(line)
+                      and span * .08 < line["x1"] - line["x0"] < span * .7]
+        notes = merged["footnotes"] if merged else []
+        layout = extract_layout(
+            without_running_margins([local(c) for c in chars if inside(c)], height, margins),
+            span, height, page_no, separators, [local(a) for a in annotations if inside(a)],
+            notes[-1] if notes else previous_note, narration_only=narration_only,
+            typst_text=typst_text, note_offset=len(notes), spread_part=gutter is not None)
+        if gutter is None:
+            return layout
+        opens_unindented = layout.pop("opens_unindented")
+        for block in layout["blocks"]:
+            block["bbox"][1] += k * height
+            block["bbox"][3] += k * height
+        if merged is None:
+            merged = layout
+            continue
+        previous, first = merged["blocks"][-1:], layout["blocks"][:1]
+        if (previous and first and previous[0]["type"] == first[0]["type"] == "paragraph"
+                and not any(image["bbox"][1] < first[0]["bbox"][1] - height
+                            if (image["bbox"][0] + image["bbox"][2]) / 2 >= gutter
+                            else image["bbox"][1] > previous[0]["bbox"][3] for image in images)
+                and (opens_unindented or previous[0]["text"].endswith("\u00ad")
+                     or first[0]["text"][:1].islower()
+                     and not re.search(r'[.!?:;][”"\u2019]?$', previous[0]["text"]))):
+            previous[0]["text"] = _join_lines([previous[0]["text"], first[0]["text"]], typst_text=typst_text)
+            layout["blocks"].pop(0)
+        for name in ("blocks", "footnotes", "warnings", "footnote_continuations"):
+            merged[name] += layout[name]
+        merged["external_footnotes"] = sorted({*merged["external_footnotes"], *layout["external_footnotes"]})
+    merged["text"] = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"]
+                                  for b in merged["blocks"])
+    merged["images"] = []
+    for image in images:
+        image = dict(image)
+        if (image["bbox"][0] + image["bbox"][2]) / 2 >= gutter:
+            box = image["bbox"]
+            image["bbox"] = [box[0] - gutter, box[1] + height, box[2] - gutter, box[3] + height]
+            image["page_width"] = width - gutter
+        else:
+            image["page_width"] = gutter
+        merged["images"].append(image)
+    merged["spread_gutter"] = gutter
+    return merged
 
 
 def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False):
@@ -826,14 +914,9 @@ def run(engine):
                         continue
                 if native_narration or (not full_scan and not large_partial_scan):
                     pl_page = layout_pdf.pages[index]
-                    separators = [line["top"] for line in pl_page.lines
-                                  if abs(line["bottom"] - line["top"]) < 2
-                                  and width * .08 < line["x1"] - line["x0"] < width * .7]
-                    chars = native_chars if narration_only else without_running_margins(
-                        pl_page.chars, height, repeated_margins)
-                    layout = extract_layout(chars, width, height, index + 1, separators,
-                                            annotations[index], previous_note, narration_only=narration_only,
-                                            typst_text=typst_text)
+                    layout = _native_layout(pl_page.chars, pl_page.lines, assets, width, height, index + 1,
+                                            annotations[index], previous_note, repeated_margins,
+                                            narration_only=narration_only, typst_text=typst_text)
                     if layout["footnotes"]:
                         previous_note = layout["footnotes"][-1]
                     if layout["warnings"]:

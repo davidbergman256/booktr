@@ -173,11 +173,35 @@ def without_running_margins(chars: list[dict], height: float,
     return [char for char in chars if id(char) not in omitted]
 
 
+def spread_gutter(chars: list[dict], width: float, height: float) -> float | None:
+    """Locate the fold of a two-up sheet: two book pages side by side.
+
+    Only landscape sheets qualify. Both halves must carry text and no glyph
+    may enter a clear vertical band near the middle. Each book page is then
+    read completely, instead of joining the two pages' shared baselines.
+    """
+    if width < height * 1.2:
+        return None
+    glyphs = [c for c in chars if c.get("text", "").strip()]
+    low, high = width * .35, width * .65
+    widest, gutter, cursor = 0.0, None, low
+    for x0, x1 in sorted((c["x0"], c["x1"]) for c in glyphs if c["x1"] > low and c["x0"] < high):
+        if x0 - cursor > widest:
+            widest, gutter = x0 - cursor, (cursor + x0) / 2
+        cursor = max(cursor, x1)
+    if high - cursor > widest:
+        widest, gutter = high - cursor, (cursor + high) / 2
+    if (gutter is None or widest < max(18.0, width * .025)
+            or not any(c["x1"] <= gutter for c in glyphs) or not any(c["x0"] >= gutter for c in glyphs)):
+        return None
+    return gutter
+
+
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float] | None = None,
                    annotations: list[dict] | None = None,
                    previous_note: dict | None = None, *, narration_only=False,
-                   typst_text=False) -> dict:
+                   typst_text=False, note_offset=0, spread_part=False) -> dict:
     """Recover paragraphs and local footnotes from digital PDF characters.
 
     PDF has no semantic footnote objects. Detection uses small bottom-region
@@ -255,7 +279,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         match = (_original_note_start(line, definitions.get(n), raised_labels)
                  if n in definitions or (in_region and (small or line["top"] > separator)) else None)
         if match:
-            ident = definitions[n]["footnote_id"] if n in definitions else footnote_id(page, len(footnotes) + 1)
+            ident = (definitions[n]["footnote_id"] if n in definitions
+                     else footnote_id(page, note_offset + len(footnotes) + 1))
             current = {"id": ident, "label": match[0], "font_size": line["size"],
                        "text": match[1].strip(), "source_page": page}
             footnotes.append(current)
@@ -320,6 +345,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             left_margin = body_starts[(len(body_starts) - 1) // 4]
     blocks: list[dict] = []
     previous = None
+    opens_indented, indented_starts = None, 0
     for line, text in body:
         # Only isolated page numbers in the outer margin are safe to drop.
         if re.fullmatch(r"\d{1,4}", text) and (line["top"] < height * .045 or line["bottom"] > height * .95):
@@ -332,6 +358,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                # Caption and body may be separated by only one line of leading.
                or (previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01))
         if new:
+            if not heading:
+                if not blocks:
+                    opens_indented = indented
+                elif indented and gap <= leading * 1.4:
+                    indented_starts += 1
             blocks.append({"type": "heading" if heading else "paragraph", "text": text,
                            "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
         else:
@@ -349,5 +380,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     warnings = [f"Footnote {note['label']} on source page {page} has no confident body anchor."
                 for note in footnotes if note["id"] not in anchored and note["id"] not in semantic_definitions]
     external = sorted({annotation["note_id"] for annotation in annotations or [] if annotation.get("note_id")})
-    return {"blocks": blocks, "footnotes": footnotes, "text": text, "warnings": warnings,
-            "footnote_continuations": continuations, "external_footnotes": external}
+    result = {"blocks": blocks, "footnotes": footnotes, "text": text, "warnings": warnings,
+              "footnote_continuations": continuations, "external_footnotes": external}
+    if spread_part:
+        # An unindented opening line on a page that indents its paragraphs
+        # continues the paragraph from the facing book page.
+        result["opens_unindented"] = opens_indented is False and indented_starts > 0
+    return result
