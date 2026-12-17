@@ -217,16 +217,66 @@ def _printed_titles(pages) -> list[str]:
     return [title for b in blocks if (title := _usable_title(b["text"].strip()))]
 
 
+_COPY_TAIL = re.compile(r"\s*(?:[-–—]\s*(?:copy|kopie)(?:\s*\(\d+\))?|\(\d+\)|\[\d+\])$", re.I)
+_SHORT_NAME = re.compile(r"[A-Z0-9]{1,6}~\d+")
+
+
+def filename_title(stem: str) -> str:
+    """Readable title from a file name: no URL escapes, underscores or copy tails.
+
+    Windows keeps ebook-download names such as "My_Book_%5BEbook%5D_MYBOOK~1"
+    or "My Book - Copy (2)"; that encoding is not part of the book's title.
+    """
+    from urllib.parse import unquote
+
+    text = unicodedata.normalize("NFC", stem)
+    if re.search(r"%[0-9A-Fa-f]{2}", text):
+        try:
+            text = unquote(text, errors="strict")
+        except UnicodeDecodeError:
+            pass
+    text = clean_title(text.replace("_", " "))
+    previous = None
+    while text != previous:
+        previous = text
+        text = re.sub(rf"(?:\s+{_SHORT_NAME.pattern}|~\d+)$", "", _COPY_TAIL.sub("", text)).strip(" .-–—")
+    return text
+
+
+def _title_words(text: str) -> list[str]:
+    text = re.sub(r"['’‘`´]", "", unicodedata.normalize("NFKC", text).casefold())
+    return re.findall(r"[^\W_]+", text)
+
+
+def _names_title(printed: str, name: str) -> bool:
+    """Does a file name name this printed title (ignoring case, quotes, extra words)?"""
+    title, named = _title_words(printed), _title_words(name)
+    if not title or not named:
+        return False
+
+    def within(part, whole):
+        return any(whole[i:i + len(part)] == part for i in range(len(whole) - len(part) + 1))
+
+    return (title == named or (len(title) >= 2 and within(title, named))
+            or (2 * len(named) >= len(title) and within(named, title)))
+
+
 def book_title(job, pages) -> str:
     """Book title: the file name unless it is producer boilerplate.
 
-    Then prefer the title printed on page 1 (so the title page folds it) that the
-    PDF's title metadata confirms, the largest such line, the metadata title, or
-    the file name without its producer prefix.
+    A name that contains the printed page-1 title ("The_Title_-_A_Novel_%5BEbook%5D",
+    a straight apostrophe for a curly one) yields the printed title, so the title page
+    folds it; other names are cleaned of download/copy artifacts. For boilerplate or
+    an 8.3 short name prefer the title printed on page 1 that the PDF's title
+    metadata confirms, the largest such line, the metadata title, or the file name
+    without its producer prefix.
     """
     stem = clean_title(job.title)
-    if stem and not placeholder_title(stem):
-        return stem
+    name = filename_title(stem)
+    if name and not placeholder_title(name) and not _SHORT_NAME.fullmatch(stem):
+        printed = _printed_titles(pages)[:1]
+        return printed[0] if printed and _names_title(printed[0], name) else name
+    stem = name or stem
     printed = _printed_titles(pages)
     metadata = [t for t in map(_usable_title, _metadata_titles(job.source_pdf)) if t]
     def key(text):
