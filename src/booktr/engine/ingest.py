@@ -11,6 +11,7 @@ import io
 import json
 import logging
 import re
+import statistics
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -18,8 +19,8 @@ from pathlib import Path
 from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
-                       footnote_id, margin_key, note_tokens, spread_gutter, undecodable_share,
-                       without_running_margins)
+                       footnote_id, margin_key, note_tokens, spread_gutter, text_orientation, to_text_frame,
+                       undecodable_share, vertical_writing, without_running_margins)
 from .fontsubst import open_layout_pdf
 from .legacy_encoding import looks_garbled
 from .visibility import _white, ocg_states, pdfium_text_may_hide, reader_page
@@ -81,7 +82,9 @@ log = logging.getLogger("booktr.ingest")
 #     and the unsheared extent of synthetic italic (word gaps, doubled
 #     letters); justified block quotes inset from both margins are read as
 #     paragraphs, not one paragraph per line.
-EXTRACTION_VERSION = 33
+# 34: live labels of a vector diagram (box text, arrow labels beside it) stay
+#     in its picture, whose crop includes them, instead of being read as prose.
+EXTRACTION_VERSION = 34
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1110,6 +1113,139 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
     return images
 
 
+# "Figure 3.1:", "Table IV", "Obr. 2" - a caption, never a diagram label.
+_CAPTION_START = re.compile(r"(?i:fig(?:ure)?|table|chart|diagram|plate|map|exhibit|illustration|scheme|graph"
+                            r"|obr(?:ázek)?|tab(?:ulka)?|graf|schéma|abb(?:ildung)?)\b\.?\s*(?:\d|[IVXLC]+\b)")
+
+
+def _text_runs(chars: list[dict], width: float, height: float) -> list[dict]:
+    """Glyph runs: one baseline of one direction, split at gaps wider than an em.
+
+    A run is the text of one diagram box line or arrow label; labels of side
+    by side boxes on a shared baseline stay separate runs.
+    """
+    runs: list[dict] = []
+    for quarter in range(4):
+        pairs = [(framed, char) for char in chars
+                 if char.get("text", "").strip() and not vertical_writing(char) and text_orientation(char) == quarter
+                 for framed in to_text_frame([char], quarter, width, height)]
+        lines: list[list[tuple[dict, dict]]] = []
+        for framed, char in sorted(pairs, key=lambda pair: (pair[0]["bottom"], pair[0]["x0"])):
+            size = float(framed.get("size") or 0) or framed["bottom"] - framed["top"]
+            line = next((line for line in lines
+                         if abs(line[-1][0]["bottom"] - framed["bottom"]) <= max(1.0, size * .3)), None)
+            if line is None:
+                lines.append([(framed, char)])
+            else:
+                line.append((framed, char))
+        for line in lines:
+            line.sort(key=lambda pair: pair[0]["x0"])
+            run: list[tuple[dict, dict]] = []
+            for pair in line:
+                size = float(pair[0].get("size") or 0) or pair[0]["bottom"] - pair[0]["top"]
+                if run and pair[0]["x0"] - run[-1][0]["x1"] > max(size, 2.0):
+                    runs.append(_run(run))
+                    run = []
+                run.append(pair)
+            runs.append(_run(run))
+    return runs
+
+
+def _run(pairs: list[tuple[dict, dict]]) -> dict:
+    text, previous = "", None
+    for framed, _ in pairs:
+        size = float(framed.get("size") or 0) or framed["bottom"] - framed["top"]
+        if previous is not None and framed["x0"] - previous["x1"] > size * .2:
+            text += " "
+        text += framed["text"]
+        previous = framed
+    chars = [char for _, char in pairs]
+    return {"chars": chars, "text": " ".join(text.split()),
+            "size": statistics.median([float(f.get("size") or 0) or f["bottom"] - f["top"] for f, _ in pairs]),
+            "box": [min(c["x0"] for c in chars), min(c["top"] for c in chars),
+                    max(c["x1"] for c in chars), max(c["bottom"] for c in chars)]}
+
+
+def _diagram_labels(chars: list[dict], figures: list[dict], width: float, height: float) -> tuple[list[dict], list[dict]]:
+    """Leave a drawn diagram's labels in its picture, out of the prose.
+
+    Flowcharts, pipelines and charts carry live text: box labels, arrow labels
+    and axis ticks. Read as prose they come out as row-by-row word salad
+    between paragraphs, ALL-CAPS labels turn into chapter headings, and the
+    reader sees every label twice. A figure owns the text inside its drawing
+    when that text is labels: at least three short runs (up to six words, no
+    larger than 12 pt on a book page), side by side somewhere, sparse in the
+    drawing. Tinted prose boxes, boxed lists, cover titles and captions are
+    left as text. Short label-sized runs hugging the drawing (arrow labels
+    above boxes, a connector label overhanging it) belong to it too, and the
+    picture's crop is widened to include them.
+
+    Returns the glyphs to read as prose and the figures whose box grew.
+    """
+    if not figures or not chars:
+        return chars, []
+    scale = max(1.0, (width * height) ** .5 / REFERENCE_PAGE_SIDE)
+    runs = _text_runs(chars, width, height)
+
+    def label(run):
+        words = run["text"].split()
+        return (0 < len(words) <= 6 and run["size"] <= 12 * scale
+                and not _CAPTION_START.match(run["text"]))
+
+    def centre_in(run, box):
+        x, y = (run["box"][0] + run["box"][2]) / 2, (run["box"][1] + run["box"][3]) / 2
+        return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+    owned: set[int] = set()
+    grown: list[dict] = []
+    for figure in figures:
+        box = list(figure["bbox"])
+        inside = [run for run in runs if id(run) not in owned and centre_in(run, box)]
+        area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
+        inked = sum((r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1]) for r in inside)
+        side_by_side = any(a["box"][2] < b["box"][0] for a in inside for b in inside)
+        if len(inside) < 3 or not side_by_side or inked > area * .35 or not all(map(label, inside)):
+            continue
+        biggest = max(run["size"] for run in inside)
+        taken = list(inside)
+        for run in runs:
+            if id(run) in owned or run in inside or not label(run) or run["size"] > biggest * 1.2:
+                continue
+            r = run["box"]
+            dx = max(box[0] - r[2], r[0] - box[2], 0.0)
+            dy = max(box[1] - r[3], r[1] - box[3], 0.0)
+            if (dx and dy) or max(dx, dy) > run["size"] or any(f is not figure and centre_in(run, f["bbox"])
+                                                                for f in figures):
+                continue
+            if len(run["text"].split()) >= 3 and run["text"][-1:] in ".!?":
+                continue  # the closing line of a paragraph beside the figure
+            # A label stands alone; a line with prose just beyond it (away from
+            # the drawing) is part of a paragraph.
+            reach = run["size"] * 1.8
+            if any(other is not run and len(other["text"].split()) > 6
+                   and abs(other["size"] - run["size"]) <= run["size"] * .15
+                   and (dy and min(r[2], other["box"][2]) > max(r[0], other["box"][0])
+                        and (0 <= r[1] - other["box"][3] <= reach if r[3] <= box[1]
+                             else 0 <= other["box"][1] - r[3] <= reach)
+                        or dx and min(r[3], other["box"][3]) > max(r[1], other["box"][1])
+                        and (0 <= r[0] - other["box"][2] <= reach if r[2] <= box[0]
+                             else 0 <= other["box"][0] - r[2] <= reach))
+                   for other in runs):
+                continue
+            taken.append(run)
+        for run in taken:
+            owned.add(id(run))
+        new = [max(0.0, min([box[0]] + [r["box"][0] for r in taken])), max(0.0, min([box[1]] + [r["box"][1] for r in taken])),
+               min(width, max([box[2]] + [r["box"][2] for r in taken])), min(height, max([box[3]] + [r["box"][3] for r in taken]))]
+        if new != box:
+            figure["bbox"] = new
+            grown.append(figure)
+    if not owned:
+        return chars, []
+    drop = {id(char) for run in runs if id(run) in owned for char in run["chars"]}
+    return [char for char in chars if id(char) not in drop], grown
+
+
 def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
     cleaned = raw.strip()
     if cleaned.startswith("```"):
@@ -2032,6 +2168,13 @@ def run(engine):
                     chars = native_chars if narration_only else without_running_margins(
                         with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
                         height, repeated_margins)
+                    if not narration_only:
+                        # A diagram's labels stay in its picture, not the prose.
+                        chars, grown = _diagram_labels(
+                            chars, [a for a in assets if a not in rasters and a["role"] == "illustration"],
+                            width, height)
+                        for asset in grown:
+                            _save_crop(page, asset["bbox"], job.dir / asset["path"])
                     layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page), assets, width, height,
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
