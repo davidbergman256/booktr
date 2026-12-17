@@ -93,7 +93,11 @@ log = logging.getLogger("booktr.ingest")
 # 37: diagonal (watermark/stamp) native glyphs are not read; a running header
 #     with a constant run and a varying chapter name on one baseline, and a
 #     margin line whose middle lies in the margin band, are page furniture.
-EXTRACTION_VERSION = 37
+# 38: inline maths: exponents after a variable or bracket are kept as σ²/x^(…)
+#     instead of note references or plain digits, indices as X₁; a display
+#     formula (enlarged ∫/∑ or a flush-right number) is one body block in
+#     linear notation, not a heading plus stray limit/fraction paragraphs.
+EXTRACTION_VERSION = 38
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1

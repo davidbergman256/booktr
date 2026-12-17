@@ -108,12 +108,41 @@ def _lines(chars: list[dict]) -> list[dict]:
         line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: (c["x0"], order[id(c)])))
         line["x0"] = min(c["x0"] for c in line["chars"])
         line["x1"] = max(c["x1"] for c in line["chars"])
+        _rebase_big_operators(line)
     lines = _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
     for line in lines:
         logical = reading_order(line["chars"], line["size"], _tracking(line))
         if logical is not line["chars"]:
             line["chars"], line["logical"] = logical, True
     return lines
+
+
+def _math_symbol(text: str) -> bool:
+    return len(text) == 1 and unicodedata.category(text) in ("Sm", "Ps", "Pe")
+
+
+def _big_operator(char: dict, line: dict) -> bool:
+    """An enlarged operator or delimiter of displayed maths (∫, ∑, √, big brackets)."""
+    return float(char["size"]) >= line["size"] * 1.15 and _math_symbol(char["text"])
+
+
+def _rebase_big_operators(line: dict) -> None:
+    """Measure a display-maths line by its text, not by its enlarged ∫ or ∑.
+
+    Grouping starts each line at its largest glyph. An oversized operator
+    would make the formula a heading-size line whose ordinary symbols all
+    read as raised exponents.
+    """
+    glyphs = [c for c in line["chars"] if c["text"].strip()]
+    rest = [c for c in glyphs if float(c["size"]) < line["size"] / 1.15]
+    big = len(glyphs) - len(rest)
+    if not rest or big > max(2, len(glyphs) // 4):
+        return
+    if not all(_math_symbol(c["text"]) for c in glyphs if float(c["size"]) >= line["size"] / 1.15):
+        return
+    size = max(float(c["size"]) for c in rest)
+    line["size"] = size
+    line["baseline"] = statistics.median(c["bottom"] for c in rest if float(c["size"]) == size)
 
 
 # Spacing accents that TeX (OT1) and some DTP tools draw as separate glyphs.
@@ -464,6 +493,17 @@ def _line_text(line: dict, labels: dict[str, str] | None = None, refs=False) -> 
                 and i + 1 < len(chars) and chars[i + 1].get("note_id")):
             i += 1
             continue
+        lowered = not raised and _lowered(char, line)
+        if ((raised and not char.get("note_id") and char.get("note_label") not in (labels or {})) or lowered) \
+                and not char["text"].isspace():
+            # Exponents and indices of inline maths (σ², x₁) are no note markers.
+            j = _script_end(chars, i, line, lowered)
+            script = "".join(c["text"] for c in chars[i:j]).strip()
+            if _math_script(chars, i, j, line, lowered):
+                parts.append(_script_text(script, lowered))
+                previous = chars[j - 1]
+                i = j
+                continue
         if raised and (labels or char.get("note_id") or refs):
             j = i + 1
             while j < len(chars) and chars[j]["x0"] - chars[j - 1]["x1"] < line["size"] * .5:
@@ -509,6 +549,72 @@ def _line_text(line: dict, labels: dict[str, str] | None = None, refs=False) -> 
         for label, ident in labels.items():
             text = text.replace(f"[{label}]", f"[[FN:{ident}]]")
     return text
+
+
+_SUPER = dict(zip("0123456789+-\u2212=()", "\u2070\u00b9\u00b2\u00b3\u2074\u2075\u2076\u2077\u2078\u2079"
+                                             "\u207a\u207b\u207b\u207c\u207d\u207e"))
+_SUB = dict(zip("0123456789+-\u2212=()ni", "\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089"
+                                          "\u208a\u208b\u208b\u208c\u208d\u208e\u2099\u1d62"))
+# What may follow a bracketed base raised to a power: (E[X])² = …, |X|³].
+_AFTER_POWER = frozenset("=+-\u2212<>\u2264\u2265\u2248\u2260\u00d7\u00b7/)]}|")
+
+
+def _raised(char: dict, line: dict) -> bool:
+    return char["size"] < line["size"] * .85 and char["bottom"] < line["baseline"] - line["size"] * .12
+
+
+def _lowered(char: dict, line: dict) -> bool:
+    return char["size"] < line["size"] * .85 and char["bottom"] > line["baseline"] + line["size"] * .1
+
+
+def _script_end(chars: list[dict], i: int, line: dict, lowered: bool) -> int:
+    """End of the raised (or lowered) run of small glyphs starting at i."""
+    shifted = _lowered if lowered else _raised
+    j = i + 1
+    while (j < len(chars) and chars[j]["x0"] - chars[j - 1]["x1"] < line["size"] * .5
+           and (shifted(chars[j], line) or (chars[j]["text"].isspace() and j + 1 < len(chars)
+                                             and shifted(chars[j + 1], line)))):
+        j += 1
+    return j
+
+
+def _math_script(chars: list[dict], i: int, j: int, line: dict, lowered: bool) -> bool:
+    """A raised or lowered run belongs to a formula: x², σ², E[X²], (E[X])², X₁.
+
+    Note markers follow words or punctuation. A math exponent follows a lone
+    (italic or Greek) letter, an index, or a closing bracket followed by an
+    operator; a negative exponent starts with a minus. Indices are rewritten
+    only when Unicode has subscript forms for them.
+    """
+    if not i or chars[i - 1]["text"].isspace() or chars[i]["x0"] - chars[i - 1]["x1"] > line["size"] * .3:
+        return False
+    script = "".join(c["text"] for c in chars[i:j]).strip()
+    base = chars[i - 1]
+    if lowered and not (script and all(c in _SUB for c in script)):
+        return False
+    if base["size"] < line["size"] * .85:
+        # σᵢ², σ²ᵢ: an exponent right after an index, or the other way round
+        return _raised(base, line) if lowered else _lowered(base, line)
+    if lowered:
+        return True
+    after = next((c["text"] for c in chars[j:] if not c["text"].isspace()), "")
+    letter = base["text"]
+    if script[:1] in ("-", "\u2212") and (letter.isalnum() or letter in ")]"):
+        return True
+    if len(letter) == 1 and letter.isalpha():
+        if i >= 2 and chars[i - 2]["text"].isalpha() and base["x0"] - chars[i - 2]["x1"] < line["size"] * .3:
+            return False  # the end of a word: "integral¹"
+        return (unicodedata.name(letter, "").startswith(("GREEK", "MATHEMATICAL")) or after[:1] in _AFTER_POWER
+                or bool(re.search(r"Italic|Oblique|Math|-It$", str(base.get("fontname", "")))))
+    return letter in ")]|" and after[:1] in _AFTER_POWER
+
+
+def _script_text(script: str, lowered: bool) -> str:
+    """σ² and X₁ in Unicode forms; other exponents in linear notation, e^(−z2/2)."""
+    table = _SUB if lowered else _SUPER
+    if all(c in table for c in script):
+        return "".join(table[c] for c in script)
+    return "^" + script if len(script) == 1 else f"^({script})"
 
 
 # Typographic ligature glyphs (ff fi fl ffi ffl ſt st) are presentation forms;
@@ -1074,6 +1180,175 @@ def _prose_size(lines: list[dict], sizes: Counter) -> float:
     return size
 
 
+_EQUATION_NUMBER = re.compile(r"\(\d{1,3}(?:\.\d{1,3}){0,2}[a-z]?\)$")
+_NARY = frozenset("\u2211\u220f\u2210\u222b\u222c\u222d\u222e\u222f\u2230\u22c0\u22c1\u22c2\u22c3\u221a")
+_LIMIT_WORDS = frozenset({"lim", "max", "min", "sup", "inf", "limsup", "liminf", "det", "arg"})
+
+
+def _sub_line(line: dict, chars: list[dict]) -> dict:
+    return {**line, "chars": chars, "x0": min(c["x0"] for c in chars), "x1": max(c["x1"] for c in chars),
+            "top": min(c["top"] for c in chars), "bottom": max(c["bottom"] for c in chars)}
+
+
+def _display_equations(body: list[tuple[dict, str]], body_size: float, labels: dict | None,
+                       refs: bool) -> list[tuple[dict, str]]:
+    """Read each displayed formula as one line in linear notation.
+
+    A display set apart from the prose and numbered flush right ("(3.1)"),
+    or holding an enlarged ∫/∑, keeps its limits, numerators and
+    denominators on baselines of their own. Read line by line they become
+    stray paragraphs ("−∞", "i=1 i=1") or are printed after the number.
+    They join the formula as ∫_(−∞)^∞, (a)/(b) and e^(…), left to right.
+    """
+    starts = sorted(line["x0"] for line, _ in body if abs(line["size"] - body_size) < body_size * .1)
+    if not starts:
+        return body
+    margin = starts[len(starts) // 4]
+    joined: dict[int, tuple[dict, str] | None] = {}
+    for n, (line, text) in enumerate(body):
+        if n in joined or line["size"] > body_size * 1.15 or line["x0"] < margin + body_size * 2:
+            continue
+        glyphs = [c for c in line["chars"] if c["text"].strip()]
+        number = _EQUATION_NUMBER.search(text)
+        right = line["x1"] + body_size
+        if number:
+            # A formula states a relation; a table row ending in "(1.2)" does not.
+            digits = len(re.sub(r"\s", "", number[0]))
+            if (len(glyphs) <= digits or glyphs[-digits]["x0"] - glyphs[-digits - 1]["x1"] < body_size * 2
+                    or not re.search("[=<>\u2264\u2265\u2248\u2260\u2261\u221d\u2192]", text[:number.start()])):
+                number = None
+            else:
+                right = glyphs[-digits]["x0"] - body_size * .5
+        if not number and not any(_big_operator(c, line) and c["text"] in _NARY for c in glyphs):
+            continue
+        members = []
+        for step in (-1, 1):
+            k, edge = n + step, line
+            while 0 <= k < len(body) and k not in joined:
+                other = body[k][0]
+                near = edge["top"] - other["bottom"] if step < 0 else other["top"] - edge["bottom"]
+                if (near > body_size * .6 or other["size"] > body_size * 1.1 or other["x0"] < margin + body_size * 2
+                        or other["x1"] > right or _EQUATION_NUMBER.search(body[k][1])
+                        or abs(other["baseline"] - line["baseline"]) > body_size * 2.5):
+                    break
+                members.append(k)
+                edge = other
+                k += step
+        if members:
+            joined[n] = _linear_display(line, [body[k][0] for k in members], labels, refs)
+            joined.update((k, None) for k in members)
+    if not joined:
+        return body
+    merged = [joined.get(n, item) for n, item in enumerate(body)]
+    return [item for item in merged if item is not None]
+
+
+def _linear_display(main: dict, members: list[dict], labels: dict | None, refs: bool) -> tuple[dict, str]:
+    size = main["size"]
+    main_chars = sorted(main["chars"], key=lambda c: c["x0"])
+    text_glyphs = [c for c in main_chars if c["text"].strip() and abs(c["size"] - size) < size * .05]
+    middle = (statistics.median((c["top"] + c["bottom"]) / 2 for c in text_glyphs) if text_glyphs
+              else main["baseline"] - size / 2)
+    pieces = []  # (x0, x1, text, glued to the left)
+    above, below = [], []
+    for member in members:
+        group: list[dict] = []
+        for char in sorted((c for c in member["chars"] if c["text"].strip()), key=lambda c: c["x0"]):
+            if group and char["x0"] - group[-1]["x1"] > size * .8:
+                above.append(group)
+                group = []
+            group.append(char)
+        if group:
+            above.append(group)
+    runs, above = above, []
+    for group in runs:
+        top = max(c["size"] for c in group)
+        run = _sub_line({"size": top, "baseline": statistics.median(c["bottom"] for c in group if c["size"] == top)},
+                        group)
+        run["text"] = _line_text(run).strip()
+        centre = (run["top"] + run["bottom"]) / 2
+        if centre < middle - size * .25:
+            above.append(run)
+        elif centre > middle + size * .25:
+            below.append(run)
+        else:
+            pieces.append((run["x0"], run["x1"], run["text"], False))
+    # Limits stand over and under ∫, ∑, ∏ or lim.
+    operators = [(c["x0"], c["x1"]) for c in main_chars if _big_operator(c, main)]
+    words: list[list] = []
+    for c in main_chars:
+        letter = c["text"].isalpha()
+        if letter and words and words[-1][2] and c["x0"] - words[-1][1] < size * .3:
+            words[-1][1:] = [c["x1"], words[-1][2] + c["text"]]
+        else:
+            words.append([c["x0"], c["x1"], c["text"] if letter else ""])
+    operators += [(x0, x1) for x0, x1, word in words if word in _LIMIT_WORDS]
+
+    def overlap(run, x0, x1):
+        return min(run["x1"], x1) - max(run["x0"], x0) > min(run["x1"] - run["x0"], x1 - x0) * .3
+
+    def atom(text):
+        return text if re.fullmatch(r"[\w.\u221e]+", text) else f"({text})"
+
+    for x0, x1 in operators:
+        under = next((run for run in below if overlap(run, x0, x1)), None)
+        over = next((run for run in above if overlap(run, x0, x1)), None)
+        if under or over:
+            pieces.append((x1 - .01, x1, (f"_{atom(under['text'])}" if under else "")
+                           + (f"^{atom(over['text'])}" if over else ""), True))
+            below = [run for run in below if run is not under]
+            above = [run for run in above if run is not over]
+    # A numerator over a denominator is a fraction.
+    for top in list(above):
+        partner = max((run for run in below if overlap(run, top["x0"], top["x1"])),
+                      key=lambda run: min(run["x1"], top["x1"]) - max(run["x0"], top["x0"]), default=None)
+        if partner is not None:
+            above.remove(top)
+            below.remove(partner)
+            pieces.append((min(top["x0"], partner["x0"]), max(top["x1"], partner["x1"]),
+                           f"{atom(top['text'])}/{atom(partner['text'])}", False))
+    # Anything else raised or lowered right after a symbol is its exponent or index.
+    for run in above + below:
+        lowered = any(run is other for other in below)
+        compact = run["text"].replace(" ", "")
+        glued = (any(0 <= run["x0"] - c["x1"] < size * .5 for c in main_chars if c["text"].strip())
+                 and (not lowered or all(c in _SUB for c in compact)))
+        pieces.append((run["x0"], run["x1"], _script_text(compact, lowered) if glued else run["text"], glued))
+    # Interleave the formula's own glyphs with the joined pieces, left to right.
+    pieces.sort(key=lambda piece: piece[0])
+    ordered, group, k = [], [], 0
+
+    def flush():
+        inked = [c for c in group if c["text"].strip()]
+        if inked:
+            ordered.append((inked[0]["x0"], inked[-1]["x1"],
+                            _line_text(_sub_line(main, list(group)), labels, refs), False))
+        group.clear()
+
+    for char in main_chars:
+        while k < len(pieces) and pieces[k][0] <= char["x0"]:
+            flush()
+            ordered.append(pieces[k])
+            k += 1
+        group.append(char)
+    flush()
+    ordered.extend(pieces[k:])
+    text, last = "", 0.0
+    for x0, x1, piece, glued in ordered:
+        piece = piece.strip()
+        if not piece:
+            continue
+        if (text and not glued and not text.endswith(("(", "[")) and not piece.startswith((")", "]", ",", "."))
+                and x0 - last > max(.7, size * .08)):
+            text += " "
+        text += piece
+        last = x1
+    every = [main, *members]
+    line = {**main, "x0": min(m["x0"] for m in every), "x1": max(m["x1"] for m in every),
+            "top": min(m["top"] for m in every), "bottom": max(m["bottom"] for m in every), "display": True}
+    return line, plain_text(text)
+
+
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float | tuple[float, float, float]] | None = None,
                    annotations: list[dict] | None = None,
@@ -1238,6 +1513,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                         char["note_id"] = annotation["note_id"]
     body = [(line, _line_text(line, labels, refs=pending_labels is not None))
             for n, line in enumerate(lines) if n not in note_lines]
+    body = _display_equations(body, body_size, labels, pending_labels is not None)
     gaps = [b[0]["baseline"] - a[0]["baseline"] for a, b in zip(body, body[1:])
             if 0 < b[0]["baseline"] - a[0]["baseline"] < body_size * 2]
     # Paragraph gaps can outnumber wrapped lines on dialogue-heavy pages.
@@ -1246,7 +1522,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     normal_gaps = sorted(gap for gap in gaps if gap >= .95 * body_size)
     leading = (normal_gaps[len(normal_gaps) // 4] if len(normal_gaps) >= 4
                else statistics.median(gaps) if gaps else body_size * 1.3)
-    left_margin = statistics.median(line["x0"] for line, _ in body) if body else 0
+    # Centred display formulas say nothing about the text margin.
+    left_margin = statistics.median([line["x0"] for line, _ in body if not line.get("display")]
+                                    or [line["x0"] for line, _ in body]) if body else 0
     if narration_only:
         # A centered heading, figure caption and folio can outnumber the
         # wrapped lines, pulling the median past the first-line indent.
@@ -1347,7 +1625,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 not blocks or heading or blocks[current]["type"] == "heading"
                 or gap > leading * 1.4 or (indented and gap >= leading * .8)
                 # Caption and body may be separated by only one line of leading.
-                or resized or boundary
+                or resized or boundary or line.get("display") or previous.get("display")
                 # A table row is a line of its own; so is the line after the
                 # table unless it continues a wrapped cell in lower case.
                 or n in table_rows or (n - 1 in table_rows and not text[:1].islower()))
