@@ -18,9 +18,9 @@ from pathlib import Path
 
 from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
-from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
-                       footnote_id, margin_key, note_tokens, spread_gutter, text_orientation, to_text_frame,
-                       undecodable_share, vertical_writing, without_running_margins)
+from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, _lines, extract_layout,
+                       extract_oriented_layout, footnote_id, margin_key, note_tokens, spread_gutter, text_orientation,
+                       to_text_frame, undecodable_share, vertical_writing, without_running_margins)
 from .fontsubst import open_layout_pdf
 from .legacy_encoding import looks_garbled
 from .visibility import _white, ocg_states, pdfium_text_may_hide, reader_page
@@ -87,7 +87,10 @@ log = logging.getLogger("booktr.ingest")
 # 35: native lines drawn glyph by glyph from right to left (an LTR line written
 #     backwards) are read in visual order, not PDFium's mirrored stream order;
 #     their running headers are recognised and dropped.
-EXTRACTION_VERSION = 35
+# 36: right-aligned table columns are no two-column gutter; each native table
+#     row is its own block; a drawn cell grid or row shading behind live
+#     table text is not exported as a picture.
+EXTRACTION_VERSION = 36
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -970,6 +973,61 @@ def _text_panel(asset: dict, blocks: list[dict]) -> bool:
     return (held >= 40 and held >= .9 * sum(len(b["text"]) for b in blocks)
             and any(len(b["text"].split()) >= 6 and re.search(r"[.!?\u2026][\"'\u201d\u2019)]?$", b["text"])
                     for b in inside if b["type"] == "paragraph"))
+
+
+def _table_grid(page, bbox: list[float], chars: list[dict]) -> bool:
+    """A drawn table: cell rules and row shading behind live table text.
+
+    Its crop would print the English table again as a picture beside the
+    translated rows. Every drawing in it is a straight horizontal or vertical
+    line or rectangle, nearly every box in it holds text, and most of its
+    text lines are rows of several cells. Bar charts (empty bars), plots and
+    diagrams (curves, slanted lines, arrowheads) keep their picture.
+    """
+    import pypdfium2.raw as raw
+
+    x0, y0, x1, y1 = bbox
+
+    def holds(box):
+        return any(box[0] <= (c["x0"] + c["x1"]) / 2 <= box[2] and box[1] <= (c["top"] + c["bottom"]) / 2 <= box[3]
+                   for c in glyphs)
+
+    glyphs = [c for c in chars if c.get("text", "").strip() and x0 <= (c["x0"] + c["x1"]) / 2 <= x1
+              and y0 <= (c["top"] + c["bottom"]) / 2 <= y1]
+    lines = _lines(glyphs)
+    if len(lines) < 3:
+        return False
+    rows = 0
+    for line in lines:
+        cells, reach = 1, None
+        for char in sorted(line["chars"], key=lambda c: c["x0"]):
+            if reach is not None and char["x0"] - reach >= line["size"] * 1.2:
+                cells += 1
+            reach = char["x1"] if reach is None else max(reach, char["x1"])
+        rows += cells >= 2
+    if rows * 2 < len(lines):
+        return False
+    boxes = empty = 0
+    x, y = ctypes.c_float(), ctypes.c_float()
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH], max_depth=15):
+        box = _display_box(page, *_object_bounds(obj))
+        if not (x0 - 1 <= box[0] and y0 - 1 <= box[1] and box[2] <= x1 + 1 and box[3] <= y1 + 1):
+            continue
+        last = None
+        for n in range(raw.FPDFPath_CountSegments(obj.raw)):
+            segment = raw.FPDFPath_GetPathSegment(obj.raw, n)
+            kind = raw.FPDFPathSegment_GetType(segment)
+            if kind == raw.FPDF_SEGMENT_BEZIERTO:
+                return False
+            if not raw.FPDFPathSegment_GetPoint(segment, ctypes.byref(x), ctypes.byref(y)):
+                return False
+            if kind == raw.FPDF_SEGMENT_LINETO and last and abs(x.value - last[0]) > .5 and abs(y.value - last[1]) > .5:
+                return False  # a slanted line: a plot, an arrow, a diagram
+            last = (x.value, y.value)
+        if box[2] - box[0] >= 3 and box[3] - box[1] >= 3:
+            boxes += 1
+            empty += not holds(box)
+    return empty * 10 <= boxes
 
 
 def _curved_art(page, bbox: list[float], limit: int = 24) -> bool:
@@ -2208,8 +2266,11 @@ def run(engine):
                         height, repeated_margins)
                     if not narration_only:
                         # A diagram's labels stay in its picture, not the prose.
+                        # A drawn table grid is no diagram: its cells are text
+                        # (the grid itself is dropped after the layout below).
                         chars, grown = _diagram_labels(
-                            chars, [a for a in assets if a not in rasters and a["role"] == "illustration"],
+                            chars, [a for a in assets if a not in rasters and a["role"] == "illustration"
+                                    and not _table_grid(page, a["bbox"], chars)],
                             width, height)
                         for asset in grown:
                             _save_crop(page, asset["bbox"], job.dir / asset["path"])
@@ -2217,11 +2278,12 @@ def run(engine):
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
                                             pending_labels=None if narration_only else set(pending_labels))
-                    if "spread_gutter" not in layout:
-                        for asset in [a for a in assets if a not in rasters and _text_panel(a, layout["blocks"])
-                                      and not _curved_art(page, a["bbox"])]:
-                            assets.remove(asset)
-                            (job.dir / asset["path"]).unlink(missing_ok=True)
+                    # Cell rules and row shading are not an illustration either.
+                    for asset in [a for a in assets if a not in rasters and (
+                            ("spread_gutter" not in layout and _text_panel(a, layout["blocks"])
+                             and not _curved_art(page, a["bbox"])) or _table_grid(page, a["bbox"], chars))]:
+                        assets.remove(asset)
+                        (job.dir / asset["path"]).unlink(missing_ok=True)
                     # A mis-mapped 8-bit font (legacy code page other than the
                     # repaired Windows-1251) prints readable text over a text
                     # layer of Western letters. Read the rendered page instead.

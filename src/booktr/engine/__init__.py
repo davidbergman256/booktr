@@ -175,11 +175,13 @@ class Engine:
         # synthetic italic, and justified inset native blocks.
         # Version 34 only keeps native diagram labels out of the prose.
         # Version 35 only reorders native lines drawn backwards; scans have none.
+        # Version 36 only changes native table rows (no column gutter, one
+        # block per row) and drawn cell grids behind live text.
         if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-                                         28, 29, 30, 31, 32, 33, 34, 35) and any(
+                                         28, 29, 30, 31, 32, 33, 34, 35, 36) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
                 for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                            30, 31, 32, 33, 34)):
+                            30, 31, 32, 33, 34, 35)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

@@ -236,7 +236,26 @@ def _column_gutter(lines: list[dict], width: float, body_size: float) -> tuple[f
     right_x1 = statistics.median(max(b for a, b in row if a >= x + strip) for row in right)
     if left_x1 < x - (x - left_x0) * .3 or right_x0 > x + strip + (right_x1 - x - strip) * .3:
         return None
+    # Inside a column only word spaces separate glyphs. Table rows also put
+    # wide gaps between their cells on each side of the strip: right-aligned
+    # numbers end flush against it and resume right after it, so they fill
+    # both "measures" although the page has a single text frame.
+    sides = {id(row): row for row in left + right}
+    if sum(_cell_gaps(row, x, strip, body_size) for row in sides.values()) * 2 > len(sides):
+        return None
     return x, x + strip
+
+
+def _cell_gaps(row: list[tuple[float, float]], x: float, strip: float, body_size: float) -> bool:
+    """Whether a line has a gap of two ems or more beside a column strip."""
+    for part in ([g for g in row if g[1] <= x], [g for g in row if g[0] >= x + strip]):
+        part.sort()
+        reach = None
+        for a, b in part:
+            if reach is not None and a - reach >= body_size * 2:
+                return True
+            reach = b if reach is None else max(reach, b)
+    return False
 
 
 def _column_lines(chars: list[dict], width: float,
@@ -929,6 +948,38 @@ def _inset_blocks(body: list[tuple[dict, str]], margins: dict, right_edges: dict
     return result
 
 
+def _table_rows(body: list[tuple[dict, str]]) -> set[int]:
+    """Body lines that are table rows: runs of three or more lines with cells.
+
+    Word spaces stay under an em even in a loose justified line; table cells
+    are set apart by wider gaps. Each row stays a line of its own instead of
+    being run together with the caption and the other rows as one paragraph.
+    """
+    def cells(line):
+        reach = None
+        for char in sorted(line["chars"], key=lambda c: c["x0"]):
+            if not char["text"].strip():
+                continue
+            if reach is not None and char["x0"] - reach >= line["size"] * 1.5:
+                return True
+            reach = char["x1"] if reach is None else max(reach, char["x1"])
+        return False
+
+    rows, run = set(), []
+    for n, (line, _) in enumerate(body):
+        if not cells(line):
+            run = []
+            continue
+        previous = body[run[-1]][0] if run else None
+        if previous is None or not (previous.get("column") == line.get("column")
+                                    and 0 < line["baseline"] - previous["baseline"] <= line["size"] * 3):
+            run = []
+        run.append(n)
+        if len(run) >= 3:
+            rows.update(run)
+    return rows
+
+
 def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
     """A body-size number alone above or below all text in the outer tenth.
 
@@ -1196,6 +1247,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # less than an ordinary text frame (a title page holds only short lines).
     frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
     insets = _inset_blocks(body, margins, right_edges, body_size, leading)
+    table_rows = _table_rows(body)
     blocks: list[dict] = []
     previous = previous_text = None
     previous_inset = None
@@ -1271,7 +1323,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 not blocks or heading or blocks[current]["type"] == "heading"
                 or gap > leading * 1.4 or (indented and gap >= leading * .8)
                 # Caption and body may be separated by only one line of leading.
-                or resized or boundary)
+                or resized or boundary
+                # A table row is a line of its own; so is the line after the
+                # table unless it continues a wrapped cell in lower case.
+                or n in table_rows or (n - 1 in table_rows and not text[:1].islower()))
         if new:
             if not heading:
                 if not blocks:
