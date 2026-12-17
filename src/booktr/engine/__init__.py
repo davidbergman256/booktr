@@ -156,9 +156,11 @@ class Engine:
         # all-scan books have no native text, so v9-v20 ones keep their OCR.
         # Version 22 only changes how vertical native CJK text is read.
         # Version 23 only repairs native glyph text (symbol fonts, controls).
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23) and any(
+        # Version 24 only changes native body-size/heading estimates and
+        # annotation reading; an all-scan book has neither.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
-                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22)):
+                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

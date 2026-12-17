@@ -47,7 +47,10 @@ log = logging.getLogger("booktr.ingest")
 #     its ruby; it no longer splits into one-glyph heading rows.
 # 23: symbol-font (U+F0xx), C1 cp1252, control and BOM glyph text is read as
 #     printed; zero-advance glyphs keep content order (emoji ZWJ sequences).
-EXTRACTION_VERSION = 23
+# 24: heading-dense pages take prose size from the full lines between short
+#     heading runs (no false footnotes); cyclic link actions no longer stop
+#     annotation reading.
+EXTRACTION_VERSION = 24
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
