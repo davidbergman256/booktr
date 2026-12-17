@@ -247,3 +247,35 @@ def test_recover_book_index_without_rebilling(job, config, broken):
     assert Engine(job, ApiClient(offline), offline).run().is_file()
     assert job.read_json("book.json") == expected
     assert job.read_json("usage.json")["by_stage"] == []
+
+
+CZECH_DIALOGUE = ("Na druhém břehu sekal trávu starý muž v klobouku. Tomáš ho poznal až podle hlasu, "
+                  "když na něj zavolal: „To jsi ty, Tomáši? No to se podívejme, kdo se nám vrátil.“")
+CZECH_THOUGHT = ("„Myslel jsem, že by tu už nikdo nebyl,“ řekl Tomáš, když přešel most. "
+                 "Sedl si do trávy pod jabloň a poprvé po letech necítil spěch.")
+
+
+def test_czech_paragraphs_of_an_english_labelled_book_are_not_copied_english():
+    # Language samples can label an already-Czech or a Czech/English parallel
+    # book "en"; Czech prose returned unchanged must not count as English
+    # because it contains to/no/by/do.
+    english = "The coach had already left before I reached the gate."
+    source = {"a": CZECH_DIALOGUE, "b": CZECH_THOUGHT, "c": english, "d": "Kapitola druhá: Mlýn",
+              "e": "When Dvořák came back, he did not know the road to the mill."}
+    assert suspect_entries(source, source, "en") == ["c", "e"]
+    echoed = {key: f"CZ: {text}" for key, text in source.items()}
+    assert suspect_entries(source, echoed, "en") == ["c", "e"]
+    translated = {**source, "c": "Dostavník už odjel.", "e": "Když se Dvořák vrátil, neznal cestu k mlýnu."}
+    assert not suspect_entries(source, translated, "en")
+    # An English sentence pasted into a Czech translation is still caught.
+    assert suspect_entries(source, {**translated, "c": "Odjel. " + english}, "en") == ["c"]
+
+
+def test_already_czech_book_labelled_english_is_delivered_without_repair(fake_engine):
+    book = segment.build_book([f"Kapitola první\n\n{CZECH_DIALOGUE}\n\n{CZECH_THOUGHT}"], "Zahrada", "en")
+    fake_engine.job.write_json("book.json", book)
+    stylesheet.run(fake_engine)
+    final = pipeline.run(fake_engine)
+    assert final["ch01-p001"] == f"CZ: {CZECH_DIALOGUE}"
+    assert final["ch01-p002"] == f"CZ: {CZECH_THOUGHT}"
+    assert fake_engine.api.call_count("TRANSLATE") == fake_engine.api.call_count("REVIEW") == 1

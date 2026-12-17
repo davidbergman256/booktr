@@ -135,6 +135,15 @@ and but from into that through about after said what who then how why
 """.split())
 
 
+def _accented_prose(words):
+    """Many accented words (Czech, Slovak, German...): not an English source.
+
+    A name such as "Dvořák" or a loanword such as "café" stays below the bar.
+    """
+    accented = sum(not word.isascii() for word in words)
+    return accented >= 2 and accented >= .15 * len(words)
+
+
 def suspect_entries(source, translated, language):
     """Flag copied English prose and severe omissions, not individual names.
 
@@ -162,8 +171,11 @@ def suspect_entries(source, translated, language):
                            and re.match(r"^[Tt]he\s+[a-z]", text.strip()))):
             suspect.append(key)
             continue
-        # Several common Czech words (on, do, to, by) are English too.
-        if language == "unknown" and len(_DISTINCT_ENGLISH.intersection(words)) < 2:
+        # Several common Czech words (on, do, to, by, no) are English too.
+        # The book label comes from a few samples, so a Czech paragraph of a
+        # bilingual (or already Czech) book can carry "en": judge it by itself.
+        if len(_DISTINCT_ENGLISH.intersection(words)) < 2 and (
+                language == "unknown" or _accented_prose(words)):
             continue
         if (unchanged
                 and (re.fullmatch(r"chapter\s+\w+\.?", original.strip())
