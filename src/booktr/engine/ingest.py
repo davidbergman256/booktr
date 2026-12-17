@@ -39,7 +39,9 @@ log = logging.getLogger("booktr.ingest")
 # 18: U+2010/soft-hyphen wraps rejoin, ligatures expand, raised folios drop.
 # 19: Type3 bitmap-font sizes come from glyph advances; pages whose text layer
 #     is mostly undecodable ((cid:N), control characters) are OCR'd.
-EXTRACTION_VERSION = 19
+# 20: native Hebrew/Arabic lines are read in reading order, /ActualText
+#     clusters replace their glyphs and bidi controls are dropped.
+EXTRACTION_VERSION = 20
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -925,6 +927,87 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
     return merged
 
 
+_BIDI_CONTROLS = frozenset("\u061c\u200e\u200f\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069")
+
+
+def has_rtl(text: str) -> bool:
+    """Whether text contains Hebrew or Arabic letters."""
+    return any(unicodedata.bidirectional(c) in ("R", "AL") for c in text)
+
+
+def _actual_text(obj) -> tuple[int, str] | None:
+    """Identity and /ActualText of a marked-content span around a page object."""
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    for index in range(raw.FPDFPageObj_CountMarks(obj.raw)):
+        mark = raw.FPDFPageObj_GetMark(obj.raw, index)
+        size = ctypes.c_ulong()
+        # The string accessor decodes UTF-8 and loses UTF-16 text strings.
+        if not (raw.FPDFPageObjMark_GetParamBlobValue(mark, b"ActualText", None, 0, size) and size.value):
+            continue
+        buffer = (ctypes.c_ubyte * size.value)()
+        raw.FPDFPageObjMark_GetParamBlobValue(mark, b"ActualText", buffer, size.value, size)
+        data = bytes(buffer)[:size.value]
+        if data[:2] in (b"\xfe\xff", b"\xff\xfe"):
+            text = data[2:].decode("utf-16-be" if data[:2] == b"\xfe\xff" else "utf-16-le", "replace")
+        elif data[:3] == b"\xef\xbb\xbf":
+            text = data[3:].decode("utf-8", "replace")
+        else:
+            text = data.decode("latin-1")
+        return ctypes.cast(mark, ctypes.c_void_p).value, text
+    return None
+
+
+def with_actual_text(page, chars: list[dict]) -> list[dict]:
+    """Read /ActualText spans and drop explicit bidi controls.
+
+    Word, LibreOffice and Typst export a Hebrew letter with its vowel points
+    (or an Arabic ligature) as glyphs inside an /ActualText span; their own
+    ToUnicode entries are partial, so pdfminer reads "(cid:N)" or doubled
+    letters. Each span becomes one character with the span's text, which is
+    already in reading order. Bidi controls (RLE, PDF, LRM, ...) that a
+    ToUnicode map attaches to glyphs carry no geometry; document.reading_order
+    restores the order from the glyph positions instead.
+    """
+    import pypdfium2.raw as raw
+
+    spans: dict[int, list] = {}
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT], max_depth=15):
+        found = _actual_text(obj)
+        if found:
+            key, text = found
+            box = _display_box(page, *_object_bounds(obj))
+            span = spans.setdefault(key, [text, box])
+            span[1] = [min(span[1][0], box[0]), min(span[1][1], box[1]),
+                       max(span[1][2], box[2]), max(span[1][3], box[3])]
+    replaced: dict[int, dict] = {}
+    dropped: set[int] = set()
+    for text, (x0, top, x1, bottom) in spans.values():
+        inside = [c for c in chars if x0 - .5 <= (c["x0"] + c["x1"]) / 2 <= x1 + .5
+                  and c["top"] < bottom and c["bottom"] > top and id(c) not in dropped]
+        if not inside or (max(c["bottom"] for c in inside) - min(c["bottom"] for c in inside)
+                          > .5 * min(float(c["size"]) for c in inside)):
+            continue  # a span across a line break keeps its glyphs on their lines
+        first = min(inside, key=lambda c: c["x0"])
+        # The span holds logical text: a mirrored bracket glyph is already
+        # the character the author typed.
+        replaced[id(first)] = {**first, "text": text, "x0": min(c["x0"] for c in inside),
+                               "x1": max(c["x1"] for c in inside), "actual_text": True}
+        dropped.update(id(c) for c in inside)
+    result = []
+    for char in chars:
+        if id(char) in dropped:
+            char = replaced.get(id(char))
+            if char is None:
+                continue
+        text = "".join(c for c in char.get("text", "") if c not in _BIDI_CONTROLS)
+        if text:
+            result.append(char if text == char.get("text") else {**char, "text": text})
+    return result
+
+
 def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False):
     """Use PDFium's existing text runs on uncomplicated, single-column pages.
 
@@ -934,8 +1017,8 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
     """
     import pypdfium2.raw as raw
 
-    if not text.strip() or page.get_rotation() or "\ufffd" in text or "\ufffe" in text:
-        return None
+    if not text.strip() or page.get_rotation() or "\ufffd" in text or "\ufffe" in text or has_rtl(text):
+        return None  # PDFium's own Hebrew/Arabic line order is unreliable
     if narration_only and re.search(r"[\x02\u00ad]|- *(?:\r|\n)|(?:\r|\n)\s*[–—-]", text):
         # PDFium can collapse both a repeated Czech compound hyphen and
         # automatic hyphenation to U+0002. Read actual glyphs in those cases.
@@ -1293,7 +1376,9 @@ def run(engine):
                 native_narration = False
                 if narration_only:
                     pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
-                    native_chars = without_running_margins(pl_page.chars, height, repeated_margins)
+                    native_chars = without_running_margins(
+                        with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
+                        height, repeated_margins)
                     visible_chars = [char for char in native_chars if char.get("text", "").strip()]
                     native_body_chars = sum(len(char["text"].strip()) for char in visible_chars
                                             if height * .085 <= char["top"] and char["bottom"] <= height * .94)
@@ -1330,7 +1415,8 @@ def run(engine):
                 if native:
                     pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
                     chars = native_chars if narration_only else without_running_margins(
-                        pl_page.chars, height, repeated_margins)
+                        with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
+                        height, repeated_margins)
                     layout = _native_layout(chars, pl_page.lines, assets, width, height, index + 1,
                                             annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text)

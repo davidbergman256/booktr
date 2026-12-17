@@ -98,7 +98,12 @@ def _lines(chars: list[dict]) -> list[dict]:
         line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: c["x0"]))
         line["x0"] = min(c["x0"] for c in line["chars"])
         line["x1"] = max(c["x1"] for c in line["chars"])
-    return _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
+    lines = _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
+    for line in lines:
+        logical = reading_order(line["chars"], line["size"], _tracking(line))
+        if logical is not line["chars"]:
+            line["chars"], line["logical"] = logical, True
+    return lines
 
 
 # Spacing accents that TeX (OT1) and some DTP tools draw as separate glyphs.
@@ -259,6 +264,159 @@ def _column_lines(chars: list[dict], width: float,
     return sorted(ordered, key=order), gutter
 
 
+_MIRRORED = {"(": ")", ")": "(", "[": "]", "]": "[", "{": "}", "}": "{", "<": ">", ">": "<",
+             "\u00ab": "\u00bb", "\u00bb": "\u00ab", "\u2039": "\u203a", "\u203a": "\u2039"}
+
+
+def _bidi_kind(text: str) -> str:
+    """R (Hebrew/Arabic letter), L (other letter), D (digit) or N (neutral)."""
+    for c in text:
+        kind = unicodedata.bidirectional(c)
+        if kind in ("R", "AL"):
+            return "R"
+        if kind == "L":
+            return "L"
+        if kind in ("EN", "AN"):
+            return "D"
+    return "N"
+
+
+def _marks_of(char: dict) -> str:
+    """Combining marks drawn by a glyph that has no letter of its own."""
+    text = char["text"]
+    marks = "".join(c for c in text if unicodedata.category(c) in ("Mn", "Me"))
+    if marks == text or (marks and char["x1"] - char["x0"] < .01):
+        return marks
+    return ""
+
+
+def reading_order(chars: list[dict], size: float, tracking: float = 0.0) -> list[dict]:
+    """Put one printed line of Hebrew/Arabic glyphs back into reading order.
+
+    PDF glyphs of right-to-left script are stored as displayed, left to
+    right (Word, LibreOffice and Typst all export them this way), so sorted
+    glyphs read Hebrew backwards. This inverts the Unicode bidi display rule
+    for the line: right-to-left runs (with any numbers, spaces and brackets
+    inside them) are reversed; numbers keep their own digit order and
+    brackets are mirrored back. A line with more Hebrew/Arabic than other
+    letters is a right-to-left line whose embedded Latin runs keep their
+    order. Brackets from /ActualText are already logical and stay as they
+    are. Word gaps become explicit spaces first, because neighbours in
+    reading order are no longer neighbours on the page. Lines without
+    right-to-left letters are returned unchanged (the same list).
+    """
+    kinds = [_bidi_kind(c["text"]) for c in chars]
+    if "R" not in kinds:
+        return chars
+    # A separately drawn vowel point or accent belongs to the letter it sits
+    # on, not to its own place in the reversed run. A zero-advance glyph is
+    # such a mark even when its ToUnicode entry repeats the letter as well
+    # (Typst maps a point glyph to the whole cluster it first appeared in).
+    marks = [_marks_of(c) for c in chars]
+    bases = [dict(c) for c, mark in zip(chars, marks) if not mark]
+    for char, mark in zip(chars, marks):
+        if mark and bases:
+            center = (char["x0"] + char["x1"]) / 2
+            base = min(bases, key=lambda b: (not b["x0"] <= center <= b["x1"],
+                                             abs((b["x0"] + b["x1"]) / 2 - center)))
+            new = "".join(c for c in mark if c not in base["text"])
+            base["text"] = unicodedata.normalize("NFC", base["text"] + new)
+        elif mark:
+            bases.append(dict(char))
+    spaced: list[dict] = []
+    for char in bases:
+        previous = spaced[-1] if spaced else None
+        if (previous and not previous["text"].isspace() and not char["text"].isspace()
+                and float(char["size"]) >= size * .85
+                and char["x0"] - previous["x1"] > max(.7, size * .08) + tracking):
+            spaced.append({"text": " ", "x0": previous["x1"], "x1": char["x0"], "top": previous["top"],
+                           "bottom": previous["bottom"], "size": previous["size"]})
+        spaced.append(char)
+    kinds = [_bidi_kind(c["text"]) for c in spaced]
+    # Digits with separators inside them ("2,450", "1.5") form one number.
+    atoms: list[list[int]] = []
+    for n, kind in enumerate(kinds):
+        text = spaced[n]["text"]
+        if (kind == "D" and atoms and kinds[atoms[-1][0]] == "D") or (
+                kind == "N" and len(text) == 1 and atoms and kinds[atoms[-1][-1]] == "D"
+                and unicodedata.bidirectional(text) in ("CS", "ES", "ET")
+                and n + 1 < len(kinds) and kinds[n + 1] == "D"):
+            atoms[-1].append(n)
+        else:
+            atoms.append([n])
+    kind = [kinds[atom[0]] for atom in atoms]
+    letters = Counter(kinds)
+    if letters["R"] > letters["L"]:
+        # Right-to-left line: Latin words and numbers are left-to-right
+        # islands; everything else reads from the right edge.
+        segments, n = [], 0
+        while n < len(atoms):
+            if kind[n] in ("L", "D"):
+                end = n
+                for m in range(n + 1, len(atoms)):
+                    if kind[m] == "R":
+                        break
+                    if kind[m] in ("L", "D"):
+                        end = m
+                segments.append((False, atoms[n:end + 1]))
+                n = end + 1
+            else:
+                segments.append((True, [atoms[n]]))
+                n += 1
+        ordered = [(mirror, atom) for mirror, group in reversed(segments) for atom in group]
+    else:
+        def strong(n, step):
+            n += step
+            while 0 <= n < len(atoms) and kind[n] in ("N", "D"):
+                n += step
+            return kind[n] if 0 <= n < len(atoms) else None
+
+        rtl = [k == "R" for k in kind]
+        for n, k in enumerate(kind):
+            if k != "D":
+                continue
+            left, right = strong(n, -1), strong(n, 1)
+            arabic = any(unicodedata.bidirectional(spaced[i]["text"][:1]) == "AN" for i in atoms[n])
+            # A number between Hebrew/Arabic words belongs to that phrase.
+            # Arabic-Indic digits beside one are displayed inside it too.
+            rtl[n] = (left == "R" and right == "R") or (arabic and "R" in (left, right))
+        ordered, n = [], 0
+        while n < len(atoms):
+            if not rtl[n]:
+                ordered.append((False, atoms[n]))
+                n += 1
+                continue
+            end = n
+            for m in range(n + 1, len(atoms)):
+                if kind[m] == "L" or (kind[m] == "D" and not rtl[m]):
+                    break
+                if rtl[m]:
+                    end = m
+            start = n
+            # Brackets around a phrase belong to it ("(1902)" after Arabic).
+            while True:
+                inside = "".join(spaced[atoms[i][0]]["text"] for i in range(start, end + 1))
+                before = spaced[atoms[start - 1][0]]["text"] if start and kind[start - 1] == "N" else ""
+                after = spaced[atoms[end + 1][0]]["text"] if end + 1 < len(atoms) and kind[end + 1] == "N" else ""
+                if before in _MIRRORED and inside.count(_MIRRORED[before]) > inside.count(before):
+                    start -= 1
+                    ordered.pop()
+                elif after in _MIRRORED and inside.count(_MIRRORED[after]) > inside.count(after):
+                    end += 1
+                else:
+                    break
+            ordered.extend((True, atom) for atom in reversed(atoms[start:end + 1]))
+            n = end + 1
+    result = []
+    for mirror, atom in ordered:
+        for i in atom:
+            char = spaced[i]
+            if mirror and char["text"] in _MIRRORED and not char.get("actual_text"):
+                char = {**char, "text": _MIRRORED[char["text"]]}
+            result.append(char)
+    return result
+
+
 def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
     parts: list[str] = []
     chars = line["chars"]
@@ -300,7 +458,8 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
                 previous = chars[j - 1]
                 i = j
                 continue
-        if (previous and not previous["text"].isspace() and not char["text"].isspace()
+        if (previous and not line.get("logical") and not previous["text"].isspace()
+                and not char["text"].isspace()
                 and char["x0"] - previous["x1"] > max(.7, line["size"] * .08) + tracking):
             parts.append(" ")
         parts.append(char["text"])

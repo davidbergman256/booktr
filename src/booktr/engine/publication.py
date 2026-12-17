@@ -151,6 +151,17 @@ def title_page_entries(book):
     return [p["id"] for p in paragraphs]
 
 
+def _reading_text(path, page, index):
+    import pdfplumber
+
+    from .document import _line_text, _lines
+    from .ingest import with_actual_text
+
+    with pdfplumber.open(path, pages=[index + 1]) as pdf:
+        chars = with_actual_text(page, pdf.pages[0].chars)
+    return "\n".join(_line_text(line) for line in _lines(chars))
+
+
 def audit(path, book, final, *, directory=None):
     import pypdfium2 as pdfium
 
@@ -177,6 +188,11 @@ def audit(path, book, final, *, directory=None):
                 text = page.get_textpage()
                 try:
                     printed = text.get_text_bounded().rstrip()
+                    if any(unicodedata.bidirectional(c) in ("R", "AL") for c in printed):
+                        # PDFium reorders a line with Hebrew/Arabic by its own
+                        # guess and can reverse the Czech words around a quote.
+                        # Read such pages in reading order, as ingest does.
+                        printed = _reading_text(path, page, index).rstrip()
                     number = index - int(bool(book.get("cover")))
                     if number > 0:
                         printed = printed.removesuffix(str(number))
