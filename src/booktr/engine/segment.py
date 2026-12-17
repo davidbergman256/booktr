@@ -11,7 +11,7 @@ import unicodedata
 from collections import Counter, defaultdict
 
 from ..errors import BookTrError
-from .document import _CJK, SCHEMA_VERSION, ends_wrapped, is_folio, join_wrapped
+from .document import _CJK, SCHEMA_VERSION, ends_wrapped, is_folio, join_wrapped, token_break
 
 log = logging.getLogger("booktr.segment")
 
@@ -330,7 +330,12 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
         current = {"id": f"ch{len(chapters) + 1:02d}", "heading": heading.lstrip("# ").strip(), "paragraphs": []}
         chapters.append(current)
 
+    # Pages whose paragraphs open with a first-line indent: there a page
+    # that opens flush left after a full last line continues the paragraph.
+    book_indents = any(isinstance(page, dict) and page.get("indents") for page in pages)
     for page_index, page in enumerate(pages, start=1):
+        prior = pages[page_index - 2] if page_index > 1 else None
+        ended_full = isinstance(prior, dict) and bool(prior.get("ends_full"))
         if isinstance(page, dict):
             page_no = page.get("index", page_index)
             for original_note in page.get("footnotes", []):
@@ -409,6 +414,11 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                            r"\b(?:(?:Mr|Mrs|Ms|Dr|Prof|St|Mme)\.|the|of|from|into|at|with|by|to|in|and|for)$",
                            previous)
                        or _cjk_carries(previous, para, isinstance(page, dict) and page.get("opens_unindented")))
+            # The last page ended in a full line, inside a URL or digest or
+            # before a page that opens flush left in a book that indents.
+            in_token = ended_full and token_break(previous, para, whole_line=bool(prior.get("ends_run")))
+            carries = carries or in_token or (ended_full and book_indents and isinstance(page, dict)
+                                              and bool(page.get("opens_flush")))
             # Verse continues only verse, line by line; prose only prose.
             if (first_in_page and previous and carries
                     and bool(verse) == bool(current["paragraphs"][target].get("verse"))
@@ -422,6 +432,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 if verse:
                     carried["text"] = previous + "\n" + para
                     carried["verse"] = [*carried["verse"], *verse]
+                elif in_token:
+                    carried["text"] = previous + para
                 else:
                     carried["text"] = join_wrapped(previous, para)
                 carried["source_pages"].append(page_no)

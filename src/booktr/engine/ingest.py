@@ -129,7 +129,11 @@ log = logging.getLogger("booktr.ingest")
 #     /NeedAppearances, or a value kept only in XFA datasets) are read with
 #     every character of that value; printed frames around form fields are
 #     not illustrations.
-EXTRACTION_VERSION = 47
+# 48: a URL, digest or path wrapped by characters at a full line (or page)
+#     end is rejoined without a space; pages record whether they end in a
+#     full line, open flush left and indent paragraphs, so a paragraph goes
+#     on across a page turn whatever its next page starts with.
+EXTRACTION_VERSION = 48
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -2111,6 +2115,13 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
             layout["blocks"].pop(0)
         for name in ("blocks", "footnotes", "warnings", "footnote_continuations"):
             merged[name] += layout[name]
+        # The sheet ends where its right-hand page ends.
+        for name in ("ends_full", "ends_run"):
+            merged.pop(name, None)
+            if name in layout:
+                merged[name] = layout[name]
+        if layout.get("indents"):
+            merged["indents"] = True
         merged["external_footnotes"] = sorted({*merged["external_footnotes"], *layout["external_footnotes"]})
     merged["text"] = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"]
                                   for b in merged["blocks"])

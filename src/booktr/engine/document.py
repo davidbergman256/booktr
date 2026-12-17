@@ -832,6 +832,45 @@ def join_wrapped(text: str, line: str, *, typst_text=False) -> str:
     return text + " " + line
 
 
+_TOKEN_MARK = re.compile(r"://|[/\\?&=_@#%~]")
+_TOKEN_TAIL = ",;!)]}»\"”’'"
+_HEX = re.compile(r"(?=[0-9a-f]*\d)[0-9a-f]+|(?=[0-9A-F]*\d)[0-9A-F]+")
+
+
+def _token_piece(word: str) -> bool:
+    """A piece of a URL, path, address, digest or other run that is no word."""
+    return bool(re.fullmatch(r"[\x21-\x7e]+", word)) and bool(
+        _TOKEN_MARK.search(word) or len(word) >= 25
+        or len(word) >= 6 and re.fullmatch(r"[A-Za-z0-9.]+", word)
+        and re.search(r"\d", word) and re.search(r"[A-Za-z]", word))
+
+
+def token_break(text: str, line: str, *, whole_line=False) -> bool:
+    """A full-measure line that stopped inside a token with no space in it.
+
+    Word and other layout engines wrap a URL, digest or path that does not
+    fit by characters, without a hyphen. Rejoined with a space, the link or
+    checksum is broken. Called only when the line before reached the measure:
+    the break is inside a token when both sides look like token pieces, or
+    the line before was nothing but one unbroken run.
+    """
+    before, after = text[-200:].split()[-1:], line[:200].split()[:1]
+    if not before or not after or text[-1:].isspace() or before[0][-1] in _TOKEN_TAIL:
+        return False
+    if whole_line and len(before[0]) >= 20 and re.fullmatch(r"[\x21-\x7e]+", before[0]) \
+            and re.match(r"[\x21-\x7e]", after[0]):
+        return True
+    word, rest = before[0], after[0].rstrip(_TOKEN_TAIL + ".:?")
+    scheme = re.compile(r"(?:https?://|www\.)\S")
+    if scheme.match(word + rest) and not scheme.match(rest) and not re.search(r"[^\w:/]", word):
+        return True  # "htt" + "ps://…", "https" + "://…"
+    if re.match(r"[:?&=\\][^\s.,;:!?]", rest) and word[-1:].isalnum() and _token_piece(rest):
+        return True  # "C" + ":\\Users\\…", "record.aspx" + "?session=…"
+    if _HEX.fullmatch(word) and len(rest) >= 16 and _HEX.fullmatch(rest) and re.search(r"[a-fA-F]", rest):
+        return True  # a digest wrapped after its first characters
+    return _token_piece(word) and _token_piece(rest)
+
+
 def ends_wrapped(text: str) -> bool:
     """The text stops at a hyphen or soft hyphen right after a letter."""
     return text.endswith("\u00ad") or (text[-1:] in (*_WRAP_HYPHENS, "\u2e17") and text[-2:-1].isalpha())
@@ -2167,6 +2206,20 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     previous = previous_text = None
     previous_inset = None
     opens_indented, indented_starts = None, 0
+    # The measure's right edge: most body lines of justified prose reach it.
+    prose_ends = sorted(line["x1"] for line, _ in body
+                        if abs(line["size"] - body_size) < body_size * .1 and not line.get("display"))
+    page_right = prose_ends[int(len(prose_ends) * .8)] if len(prose_ends) >= 4 else None
+
+    def full(line):
+        """The line runs to the right edge of its column's measure."""
+        right = right_edges.get(line.get("column"), page_right)
+        # A line of one unbroken run cannot be justified: it may stop up
+        # to a character short of the edge.
+        return right is not None and line["x1"] >= right - body_size
+
+    indents = False  # a paragraph here starts with a first-line indent
+    last_prose = None  # the last line of prose on the page
     current = None
     frozen: set[int] = set()  # blocks whose bbox stays on their first column
     column_line = column_block = None  # last line of column text and its block
@@ -2191,6 +2244,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 and (not n or line["top"] - body[n - 1][0]["bottom"] > leading * 1.2)):
             continue
         if n in verse:
+            last_prose = None
             # A verse line stays a line of its own within its stanza.
             run, indent, centre = verse[n]
             if blocks and verse_runs.get(current) == run:
@@ -2284,6 +2338,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                     opens_indented = indented
                 elif indented and gap <= leading * 1.4:
                     indented_starts += 1
+                indents = indents or (indented and not inset and full(line))
             blocks.append({"type": "heading" if heading else "paragraph", "text": text,
                            "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
             if floating:
@@ -2297,12 +2352,15 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             if (typst_text and text.startswith("—")
                     and not previous["chars"][-1]["text"].isspace()):
                 block["text"] += text
+            elif full(previous) and token_break(block["text"], text, whole_line=" " not in previous_text.strip()):
+                block["text"] += text  # a URL or digest wrapped without a hyphen
             else:
                 block["text"] = _join_lines([block["text"], text], typst_text=typst_text)
             if current not in frozen:
                 block["bbox"][2] = max(block["bbox"][2], line["x1"])
                 block["bbox"][3] = line["bottom"]
         previous, previous_text, previous_inset = line, text, inset
+        last_prose = None if heading else line
         if column is not None:
             column_line, column_block = line, current
     if mirrored:
@@ -2322,6 +2380,14 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
               "footnote_continuations": continuations, "external_footnotes": external}
     if more:
         result["more"] = True  # the last speech goes on overleaf
+    if last_prose is not None and full(last_prose) and blocks and blocks[-1]["type"] == "paragraph":
+        # The page stops in a full line: a paragraph or a token may go on.
+        result["ends_full"] = True
+        result["ends_run"] = " " not in previous_text.strip()
+    if opens_indented is False:
+        result["opens_flush"] = True
+    if indents:
+        result["indents"] = True
     if spread_part or opens_indented is False and indented_starts > 0:
         # An unindented opening line on a page that indents its paragraphs
         # continues the paragraph from the facing (or previous) book page.

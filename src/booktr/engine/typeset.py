@@ -42,15 +42,65 @@ def _escape_chars(text: str) -> str:
     return "".join("\\" + c if c in _TYPST_SPECIALS else c for c in _UNPRINTABLE.sub("", text))
 
 
+_LONG_RUN = re.compile(r"[^\s\u200b]{20,}")
+# Where a URL, path or address may wrap: after its separators (not between
+# two of the same, "https://"), never before the end of the run.
+_RUN_BREAK = re.compile(r"(?<=[/\\?&=.,;:@#%~|+])(?![/\\?&=.,;:@#%~|+]|$)")
+# Latin letters and digits only: Thai, Chinese and Japanese wrap by themselves.
+_RUN_PIECE = re.compile(r"[0-9A-Za-z\u00c0-\u024f]{13,}")
+
+
+def _breakable(run: str) -> str:
+    """Give a run without a break opportunity places where a line may end.
+
+    Typst only wraps at spaces, hyphens and hyphenatable words, so a hex
+    digest, a long URL or a 5,000-character "word" would run off the paper.
+    A break after a URL's separators, and every 8 characters of a long
+    piece with digits (or every 12 of a letters-only piece longer than any
+    real word), lets such a run wrap inside the text area. The breaks are
+    marked with U+200B here; escape_typst sets the pieces as boxes.
+    """
+    def pieces(match):
+        piece = match[0]
+        if piece.isdigit() and len(piece) < 20:
+            return piece  # an ISBN or a phone number stays whole if it fits
+        if any(c.isdigit() for c in piece):
+            step = 8
+        elif len(piece) > 45:
+            step = 12
+        else:
+            return piece
+        return "\u200b".join(piece[i:i + step] for i in range(0, len(piece), step))
+
+    return _RUN_PIECE.sub(pieces, _RUN_BREAK.sub("\u200b", run))
+
+
+def _escape_runs(text: str) -> str:
+    out, last = [], 0
+    for match in _LONG_RUN.finditer(text):
+        broken = _breakable(match[0])
+        if broken != match[0]:
+            out.append(_escape_chars(text[last:match.start()]))
+            # A line may end between two boxes, and nothing is added to the
+            # PDF's text: copied from it, a URL or digest reads as printed,
+            # with no ligature glyphs and no hyphens added inside it.
+            boxes = "".join(f"#box[{_escape_chars(piece)}]" for piece in broken.split("\u200b"))
+            out.append(f"#text(ligatures: false, hyphenate: false)[{boxes}];")
+            last = match.end()
+    out.append(_escape_chars(text[last:]))
+    return "".join(out)
+
+
 def escape_typst(text: str) -> str:
     out, last = [], 0
+    text = _UNPRINTABLE.sub("", text)
     for match in _IPA_SPAN.finditer(text):
         if _IPA_LETTERS.search(match[0]):
             # ";" ends the call, so a following "(" or "." stays plain text.
-            out += [_escape_chars(text[last:match.start()]),
+            out += [_escape_runs(text[last:match.start()]),
                     f"#text(hyphenate: false)[{_escape_chars(match[0])}];"]
             last = match.end()
-    out.append(_escape_chars(text[last:]))
+    out.append(_escape_runs(text[last:]))
     return "".join(out)
 
 
