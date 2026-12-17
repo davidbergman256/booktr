@@ -1,0 +1,2 @@
+{"pdf": "The_Quince_Hedge.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["b_whiteout.pdf", "a_struct.pdf"], "truth": "truth.json", "generator": "gen/make.py"}
