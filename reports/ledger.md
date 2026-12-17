@@ -502,3 +502,31 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Behaviour: such file names are now treated as placeholders (real titles like 1984, Catch-22 are kept), and a short page-1 title leaf is folded (new _fold_title_leaf) into the generated title page, so title/subtitle/author print once and the output name and /Title use the printed title.
 - Integration: clean cherry-pick onto 3f0e7b5.
 - Validated tip 3a3a85c2e12ec4cc94ce7fa4d8f8b64595ce119f: pytest 630 passed/24 skipped, smoke OK, case FB13 OK, gate 78/78.
+
+## FA09-crypt-filter-identity-streams — bf72eecc5a08b05e7a715f9384a5638c383d9719 (adapted from 37b1a35)
+- Root cause: for encrypted sources PDFium's FPDF_REMOVE_SECURITY copy AES-"decrypts" streams stored in the clear with a per-stream /Crypt /Identity filter (blank page/picture) and keeps /Crypt in /Filter (pdfminer "/Crypt filter is unsupported"); pdfplumber wraps that in PdfminerException, which errors.categorize did not map (only "PDF" upper case), giving an 'unknown' error.
+- Files: src/booktr/errors.py, tests/test_identity_crypt_filter.py
+- Behaviour change: errors.categorize maps Pdfminer* exceptions (pdfplumber's PdfminerException) to bad_pdf. The fixer's ingest._plain_identity_streams incremental-update repair was NOT merged: it addresses the same root cause as FA08 (ca14b9e, engine/decrypt.py), which already passes case c and variants a/b/d on tip 3a3a85c; the fixer's tests were adapted to exercise FA08's _without_security(document, path) path.
+- Integration: cherry-pick conflicted in ingest.py with FA08's _page_count/_open_source; resolved by keeping FA08 ingest and taking errors.py + test only.
+- Validated tip bf72eecc5a08b05e7a715f9384a5638c383d9719: pytest 633 passed/24 skipped, smoke OK, case FA09 OK, gate 79/79.
+
+## FA10-stale-xref-incremental-updates — a2c7c9f6e637360cc99f93cd2f1200819022ab27 (from 863513e)
+- Root cause: ingest._xref_damaged missed a crashed incremental save (complete rev3 objects after the last startxref, no xref/trailer): pdfminer followed rev2's valid chain while PDFium rebuilt and read rev3, so a page's text and picture came from different revisions (false success). And when damage was detected, ingest read PDFium's normal pdf.save(), but PDFium only loosely verifies an xref table: with stale offsets in the last update it saved a blank page that then vanished from the book without warning.
+- Files: src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_damaged_xref.py
+- Behaviour change: object headers after the last startxref now count as xref damage (_unterminated_update), and the repaired copy comes from a forced full PDFium rebuild (_rebuilt_copy: 8 KB trailing whitespace pushes startxref out of PDFium's 4 KB window, last definition of each object wins as in MuPDF/Acrobat; falls back to pdf.save()). EXTRACTION_VERSION 64 -> 65; all-scan migration accepts 65 and matches old 64. Encrypted sources (FA08 _without_security bytes path) still skip this branch.
+- Integration: clean cherry-pick onto bf72eec.
+- Validated tip a2c7c9f6e637360cc99f93cd2f1200819022ab27: pytest 636 passed/24 skipped, smoke OK, case FA10 OK, gate 80/80.
+
+## FB14-self-referential-info-trailer — 9a271c829deaa61bc7c2b16327b26b2dda13e7c5 (cherry-pick of b26bd5a)
+- Root cause: pdfminer's PDFDocument has no cycle detection: resolve1's `while isinstance(x, PDFObjRef)` loop never ends on a self-referencing or ring /Info (23 -> 24 -> 23), so every pdfminer/pdfplumber open (fontsubst.open_layout_pdf at ingest, attachments._collection at job creation, segment._metadata_titles) hung forever; read_xref_from recursed on a self-pointing /Prev or /XRefStm (RecursionError -> bad_pdf).
+- Files: src/booktr/engine/pdfguard.py (new), src/booktr/engine/__init__.py, tests/test_cyclic_trailer.py
+- Behaviour: pdfguard.install() (run at import of booktr.engine) patches PDFDocument once: read_xref_from stops at an already-read xref offset with a warning; getobj follows reference-only chains with a visited set and raises PDFObjectNotFound on a cycle, so a cyclic /Info is treated as missing; acyclic chains resolve as before. The case PDF finishes in ~0.5 s instead of hanging.
+- Integration: clean cherry-pick onto a2c7c9f.
+- Validated tip 9a271c829deaa61bc7c2b16327b26b2dda13e7c5: pytest 646 passed/24 skipped, smoke OK, case FB14 OK, gate 81/81.
+
+## FA11-incremental-update-history — 8e2b9f53ab8cbb884e5aab4b6aded0110e6cd10a
+- Root cause: document.extract_layout measured a line's indent from its first glyph and ignored filled shapes. After an applied redaction (glyphs removed, a black box painted, drawn as a rectangular pdfplumber curve rather than a rect), a wrapped redacted name left a box at the start of the next line, so the text after it looked like a first-line indent and the sentence was split into two paragraphs mid-sentence.
+- Files: src/booktr/engine/ingest.py, src/booktr/engine/document.py, src/booktr/engine/__init__.py, tests/test_applied_redaction_layout.py
+- Behaviour: ingest._dark_boxes passes opaque dark filled rectangles (rects + 4-corner curves, >=2x2 pt, luminance <.35) as "opaque_box" rules; extract_layout(boxes=...) via document._with_boxed_ends extends a body line's x0/x1 over an adjacent box (>=60% vertical overlap, <=~2 lines high, gap -0.3..0.8 em), so indent/hard-break/full-line/margin logic treats the box as line content; a box at the indent still opens a paragraph. EXTRACTION_VERSION 65 -> 66 (all-scan migration accepts 66, matches old 65).
+- Integration: clean cherry-pick onto 9a271c8.
+- Validated tip 8e2b9f53ab8cbb884e5aab4b6aded0110e6cd10a: pytest 648 passed/24 skipped, smoke OK, case FA11 OK, gate 82/82.

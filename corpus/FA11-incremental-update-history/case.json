@@ -1,0 +1,2 @@
+{"pdf": "Saltmarsh_Letters_signed_redacted.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["v_redact_only.pdf", "v_marked.pdf"], "truth": "truth.json", "generator": "gen/make.py"}

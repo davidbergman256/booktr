@@ -1,0 +1,3 @@
+{"pdf": "c_cut_in_last_content_stream.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["a_cut_in_last_jpeg.pdf", "b_cut_in_last_flate_image.pdf"],
+ "truth": "truth.json", "generator": "gen/make_all.sh"}

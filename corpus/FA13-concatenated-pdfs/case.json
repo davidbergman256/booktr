@@ -1,0 +1,3 @@
+{"pdf": "a_copyb_word.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["b_copyb_xrefstream.pdf", "c_copyb_three.pdf"],
+ "truth": "truth.json", "generator": "gen/make.py"}

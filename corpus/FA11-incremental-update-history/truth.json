@@ -1,0 +1,140 @@
+{
+ "Saltmarsh_Letters_signed_redacted": {
+  "pages": [
+   [
+    "The Saltmarsh Letters",
+    "A Family Memoir of the Essex Coast",
+    "Hannah Pell"
+   ],
+   [
+    "Chapter One: The House on the Sea Wall",
+    "My grandmother's house stood on the sea wall at Tollesbury, a tarred weatherboard cottage with a green door and a kitchen that smelled of paraffin and bread. From its upper window you could watch the tide crawl over the saltings twice a day.",
+    "She kept every letter she ever received in shoeboxes under the stairs, sorted by year and tied with garden twine. When she died we found forty-one boxes, and in the last of them a bundle addressed to a sister none of us had ever heard of.",
+    "It took my mother and me most of a winter to read them all, with help from my cousin, who knew every boat on the river. What follows is the story they told, pieced together over pots of tea at the kitchen table while the wind rattled the window frames."
+   ],
+   [
+    "The sea wall at Tollesbury, with the sail lofts behind, drawn by my mother in 1952.",
+    "The letters began in the spring of 1946, when the oyster smacks were being refitted after the war and the village was full of men looking for work on the water."
+   ],
+   [
+    "Chapter Two: The Winter of the Great Tide",
+    "In January 1953 the great tide came over the wall in the night. My grandmother woke to water on the stairs, and it was my uncle who rowed down the lane at dawn to fetch her and the dog out through the bedroom window.",
+    "When the water went down the cottage was ruined to the height of the mantelpiece. The letters survived only because they lived under the stairs, on the one shelf the tide did not reach."
+   ],
+   [
+    "Chapter Three: Back to the Water",
+    "After the flood my grandmother refused to move inland. By the autumn she had rented a boathouse two doors along the wall, and she lived above the boats for the next eleven years.",
+    "Her sister wrote every Sunday, begging her to come to Witham where it was dry. My grandmother kept those letters too, and answered each one with news of the tides."
+   ],
+   [
+    "Afterword",
+    "The shoeboxes now live in the village museum, catalogued and kept in a dry room above the old school. Visitors can ask to read them on the first Saturday of every month.",
+    "I am grateful to the archivist for her patience, to for lending us the photographs, and to my mother, who remembered more than she ever admitted to anyone."
+   ]
+  ],
+  "forbidden": [
+   "Ashcombe",
+   "Gideon",
+   "Brandywine",
+   "syndicate",
+   "customs men",
+   "Quillfeather",
+   "Reader's report",
+   "orangery",
+   "Orangery",
+   "placeholder",
+   "Thistlewood"
+  ]
+ },
+ "v_redact_only": {
+  "pages": [
+   [
+    "The Saltmarsh Letters",
+    "A Family Memoir of the Essex Coast",
+    "Hannah Pell"
+   ],
+   [
+    "Chapter One: The House on the Sea Wall",
+    "My grandmother's house stood on the sea wall at Tollesbury, a tarred weatherboard cottage with a green door and a kitchen that smelled of paraffin and bread. From its upper window you could watch the tide crawl over the saltings twice a day.",
+    "She kept every letter she ever received in shoeboxes under the stairs, sorted by year and tied with garden twine. When she died we found forty-one boxes, and in the last of them a bundle addressed to a sister none of us had ever heard of.",
+    "It took my mother and me most of a winter to read them all, with help from my cousin, who knew every boat on the river. What follows is the story they told, pieced together over pots of tea at the kitchen table while the wind rattled the window frames."
+   ],
+   [
+    "The sea wall at Tollesbury, with the sail lofts behind, drawn by my mother in 1952.",
+    "The letters began in the spring of 1946, when the oyster smacks were being refitted after the war and the village was full of men looking for work on the water."
+   ],
+   [
+    "Chapter Two: The Winter of the Great Tide",
+    "In January 1953 the great tide came over the wall in the night. My grandmother woke to water on the stairs, and it was my uncle who rowed down the lane at dawn to fetch her and the dog out through the bedroom window.",
+    "When the water went down the cottage was ruined to the height of the mantelpiece. The letters survived only because they lived under the stairs, on the one shelf the tide did not reach."
+   ],
+   [
+    "Chapter Three: Back to the Water",
+    "After the flood my grandmother refused to move inland. By the autumn she had rented a boathouse two doors along the wall, and she lived above the boats for the next eleven years.",
+    "Her sister wrote every Sunday, begging her to come to Witham where it was dry. My grandmother kept those letters too, and answered each one with news of the tides."
+   ],
+   [
+    "Afterword",
+    "The shoeboxes now live in the village museum, catalogued and kept in a dry room above the old school. Visitors can ask to read them on the first Saturday of every month.",
+    "I am grateful to the archivist for her patience, to for lending us the photographs, and to my mother, who remembered more than she ever admitted to anyone."
+   ]
+  ],
+  "forbidden": [
+   "Ashcombe",
+   "Gideon",
+   "Brandywine",
+   "syndicate",
+   "customs men",
+   "Quillfeather",
+   "Reader's report",
+   "orangery",
+   "Orangery",
+   "placeholder",
+   "Thistlewood"
+  ]
+ },
+ "v_marked": {
+  "pages": [
+   [
+    "The Saltmarsh Letters",
+    "A Family Memoir of the Essex Coast",
+    "Hannah Pell"
+   ],
+   [
+    "Chapter One: The House on the Sea Wall",
+    "My grandmother's house stood on the sea wall at Tollesbury, a tarred weatherboard cottage with a green door and a kitchen that smelled of paraffin and bread. From its upper window you could watch the tide crawl over the saltings twice a day.",
+    "She kept every letter she ever received in shoeboxes under the stairs, sorted by year and tied with garden twine. When she died we found forty-one boxes, and in the last of them a bundle addressed to a sister none of us had ever heard of.",
+    "It took my mother and me most of a winter to read them all, with help from my cousin Gideon Ashcombe, who knew every boat on the river. What follows is the story they told, pieced together over pots of tea at the kitchen table while the wind rattled the window frames."
+   ],
+   [
+    "The sea wall at Tollesbury, with the sail lofts behind, drawn by my mother in 1952.",
+    "The letters began in the spring of 1946, when the oyster smacks were being refitted after the war and the village was full of men looking for work on the water."
+   ],
+   [
+    "Chapter Two: The Winter of the Great Tide",
+    "In January 1953 the great tide came over the wall in the night. My grandmother woke to water on the stairs, and it was my uncle Gideon Ashcombe who rowed down the lane at dawn to fetch her and the dog out through the bedroom window.",
+    "For years afterwards nobody in the family would talk about the boat he used that night, which belonged to the Brandywine syndicate and had not been his to take; the customs men came asking about its cargo twice before the summer was out.",
+    "When the water went down the cottage was ruined to the height of the mantelpiece. The letters survived only because they lived under the stairs, on the one shelf the tide did not reach."
+   ],
+   [
+    "Reader's report (delete before sending)",
+    "Quillfeather notes for the author: the second chapter names living relatives and should be checked with the family before the memoir is printed for the village archive.",
+    "Please confirm the date of the flood and the spelling of every boat name. The Quillfeather office will need the corrected file by the end of the month."
+   ],
+   [
+    "Chapter Three: The Orangery",
+    "The orangery draft: after the flood my grandmother moved inland to her sister's house in Witham, where an old orangery leaned against the south wall and the vines had long since died.",
+    "This orangery paragraph is a placeholder until my mother checks the dates in the letters."
+   ],
+   [
+    "Afterword",
+    "The shoeboxes now live in the village museum, catalogued and kept in a dry room above the old school. Visitors can ask to read them on the first Saturday of every month.",
+    "I am grateful to the archivist for her patience, to Gideon Ashcombe for lending us the photographs, and to my mother, who remembered more than she ever admitted to anyone."
+   ]
+  ],
+  "forbidden": [
+   "Back to the Water",
+   "boathouse"
+  ]
+ }
+}
