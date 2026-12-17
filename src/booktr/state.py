@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 import re
 import shutil
@@ -15,6 +16,8 @@ import uuid
 from pathlib import Path
 
 from .config import app_dir
+
+log = logging.getLogger(__name__)
 
 
 def jobs_base_dir() -> Path:
@@ -138,6 +141,35 @@ class Job:
     @property
     def source_pdf(self) -> Path:
         return self.dir / "source.pdf"
+
+    def normalize_source_pdf(self) -> bool:
+        """Keep only the book in a source.pdf copied before junk stripping and unwrapping.
+
+        Jobs started by v0.3.0 hold the download as it was: bytes before the
+        %PDF- header or a portfolio/cover sheet wrapping the book. Resuming
+        such a job reads the same book a fresh pick of the file would.
+        """
+        path = self.source_pdf
+        if not path.is_file():
+            return False
+        from .engine.attachments import attached_book
+
+        with path.open('rb') as stream:
+            offset = _pdf_header_offset(stream.read(PDF_HEADER_WINDOW))
+        data = path.read_bytes()[offset:] if offset else None
+        book = attached_book(path if data is None else data)
+        if book is not None:
+            data = book[0]
+        if data is None:
+            return False
+        log.info("Normalizing the source PDF of a job from an older version")
+        temporary = self.dir / f'.source-{uuid.uuid4().hex}.tmp'
+        try:
+            temporary.write_bytes(data)
+            os.replace(temporary, path)
+        finally:
+            temporary.unlink(missing_ok=True)
+        return True
 
     # ---- artefakty fází -------------------------------------------------------
     def exists(self, name: str) -> bool:

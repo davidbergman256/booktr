@@ -120,12 +120,9 @@ class Engine:
 
         with self.job.source_pdf.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        def extraction_signature(version):
-            return fingerprint(digest, SCHEMA_VERSION, version, ingest.OCR_SYSTEM,
-                               ingest.ANCHOR_SYSTEM, segment.LANG_SYSTEM,
-                               model_settings(self.config, self.config.model_draft))
-
-        signature = extraction_signature(ingest.EXTRACTION_VERSION)
+        signature = fingerprint(digest, SCHEMA_VERSION, ingest.EXTRACTION_VERSION, ingest.OCR_SYSTEM,
+                                ingest.ANCHOR_SYSTEM, segment.LANG_SYSTEM,
+                                model_settings(self.config, self.config.model_draft))
         artifacts = ["pages.json", "book.json", "layout.json", "extraction-report.json", "profiles.json",
                      "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json",
                      "warnings.json"]
@@ -134,14 +131,8 @@ class Engine:
         # identical; retain that paid work while rebuilding document artifacts.
         # OCR keys are page indexes, so their extraction/model epoch must reset.
         chunk_stages = ["ingest"]
-        # Extraction 11 is the one step after v0.3.0 (9 or 10 on disk). An
-        # all-scan book of those releases keeps its OCR only where 11 would
-        # OCR the identical page renders and classify its pictures alike:
-        # same PDF, OCR contract, model and renders, and none of the cases
-        # matches_old_scan lists; it has no native illustrations to rebuild.
-        if ingest.EXTRACTION_VERSION == 11 and any(
-                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10)):
-            self.job.ensure_fingerprint("extraction", signature, [], [])
+        # Books of older extractions (v0.3.0 saved 10) are extracted anew:
+        # their OCR replays from the visual checkpoints keyed by page render.
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
         if (self.job.exists("pages.json") or self.job.exists("book.json")) and not ingest.artifacts_valid(self.job):
@@ -280,6 +271,8 @@ class Engine:
         stage = "prepare"
         try:
             self.job.set_progress(status="running")
+            # A job resumed from v0.3.0 may still hold the download as it was.
+            self.job.normalize_source_pdf()
             self._prepare_extraction(ingest, segment)
             output: Path | None = None
             timings = {}

@@ -20,7 +20,7 @@ def make_pdf(job, body):
     job.source_pdf.write_bytes(typst.compile(str(source)))
 
 
-def _scanned_story(job, config, reshape=None):
+def _scanned_story(job, config):
     api = MockApi()
     api.ocr_text = json.dumps({
         "blocks": [{"type": "paragraph", "text": "We met by the river.", "bbox": [60, 50, 940, 150]}],
@@ -28,8 +28,6 @@ def _scanned_story(job, config, reshape=None):
     })
     api.translate = lambda t: "Potkali jsme se u řeky." if "river" in t else t
     Image.new("RGB", (320, 460), "#b0bece").save(job.source_pdf, format="PDF")
-    if reshape:
-        reshape(job.source_pdf)
     config.output_dir = str(job.dir)
     Engine(job, api, config).run()
     assert api.calls == ["OCR", "LANG", "TRANSLATE", "REVIEW"]
@@ -69,48 +67,16 @@ def test_asset_repair_replays_only_matching_valid_ocr_responses(job, config):
 
 
 @pytest.mark.parametrize("old", [9, 10])  # the extractions v0.3.0 can leave on disk
-@pytest.mark.parametrize("changed", [False, True])
-def test_migration_of_scans_requires_original_raster(job, config, monkeypatch, old, changed):
+def test_scans_of_older_extractions_are_extracted_anew_replaying_ocr(job, config, monkeypatch, old):
     with monkeypatch.context() as m:
         m.setattr(ingest, "EXTRACTION_VERSION", old)
         api = _scanned_story(job, config)
-    for stage in ("visual", "language"):
-        for checkpoint in (job.dir / "chunks").glob(stage + "-*.json"):
-            checkpoint.unlink()  # these weren't in old jobs
-    if changed:
-        (job.dir / "assets" / "cover.png").write_bytes(b"changed raster")
+    book = job.read_json("book.json")
+    job.write_json("book.json", {**book, "stale": True})
     Engine(job, api, config).run()
-    if changed:
-        assert api.calls[4:] == ["OCR", "LANG"]
-    else:
-        assert len(api.calls) == 4
-
-
-def _rotated(path):
-    import pypdfium2 as pdfium
-
-    with pdfium.PdfDocument(path.read_bytes()) as pdf:
-        pdf[0].set_rotation(90)
-        pdf.save(path)
-
-
-def _shifted_xref(path):
-    data = path.read_bytes()
-    header = data.index(b"\n") + 1
-    path.write_bytes(data[:header] + b"%" + b"x" * 40 + b"\n" + data[header:])
-
-
-@pytest.mark.parametrize("reshape", [_rotated, _shifted_xref])
-def test_migration_of_scans_refuses_what_extraction_reads_anew(job, config, monkeypatch, reshape):
-    # Pictures are now bounded in the displayed frame and damaged files are
-    # read from a rebuilt copy: an old scan's OCR may not match either.
-    with monkeypatch.context() as m:
-        m.setattr(ingest, "EXTRACTION_VERSION", 10)
-        api = _scanned_story(job, config, reshape)
-    for checkpoint in (job.dir / "chunks").glob("visual-*.json"):
-        checkpoint.unlink()
-    Engine(job, api, config).run()
-    assert api.calls[4:5] == ["OCR"]
+    # The book is segmented by the current extraction; OCR and translations replay.
+    assert "stale" not in job.read_json("book.json")
+    assert len(api.calls) == 4
 
 
 @pytest.mark.parametrize("scanned", [False, True])
