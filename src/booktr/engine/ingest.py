@@ -327,7 +327,7 @@ def _flatten_text_annotations(pdfium, source, annotations: dict[int, list[dict]]
     if not pages:
         return None
     text_fields = (raw.FPDF_FORMFIELD_TEXTFIELD, raw.FPDF_FORMFIELD_COMBOBOX, raw.FPDF_FORMFIELD_LISTBOX)
-    pdf = pdfium.PdfDocument(str(source))
+    pdf = pdfium.PdfDocument(source if isinstance(source, bytes) else str(source))
     try:
         if pdf.get_formtype() != raw.FORMTYPE_NONE:
             # Generates missing field appearances; field types need the form.
@@ -1439,6 +1439,29 @@ def _visual_request(engine, system, request, png, parse, *, retry=""):
         return result
 
 
+def _without_security(pdf) -> bytes | None:
+    """A decrypted copy of an encrypted PDF that opened without a password, else None.
+
+    Owner-password ("restricted", no copy/print) books open in every reader;
+    the permission flags are advisory. Tools that ignore the encryption often
+    append clear-text strings (document info, link annotations) in an
+    incremental update. pdfminer then AES-decrypts those as well and fails
+    ("Invalid IV size") or returns random bytes, while PDFium tolerates them.
+    Let PDFium write one decrypted copy that both readers share.
+    """
+    import pypdfium2.raw as raw
+
+    if raw.FPDF_GetSecurityHandlerRevision(pdf.raw) == -1:
+        return None
+    buffer = io.BytesIO()
+    try:
+        pdf.save(buffer, flags=raw.FPDF_REMOVE_SECURITY)
+    except Exception:  # noqa: BLE001 - keep reading the encrypted original
+        log.warning("Could not write a decrypted copy of the source PDF")
+        return None
+    return buffer.getvalue()
+
+
 def _open_error(exc: Exception) -> BookTrError:
     """Explain why the source PDF cannot be opened; a password lock is not a broken file."""
     err_code = getattr(exc, "err_code", None)
@@ -1461,7 +1484,14 @@ def run(engine):
         import pypdfium2 as pdfium
 
         pdf = pdfium.PdfDocument(str(job.source_pdf))
-        layout_pdf = pdfplumber.open(job.source_pdf)
+        source = job.source_pdf
+        decrypted = _without_security(pdf)
+        if decrypted is not None:
+            pdf.close()
+            pdf = None
+            pdf = pdfium.PdfDocument(decrypted)
+            source = decrypted
+        layout_pdf = pdfplumber.open(io.BytesIO(source) if isinstance(source, bytes) else source)
     except Exception as exc:
         if pdf is not None:
             pdf.close()
@@ -1479,7 +1509,7 @@ def run(engine):
     try:
         annotations = _note_annotations(layout_pdf)
         annotation_boxes: dict[int, list[list[float]]] = {}
-        flattened = _flatten_text_annotations(pdfium, job.source_pdf, annotations)
+        flattened = _flatten_text_annotations(pdfium, source, annotations)
         if flattened:
             # Read, render and crop the page as displayed, with annotation and
             # form-field prose; note links stay resolved from the original.

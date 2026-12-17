@@ -833,6 +833,33 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     return merged
 
 
+# A chapter label or number ("CHAPTER ONE", "Part 2", "XIV") is a heading of
+# its own even when the title below it is set in the same type.
+_HEADING_LABEL = re.compile(
+    r"(?:chapter|part|book|section|volume|act|kapitola|\u010d\u00e1st|d\u00edl|kapitel|chapitre|capitolo"
+    r"|cap[i\u00ed]tulo|\u0433\u043b\u0430\u0432\u0430|rozdzia[\u0142l]|fejezet|hoofdstuk)\b.*|.*\d.*|[IVXLCDM]+\.?",
+    re.IGNORECASE | re.DOTALL)
+
+
+def _wrapped_title(previous: dict, line: dict, frame: float) -> bool:
+    """Whether a heading line is a title wrapped from the heading line above.
+
+    A typesetter breaks a title only because the next word did not fit:
+    the first word of the continuation plus a space would overrun the text
+    frame after the previous line. A short title above an author line or a
+    subtitle leaves room for that word and stays a separate heading.
+    """
+    first = []
+    for char in line["chars"]:
+        if char["text"].isspace():
+            break
+        first.append(char)
+    if not first:
+        return False
+    word = max(c["x1"] for c in first) - min(c["x0"] for c in first)
+    return previous["x1"] - previous["x0"] + line["size"] * .25 + word > frame
+
+
 def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
     """A body-size number alone above or below all text in the outer tenth.
 
@@ -1096,6 +1123,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                                    else statistics.median(starts))
                 right_edges[column] = statistics.median(line["x1"] for line, _ in body
                                                         if line.get("column") == column)
+    # Width a heading line may fill: the widest text on the page, but never
+    # less than an ordinary text frame (a title page holds only short lines).
+    frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
     blocks: list[dict] = []
     previous = None
     opens_indented, indented_starts = None, 0
@@ -1142,7 +1172,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             title_line = (heading and previous and blocks and blocks[current]["type"] == "heading"
                           and abs(line["size"] - previous["size"]) < line["size"] * .05
                           and 0 < gap <= line["size"] * 1.5
-                          and len(blocks[current]["text"].split()) >= 4
+                          and (len(blocks[current]["text"].split()) >= 4
+                               # A shorter title ("The Lighthouse Keeper's" /
+                               # "Daughter") wraps only for lack of room.
+                               or (len(blocks[current]["text"].split()) >= 2
+                                   and not _HEADING_LABEL.fullmatch(blocks[current]["text"].strip())
+                                   and not _HEADING_LABEL.fullmatch(text.strip())
+                                   and _wrapped_title(previous, line, frame)))
                           and not blocks[current]["text"].rstrip().endswith((".", "!", "?")))
             new = not title_line and (
                 not blocks or heading or blocks[current]["type"] == "heading"
