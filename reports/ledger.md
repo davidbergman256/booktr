@@ -28,3 +28,16 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 
 ## Markers
 - FIXED added for 01-tiled-raster-scan, 02-tiled-scan-per-line, and 04-scan-good-hidden-ocr (04 was merged earlier but never marked; it passes on tip 79daf0a).
+
+## 33-annotation-form-text — ca61997afffa6fbbcdcf9824ce2c57ad62c1eb2a
+- Root cause: ingest.run read only the page content stream (pdfium get_text_bounded, pdfplumber chars; renders had no form environment), so FreeText (typewriter) annotations and filled AcroForm field values living in annotation appearance streams were never extracted or drawn; visible paragraphs were dropped with success reported, and annotation-only pages hit bad_pdf "No readable text". Latent: _vector_images used form-space bounds for paths nested in form XObjects.
+- Files: src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_annotation_text.py
+- Behaviour change: when FreeText/Widget annotations exist, a pdfium copy keeps only visible FreeText and text/combo/list fields, is flattened (FLAT_NORMALDISPLAY) and used for text, OCR renders, covers and crops (footnote links still resolved from the original); annotation boxes are excluded from vector-illustration export; nested path bounds mapped to page space; EXTRACTION_VERSION 11 -> 12 (v9 all-scan migration accepts 12 but refuses pages with FreeText/Widget annots).
+- Integrated cleanly on 79daf0a; pytest 376 passed/24 skipped, smoke OK, case 33 OK, gate 4/4.
+
+## 35-overprint-fake-bold — 58a69a058d138b48ba8d4cc7bd3dd4d06e469511
+- Root cause: ingest.run passed raw pdfplumber chars into document.extract_oriented_layout/extract_layout; overprinted glyph copies (fake bold ~0.3 pt right, drop shadows ~1.5-2.2 pt right/down) were grouped onto one baseline by _lines, sorted by x0 and interleaved with no gap, producing letter salad ("CCChhhaaapppttteeerrr") that was translated and reported as success.
+- Files: src/booktr/engine/document.py, tests/test_overprint.py
+- Behaviour change: new document.without_overprints() runs at the top of extract_layout (so also every oriented group, in the upright frame); keeps the topmost copy and drops a same-text/same-size glyph on the same baseline within 0.6 advance or on a baseline within 0.3 em and one advance; genuine "ll"/"ee" and next-line repeats stay. EXTRACTION_VERSION unchanged.
+- Integrated cleanly on ca61997; pytest 378 passed/24 skipped, smoke OK, case 35 OK, gate 5/5 (01, 02, 04, 06, 33).
+- Harness note: regress.py's docstring advertises --gate but argparse rejects it; gate is the default, run without the flag.

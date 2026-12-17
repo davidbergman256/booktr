@@ -106,7 +106,9 @@ if report.get("success"):
         text = "\n".join(p.get_text() for p in doc)
         if "(cid:" in text or GARBAGE.search(text.replace("\n", " ").replace("\t", " ")):
             problems.append("output PDF contains undecodable glyph garbage")
-        flat = norm(text)
+        # --mock pseudo (case.json) appends "š" to every Latin word of the
+        # "CZ: <English>" mock translation; compare the underlying words.
+        flat = norm(text.replace("š", "") if report.get("mock") == "pseudo" else text)
         for page_no in expected["native_pages"]:
             for block in expected["pages"][page_no - 1]:
                 if block["kind"] != "para":
