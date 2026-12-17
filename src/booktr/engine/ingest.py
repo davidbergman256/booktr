@@ -53,7 +53,11 @@ log = logging.getLogger("booktr.ingest")
 # 25: pdfTeX's filled footnote rule and Word's text-wide continuation rule
 #     separate notes; ‖ ¶ # are note labels; raised markers whose notes are
 #     printed on a later page (endnotes) link to them.
-EXTRACTION_VERSION = 25
+# 26: visible native text painted over a picture keeps the page native: a
+#     page-sized picture under prose (paper texture, picture-book art), a
+#     plate with its caption beside it, a map with live labels; washed-out
+#     pictures under prose (Word watermarks) are not reproduced.
+EXTRACTION_VERSION = 26
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -525,6 +529,8 @@ def _shading_strip(picture) -> bool:
 
 
 def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
+    import ctypes
+
     import pypdfium2.raw as raw
     from PIL import Image
 
@@ -574,6 +580,8 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
         coverage = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) / (width * height)
         assets.append({"id": ident, "path": relative, "source_page": page_no,
                        "bbox": bbox, "role": "scan_background" if coverage > .85 else "illustration"})
+        # Transient for run(): where the picture is in painting order.
+        assets[-1]["object"] = ctypes.cast(obj.raw, ctypes.c_void_p).value
         try:
             # Transient hint for run(): 1-bit scans and image masks (CCITT,
             # JBIG2) are printed text in a PDF without a text layer.
@@ -582,6 +590,91 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
         except Exception:
             pass
     return assets
+
+
+# Visible glyphs painted over a picture that make it a page background rather
+# than a scan or a labelled figure: running prose, not a few map labels.
+BACKGROUND_TEXT_CHARS = 2 * MIN_TEXT_CHARS
+
+
+def _painted_text(page, rasters: list[dict], objects: dict[str, int]) -> dict[str, tuple[int, int, int]]:
+    """Per raster id: (visible body glyphs painted over it, glyphs it hides, visible body glyphs beside it).
+
+    Live text printed after a picture (labels on a map, a caption inside its
+    frame, prose over paper texture) is what a reader sees. Scanner and OCR
+    software hide their text layer instead: render mode 3, fully transparent
+    fill, or painted before the page image so the image covers it. Visible
+    glyphs in the top and bottom margins (folios, licence stamps) not counted.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    order: dict[int, int] = {}
+
+    def walk(parent, count, get, depth):
+        for i in range(count(parent)):
+            obj = get(parent, i)
+            if not obj:
+                continue
+            order[ctypes.cast(obj, ctypes.c_void_p).value] = len(order)
+            if depth < 15 and raw.FPDFPageObj_GetType(obj) == raw.FPDF_PAGEOBJ_FORM:
+                walk(obj, raw.FPDFFormObj_CountObjects, raw.FPDFFormObj_GetObject, depth + 1)
+
+    walk(page.raw, raw.FPDFPage_CountObjects, raw.FPDFPage_GetObject, 1)
+    placed = [(asset, order.get(objects.get(asset["id"]))) for asset in rasters]
+    placed = [(asset, rank) for asset, rank in placed if rank is not None]
+    counts = {asset["id"]: [0, 0, 0] for asset, _ in placed}
+    height = page.get_size()[1]
+    if not placed:
+        return {}
+    stroked = (raw.FPDF_TEXTRENDERMODE_STROKE, raw.FPDF_TEXTRENDERMODE_STROKE_CLIP)
+    text_page = page.get_textpage()
+    try:
+        for i in range(text_page.count_chars()):
+            obj = raw.FPDFText_GetTextObject(text_page.raw, i)
+            if not obj or chr(raw.FPDFText_GetUnicode(text_page.raw, i) or 32).isspace():
+                continue
+            box = _display_box(page, *text_page.get_charbox(i))
+            x, y = (box[0] + box[2]) / 2, (box[1] + box[3]) / 2
+            mode = raw.FPDFTextObj_GetTextRenderMode(obj)
+            visible = mode not in (raw.FPDF_TEXTRENDERMODE_INVISIBLE, raw.FPDF_TEXTRENDERMODE_CLIP)
+            if visible:
+                r, g, b, a = (ctypes.c_uint() for _ in range(4))
+                color = raw.FPDFPageObj_GetStrokeColor if mode in stroked else raw.FPDFPageObj_GetFillColor
+                if color(obj, r, g, b, a):
+                    visible = a.value > 0
+            rank = order.get(ctypes.cast(obj, ctypes.c_void_p).value, -1)
+            body = height * .085 < y < height * .94
+            for asset, under in placed:
+                if not (asset["bbox"][0] <= x <= asset["bbox"][2] and asset["bbox"][1] <= y <= asset["bbox"][3]):
+                    counts[asset["id"]][2] += visible and body
+                elif not visible or rank < under:
+                    counts[asset["id"]][1] += 1
+                else:
+                    counts[asset["id"]][0] += body
+    finally:
+        text_page.close()
+    return {ident: tuple(count) for ident, count in counts.items()}
+
+
+def _faint(path: Path) -> bool:
+    """A flat or washed-out picture: paper texture, a tint, a Word watermark."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as picture:
+            sample = picture.convert("L").resize((64, 64), Image.Resampling.BOX)
+    except (OSError, ValueError):
+        return False
+    histogram = sample.histogram()
+    seen, median = 0, 0
+    for median, count in enumerate(histogram):
+        seen += count
+        if seen * 2 >= 64 * 64:
+            break
+    far = sum(count for value, count in enumerate(histogram) if abs(value - median) > 32)
+    return far < .1 * 64 * 64
 
 
 def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
@@ -1438,6 +1531,7 @@ def run(engine):
                     text_page.close()
                 assets = _extract_images(page, index + 1, job.dir)
                 bilevel = {asset["id"] for asset in assets if asset.pop("bilevel", False)}
+                objects = {asset["id"]: asset.pop("object") for asset in assets}
                 rasters = list(assets)
                 if (len(assets) > 1 and not any(a["role"] == "scan_background" for a in assets)
                         and _union_coverage([a["bbox"] for a in assets], width, height) > .85):
@@ -1452,6 +1546,35 @@ def run(engine):
                                               [a["bbox"] for a in assets] + annotation_boxes.get(index, [])))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
                             "width": width, "height": height, "images": assets, "cover": None}
+                painted = _painted_text(page, rasters, objects) if text.strip() else {}
+                # Pictures that visible native text proves are not a scan.
+                # Faint ones under prose are page decoration, never printed.
+                settled: set[str] = set()
+                decoration: set[str] = set()
+                for asset in rasters:
+                    box = asset["bbox"]
+                    over, hidden, beside = painted.get(asset["id"], (0, 0, 0))
+                    if hidden or (box[2] - box[0]) * (box[3] - box[1]) < width * height * .35:
+                        continue
+                    if over >= BACKGROUND_TEXT_CHARS and (asset["role"] == "scan_background"
+                                                          or beside >= MIN_TEXT_CHARS):
+                        # Prose printed over a page-sized picture (paper
+                        # texture, picture-book art) or a large figure.
+                        settled.add(asset["id"])
+                    elif asset["role"] == "scan_background" and not over and len(rasters) == 1:
+                        # A full-page plate with its own native caption beside it.
+                        outside = without_running_margins(
+                            reader_page(layout_pdf.pages[index], page, oc_states).chars, height, repeated_margins)
+                        if sum(1 for c in outside if c["text"].strip() and not (
+                                box[0] <= (c["x0"] + c["x1"]) / 2 <= box[2]
+                                and box[1] <= (c["top"] + c["bottom"]) / 2 <= box[3])) >= 10:
+                            settled.add(asset["id"])
+                for asset in rasters:
+                    over, hidden, _ = painted.get(asset["id"], (0, 0, 0))
+                    if not hidden and over >= BACKGROUND_TEXT_CHARS and _faint(job.dir / asset["path"]):
+                        decoration.add(asset["id"])
+                    if asset["id"] in settled:
+                        asset["role"] = "illustration"
                 full_scan = any(asset.get("role") == "scan_background" for asset in assets)
                 if index == 0 and assets and (not text.strip() or full_scan):
                     cover_path = "assets/cover.png"
@@ -1459,19 +1582,22 @@ def run(engine):
                     metadata["cover"] = {"id": "cover", "path": cover_path, "source_page": 1}
                 large_partial_scan = any(
                     (asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
-                    >= width * height * .35 for asset in assets
+                    >= width * height * .35 for asset in assets if asset["id"] not in settled
                 )
                 if large_partial_scan and not full_scan and text.strip():
                     # A large illustration between native paragraphs is not a
                     # scanned page. A hidden text layer *over* it may be one.
                     chars = reader_page(layout_pdf.pages[index], page, oc_states).chars
                     def covers_text(asset):
+                        over, hidden, beside = painted.get(asset["id"], (0, 0, 0))
+                        if over > hidden and beside >= MIN_TEXT_CHARS:
+                            return False  # live labels or a caption printed on a figure
                         x0, y0, x1, y1 = asset["bbox"]
                         return any(x0 < c["x0"] < x1 and y0 < (c["top"] + c["bottom"]) / 2 < y1
                                    and c["text"].strip() for c in chars)
                     large_partial_scan = any(
                         (a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1])
-                        >= width * height * .35 and covers_text(a) for a in assets
+                        >= width * height * .35 and covers_text(a) for a in assets if a["id"] not in settled
                     ) or not any(height * .085 < c["top"] < height * .94 and c["text"].strip()
                                  for c in chars)
                 if not full_scan and not large_partial_scan and text.strip():
@@ -1488,7 +1614,7 @@ def run(engine):
                 elif large_partial_scan:
                     for asset in assets:
                         if ((asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
-                                >= width * height * .35):
+                                >= width * height * .35 and asset["id"] not in settled):
                             asset["role"] = "scan_background"
                 if scanned_document and assets and not full_scan:
                     # Sparse scanned pages (title, copyright line, dedication)
@@ -1556,6 +1682,9 @@ def run(engine):
                         continue
                 native = native_narration or not (full_scan or large_partial_scan or undecodable)
                 if native:
+                    for asset in assets:
+                        if asset["id"] in decoration:
+                            asset["role"] = "scan_background"  # not reproduced
                     pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
                     chars = native_chars if narration_only else without_running_margins(
                         with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
@@ -1648,9 +1777,21 @@ def run(engine):
     results = engine.run_chunks("ingest", items, ocr)
     pages = [results[f"p{index:04d}"] for index in range(total)]
     linked = _link_endnotes(pages)
+    # A Word watermark repeats on every page, but a figure may cover it where
+    # no prose does. The same picture in the same place as decoration found
+    # under prose on another digital page is decoration too.
+    native_pages = {id(page) for page in pages if page.get("anchor_repair") or not page.get("ocr_image")}
+    decorations = [(asset["bbox"], _asset_hash(job.dir / asset["path"])) for page in pages
+                   if id(page) in native_pages for asset in page["images"] if asset["role"] == "scan_background"]
     last_note = None
     for index, page in enumerate(pages):
         changed = index in linked
+        for asset in page["images"] if decorations and id(page) in native_pages else []:
+            if asset["role"] == "illustration" and any(
+                    all(abs(a - b) <= 2 for a, b in zip(asset["bbox"], box))
+                    and digest == _asset_hash(job.dir / asset["path"]) for box, digest in decorations):
+                asset["role"] = "scan_background"  # not reproduced
+                changed = True
         if page.get("cover") and (page["blocks"] or page["footnotes"]):
             page["cover"] = None
             changed = True
