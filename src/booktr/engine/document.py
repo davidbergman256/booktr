@@ -59,7 +59,7 @@ def _column_gutter(lines: list[dict], width: float, body_size: float) -> tuple[f
     """
     rows = [[(c["x0"], c["x1"]) for c in line["chars"] if c["text"].strip()] for line in lines]
     rows = [row for row in rows if row]
-    if len(rows) < 8 or width <= 0:
+    if len(rows) < 4 or width <= 0:
         return None
     strip = max(6.0, body_size * .8)
     best = None
@@ -461,7 +461,6 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         else:
             # A wrapped title continues the previous heading line.
             title_line = (heading and previous and blocks and blocks[current]["type"] == "heading"
-                          and column == previous.get("column")
                           and abs(line["size"] - previous["size"]) < line["size"] * .05
                           and 0 < gap <= line["size"] * 1.5)
             new = not title_line and (
