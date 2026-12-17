@@ -1,0 +1,11 @@
+appvenv/
+toolsvenv/
+integ/
+snaps/
+integ.lock/
+integ-validated-tip
+pusher.log
+corpus/*/regress-*/
+corpus/*/fix-i*/
+corpus/*/runs/
+__pycache__/

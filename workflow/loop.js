@@ -19,8 +19,12 @@ const REPO = A.REPO
 const VPY = A.VPY
 const TPY = A.TPY
 if (!S || !REPO || !VPY || !TPY) throw new Error('pass args {S, REPO, VPY, TPY, skip?: [...ids], refix?: [{id, reason}]}')
-const MAX_LOOPS = 80
-const LANES = 12
+// Cloud box: agent() runs at most 2 at a time per workflow, so the seeds can be split over
+// several concurrent workflows (args.seeds = [from, to] 1-based, args.fprefix for follow-up ids,
+// args.maxLoops per workflow). args.final=false skips Sweep/Review; args.finalOnly runs only them.
+const MAX_LOOPS = A.maxLoops || 80
+const LANES = A.lanes || 12
+const FPREFIX = A.fprefix || 'F'
 const MAX_ITERS = 3
 const TRAILER = 'Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>'
 
@@ -87,8 +91,11 @@ const SEEDS = [
 ]
 
 const SKIP = new Set(A.skip || [])
-const queue = SEEDS.map((s, i) => ({ id: String(i + 1).padStart(2, '0') + '-' + s[0], slug: s[0], theme: s[1] })).filter(q => !SKIP.has(q.id))
-const seenSlugs = new Set(queue.map(q => q.slug))
+const [SFROM, STO] = A.seeds || [1, SEEDS.length]
+const queue = A.finalOnly ? [] : SEEDS.map((s, i) => ({ n: i + 1, id: String(i + 1).padStart(2, '0') + '-' + s[0], slug: s[0], theme: s[1] }))
+  .filter(q => !SKIP.has(q.id) && q.n >= SFROM && q.n <= STO)
+// slugs of ALL seeds count as seen, so follow-ups never duplicate a seed run by a sibling workflow
+const seenSlugs = new Set(SEEDS.map(s => s[0]).concat(A.seenSlugs || []))
 let started = 0
 let followCount = 0
 const outcomes = []
@@ -96,7 +103,7 @@ const outcomes = []
 const COMMON = `
 CONTEXT
 - Product: BookTr, a Windows desktop app (BookTr.exe, embedded Python 3.12 runtime, bundled Typst, data under %APPDATA%\\BookTr) that translates English PDF books into Czech PDFs for a non-technical user (the owner's mom). ONLY the Windows app matters: ignore macOS launcher/build files. The translation engine in src/booktr is what the Windows app ships.
-- Open GitHub issue #2 (gh issue view 2 in ${REPO}): tiled image-only PDFs skip OCR and falsely report success; the issue's "Expected behavior / regression checks" section is the quality bar for everyone (no false success, OCR tiled scans, intact illustrations, keep first page, preserve mixed scripts, diagnostics for HTTP 400).
+- Open GitHub issue #2 (read it with: gh api repos/davidbergman256/booktr/issues/2 --jq .body; only gh api works on this box): tiled image-only PDFs skip OCR and falsely report success; the issue's "Expected behavior / regression checks" section is the quality bar for everyone (no false success, OCR tiled scans, intact illustrations, keep first page, preserve mixed scripts, diagnostics for HTTP 400).
 - Integration branch: claude/pdf-hardening (its working tree is ${S}/integ — NEVER edit or run git commands that modify ${S}/integ or ${REPO} unless you are the integrator).
 - Offline harness (no network, mock OpenAI that routes by prompt tag): 
     Environment for all harness commands (run this export first in every shell): export HARDEN_DIR=${S} BOOKTR_REPO=${REPO} BOOKTR_PY=${VPY} TOOLS_PY=${TPY}
@@ -109,7 +116,8 @@ CONTEXT
        Mock semantics (normal): TRANSLATE returns "CZ: <source paragraph>" so every translated paragraph in the output PDF starts with "CZ:"; OCR returns
        "Scanned paragraph number N recovered by OCR." unless --ocr-truth gives a JSON list of page strings (round-robin).
     ${S}/harness/regress.py SNAP_DIR [--gate|--all|--only ID,..]  -> corpus regression gate (see its docstring).
-- PDF crafting tools: ${TPY} has reportlab, pikepdf, pymupdf (import pymupdf), fpdf2, pypdf, pillow, pdfplumber, fonttools. The app venv is ${VPY} (no reportlab there). System fonts are in /System/Library/Fonts and /Library/Fonts.
+- PDF crafting tools: ${TPY} has reportlab, pikepdf, pymupdf (import pymupdf), fpdf2, pypdf, pillow, pdfplumber, fonttools. The app venv is ${VPY} (no reportlab there). This is a Linux cloud box: system fonts are under /usr/share/fonts/truetype (dejavu, liberation, noto, freefont, crosextra, wqy, libreoffice); fc-list lists them. Typst is the Python package in ${VPY}. The machine has 4 CPUs shared by several agents: keep runs lean.
+- Loops run concurrently in sibling workflows; corpus ids are unique (seed number or follow-up prefix).
 - Corpus case layout: ${S}/corpus/<ID>/ with the PDF, case.json {"pdf": "<filename>", "harness_args": [...], "slow": false, "timeout": 300}, and check.py (run as \`${TPY} check.py report.json\` from that dir; exit 0 = acceptable behaviour, nonzero = failure with a printed reason). Marker files: BASELINE_PASS, FIXED.
 - Fix ledger of everything merged so far: ${S}/reports/ledger.md
 `
@@ -192,7 +200,7 @@ const INTEG_SCHEMA = {
 function huntPrompt(item) {
   return `You are a PDF HUNTER in a continuous find→fix loop hardening BookTr. Your niche: "${item.slug}" — ${item.theme}
 ${COMMON}
-YOUR JOB (case id ${item.id}, workspace ${S}/corpus/${item.id}/ — create it; write nothing outside it except a snapshot via snap.sh):
+YOUR JOB (case id ${item.id}, workspace ${S}/corpus/${item.id}/ — create it; write nothing outside it except a snapshot via snap.sh). Put harness output dirs under ${S}/corpus/${item.id}/runs/ (git-ignored). Keep committed files (PDF variants, generator, case.json, check.py, truth json) small, ideally < 5 MB each: the corpus is pushed to GitHub.
 1. Snapshot the current app: \`${S}/harness/snap.sh ${item.id}-h\`. Skim the relevant parts of the snapshot's src/booktr (engine/ingest.py, segment.py, typeset.py, publication.py, validation.py, errors.py) to understand how this niche could break it.
 2. Synthesize a realistic but ultra-niche PDF for this theme with the tools venv (synthetic generation only — do not download files from the internet). Verify the niche property actually holds by inspecting the file (pikepdf/pymupdf/pdfplumber), not by assumption. Your goal is to MINIMIZE the app's success rate: try up to 3 variants within the niche and keep the one(s) that break it worst, but stay plausible for a real document a Windows user might feed the app (Microsoft Print to PDF, Word Save-as-PDF, scanner software, phone scan apps, library e-books, academic papers).
 3. Run it through the harness (default --mock normal unless your theme names a mock mode). Inspect report.json AND the output PDF (open it with pymupdf/pdfplumber, render pages to PNG and look at them with the Read tool when layout matters).
@@ -226,12 +234,13 @@ Fix commits to integrate now (each from a fixer's branch; all are in the shared 
 ${JSON.stringify(batch.map(b => ({ loop_id: b.loop_id, commit: b.commit, branch: b.branch, root_cause: b.root_cause, summary: b.summary, files: b.files_changed })), null, 1)}
 
 Procedure (work in ${S}/integ):
-1. \`git -C ${S}/integ status\` must be clean; note the starting tip.
+0. A sibling workflow has its own integrator. Take the shared lock first: \`until mkdir ${S}/integ.lock 2>/dev/null; do sleep 20; done\` (if \`find ${S}/integ.lock -maxdepth 0 -mmin +90\` prints it, it is stale: remove it and take it). Release it with \`rm -rf ${S}/integ.lock\` as your very last step, on success AND on failure.
+1. \`git -C ${S}/integ status\` must be clean (if a previous integrator died mid cherry-pick: \`git cherry-pick --abort\` then \`git reset --hard $(cat ${S}/integ-validated-tip)\`); note the starting tip.
 2. For each commit in order: \`git -C ${S}/integ cherry-pick <sha>\`. Resolve conflicts by understanding BOTH intents (read the ledger; keep earlier merged behaviour working). If two fixes address the same root cause, keep the better one and adapt. If a commit is unsalvageable, \`git cherry-pick --abort\` and mark it merged=false with the reason.
 3. Validate the combined tip: \`cd ${S}/integ && PYTHONPATH=${S}/integ/src ${VPY} -m pytest -q\`, \`PYTHONPATH=${S}/integ/src ${VPY} tests/smoke_e2e.py\`, each batch case: \`python3 ${S}/harness/regress.py ${S}/integ --only <loop_id> --tag integ\`, and the gate: \`python3 ${S}/harness/regress.py ${S}/integ --gate --tag integ\`.
 4. If something fails, bisect within the batch: drop (git reset --hard to before it / revert) the offending commit(s) and re-validate, so the branch tip always passes pytest, smoke and the gate. A dropped commit gets merged=false with a precise reason the fixer can act on (failing test names, check.py output, conflict description).
 5. For each merged commit whose case now passes: \`touch ${S}/corpus/<loop_id>/FIXED\` and append to ${S}/reports/ledger.md: loop id, new commit sha, root cause, files, one line on behaviour change.
-6. Do not push. Do not touch ${REPO}'s own checkout. Return per-commit results, the final tip SHA, the pytest summary line and the gate summary.`
+6. Once the tip passes pytest, smoke and the gate, record it: \`git -C ${S}/integ rev-parse HEAD > ${S}/integ-validated-tip\` (a background job pushes that SHA). Do not push. Do not touch ${REPO}'s own checkout. Release the lock. Return per-commit results, the final tip SHA, the pytest summary line and the gate summary.`
 }
 
 // ---- batching integrator (single integration agent at a time) ----
@@ -309,7 +318,7 @@ async function pdfLoop(item) {
     if (!slug || seenSlugs.has(slug) || started + queue.length >= MAX_LOOPS) continue
     seenSlugs.add(slug)
     followCount++
-    queue.push({ id: 'F' + String(followCount).padStart(2, '0') + '-' + slug, slug, theme: f.theme, from: item.id })
+    queue.push({ id: FPREFIX + String(followCount).padStart(2, '0') + '-' + slug, slug, theme: f.theme, from: item.id })
   }
   if (!hunt.failures.length || hunt.check_passes_now) {
     log(`${item.id}: app handled it (baseline pass)`)
@@ -338,10 +347,12 @@ const resumed = A.refix && A.refix.length ? parallel(A.refix.map(r => async () =
   outcomes.push({ id: r.id, hunt, ...res })
 })) : Promise.resolve()
 phase('Hunt')
+if (A.finalOnly) log('finalOnly: skipping hunt/fix, straight to Sweep and Review')
 log(`${queue.length} seed niches, ${LANES} concurrent PDF loops, up to ${MAX_LOOPS} loops incl. hunter follow-ups`)
 await parallel(Array.from({ length: LANES }, () => lane))
 await resumed
 if (queue.length) log(`cap reached: ${queue.length} proposed niches not run: ${queue.map(q => q.slug).join(', ')}`)
+if (A.final === false) return { outcomes, unrun: queue.map(q => q.slug) }
 
 // ---- final sweep: whole corpus against final tip, re-fix regressions once ----
 phase('Sweep')
