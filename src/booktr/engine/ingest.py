@@ -29,178 +29,23 @@ from .legacy_encoding import has_legacy_words, looks_garbled
 from .visibility import _white, hidden_pictures, ocg_states, pdfium_text_may_hide, picture_key, reader_page
 
 log = logging.getLogger("booktr.ingest")
-# 11: text-free pages printed as raster tiles/line strips are OCR'd;
-#     tiled rasters jointly covering the page are one scan.
-# 12: visible FreeText annotations and filled text/choice form fields are
-#     read as page content (flattened copy); vector bounds in forms located.
-# 13: native text a viewer never shows (optional content switched off,
-#     clipped away, off the page, white on paper, sub-point) is not read.
-# 14: pages whose text is nearly all invisible over page-sized rasters are
-#     OCR'd from the image even when the hidden layer is off the picture.
-# 15: every image page of a PDF without any text layer is OCR'd as a scan.
-# 16: two-up landscape sheets are read one book page at a time; gutter
-#     shading strips are not exported as illustrations.
-# 17: two-column pages are read column by column; wrapped titles, column
-#     footnotes and alternating running headers are recognised.
-# 18: U+2010/soft-hyphen wraps rejoin, ligatures expand, raised folios drop.
-# 19: Type3 bitmap-font sizes come from glyph advances; pages whose text layer
-#     is mostly undecodable ((cid:N), control characters) are OCR'd.
-# 20: native Hebrew/Arabic lines are read in reading order, /ActualText
-#     clusters replace their glyphs and bidi controls are dropped.
-# 21: glyph clusters inside marked content with /ActualText (Word and
-#     LibreOffice stacked Greek/Latin diacritics) are read as that text.
-# 22: vertical (tategaki) CJK is read in columns, right to left, without
-#     its ruby; it no longer splits into one-glyph heading rows.
-# 23: symbol-font (U+F0xx), C1 cp1252, control and BOM glyph text is read as
-#     printed; zero-advance glyphs keep content order (emoji ZWJ sequences).
-# 24: heading-dense pages take prose size from the full lines between short
-#     heading runs (no false footnotes); cyclic link actions no longer stop
-#     annotation reading.
-# 25: pdfTeX's filled footnote rule and Word's text-wide continuation rule
-#     separate notes; ‖ ¶ # are note labels; raised markers whose notes are
-#     printed on a later page (endnotes) link to them.
-# 26: visible native text painted over a picture keeps the page native: a
-#     page-sized picture under prose (paper texture, picture-book art), a
-#     plate with its caption beside it, a map with live labels; washed-out
-#     pictures under prose (Word watermarks) are not reproduced.
-# 27: PDFs with damaged cross-reference data (wrong offsets, broken startxref,
-#     unreferenced incremental updates) are read from PDFium's repaired copy,
-#     page for page as viewers show them.
-# 28: lowercase roman folios (front matter), "- 7 -" and "Page 7 of 120" page
-#     numbers in the outer margin are dropped like arabic folios.
-# 29: live text over a drawn shape (Word cover/blurb panel) is read natively,
-#     not OCR'd, and the shape is not exported as a picture; centred wrapped
-#     lines (captions, dedications) stay one paragraph.
-# 30: native text is read in the visible CropBox frame: pages whose MediaBox
-#     is not at 0,0 or whose CropBox is smaller (printer's files) keep whole
-#     lines, drop slug text outside the CropBox and place pictures correctly.
-# 31: native text painted over later by an opaque rectangle or a filled
-#     Square comment (an editor's whiteout) is not read; paper-white boxes are
-#     not vector illustrations.
-# 32: fonts the PDF only names (no embedded program, no /Widths) advance by
-#     substituted standard metrics instead of stacking every glyph of a string;
-#     standard Symbol/ZapfDingbats decode through their built-in encodings
-#     (Greek letters, check marks); an indented block quote stays one paragraph.
-# 33: glyph boxes use the embedded TrueType advances of a widthless CIDFont
-#     and the unsheared extent of synthetic italic (word gaps, doubled
-#     letters); justified block quotes inset from both margins are read as
-#     paragraphs, not one paragraph per line.
-# 34: live labels of a vector diagram (box text, arrow labels beside it) stay
-#     in its picture, whose crop includes them, instead of being read as prose.
-# 35: native lines drawn glyph by glyph from right to left (an LTR line written
-#     backwards) are read in visual order, not PDFium's mirrored stream order;
-#     their running headers are recognised and dropped.
-# 36: right-aligned table columns are no two-column gutter; each native table
-#     row is its own block; a drawn cell grid or row shading behind live
-#     table text is not exported as a picture.
-# 37: diagonal (watermark/stamp) native glyphs are not read; a running header
-#     with a constant run and a varying chapter name on one baseline, and a
-#     margin line whose middle lies in the margin band, are page furniture.
-# 38: inline maths: exponents after a variable or bracket are kept as σ²/x^(…)
-#     instead of note references or plain digits, indices as X₁; a display
-#     formula (enlarged ∫/∑ or a flush-right number) is one body block in
-#     linear notation, not a heading plus stray limit/fraction paragraphs.
-# 39: a picture that is itself lines of print (an inserted scanned page under
-#     a visible licence stamp, a pasted screenshot of paragraphs) on a page
-#     with native text is OCR'd with the native text as hint, not reprinted
-#     as an English picture or dropped as decoration.
-# 40: a line that ended although the next word would have fitted ends its
-#     block (character cues, address lines); side-by-side dual dialogue is
-#     read one speech after the other; screenplay pagination ((MORE),
-#     CONTINUED, "N.", NAME (CONT'D) after (MORE)) and margin revision
-#     asterisks are dropped.
-# 41: verse (short ragged lines broken where the next word would have fitted)
-#     keeps its line breaks and indents as a "verse" block; lower-case roman
-#     numerals are no chapter headings.
-# 42: 1-bit stencil layers (MRC text, stamps, handwriting) drawn over a
-#     page-sized scan background are part of the scan, not illustrations.
-# 43: a page without a text layer whose drawings are lettering converted to
-#     outlines is OCR'd and that lettering is not reprinted; a chart drawn
-#     beside it keeps its own picture.
-# 44: horizontal Chinese/Japanese: ruby (furigana) dropped, U+3000 indents
-#     and flush-left lines after a short line start paragraphs, "第 N 页"
-#     folios dropped, paragraphs carried across page turns, CJK line joins
-#     next to curly quotes or run-in Latin words without a space.
-# 45: native Hebrew/Arabic pages: /ActualText clusters (unmapped vowel-point
-#     glyphs) no longer judged undecodable, zero-advance points kept with
-#     their span, paragraph breaks judged in a mirror on RTL pages.
-# 46: native pages set in three columns are read column by column; entries
-#     set with a hanging indent (glossary, dictionary, index) are blocks of
-#     their own; dictionary guide words in the running head are dropped.
-# 47: text fields a viewer fills from their value (no appearance stream,
-#     /NeedAppearances, or a value kept only in XFA datasets) are read with
-#     every character of that value; printed frames around form fields are
-#     not illustrations.
-# 48: a URL, digest or path wrapped by characters at a full line (or page)
-#     end is rejoined without a space; pages record whether they end in a
-#     full line, open flush left and indent paragraphs, so a paragraph goes
-#     on across a page turn whatever its next page starts with.
-# 49: optional-content layers whose /Usage /View /ViewState is OFF ("never
-#     visible" layers, print-only watermarks) are hidden like /D /OFF ones,
-#     and pictures painted only in hidden layers are no assets (no reprinted
-#     hidden figure copies, no OCR of a native page over a hidden scan).
-# 50: native glyphs covered by later opaque shapes (rounded/curved fills,
-#     thick strokes), opaque pictures and cover comments (Ink, Stamp, ...)
-#     are dropped, and such covers are not reprinted as illustrations.
-# 51: a native running head beside a folio that counts on with the pages
-#     around it (the current chapter title of a long book) is dropped.
-# 52: a shadow/echo copy of a native text run (the same letters drawn again
-#     behind it, shifted by one small vector) is read once, and a plain
-#     call-out box behind live prose is not reprinted as an illustration.
-# 53: a raised tier of metrical marks or gloss words centred over a native
-#     line reads as its own line; stacked Greek spacing accents compose.
-# 54: a lone native folio below all text in the outer tenth (Word's 12 pt
-#     footer field over smaller body type) may be up to 1.35x body size.
-# 55: a mirrored (WordArt reflection) copy of a native text run beside its
-#     upright twin is dropped; mirrored text without a twin is kept.
-# 56: a decorated (historiated) initial -- a picture or drawing whose
-#     /ActualText or tagged /Alt is the letter -- beside the opening lines of
-#     a paragraph is read as that paragraph's first letter(s), not reprinted.
-# 57: native letter-spaced (Word "Distributed") lines are read as words, and
-#     each page's leading is checked against earlier pages' leading.
-# 58: a vertical CJK text box drawn with upright glyphs in an @-font (upright
-#     ideographs and tate-chu-yoko numbers, sideways Latin words) is read as
-#     columns, and its plain frame is not reprinted as an illustration.
-# 59: a pull quote, margin note or sidebar set beside native body text in
-#     another type size is read as its own floating paragraph (no longer
-#     merged into body lines as raised letters), and a smaller-type sidebar
-#     column never continues the body paragraph.
-# 60: a CID TrueType font whose /ToUnicode maps glyph ids to themselves (or
-#     that has no Unicode reading and only a symbol cmap) is read through
-#     its embedded cmap instead of as glyph-id text or OCR.
-# 61: TeX spacing accents raised over ascenders and capitals (ď ť ľ Ž)
-#     compose with their letters instead of forming a line of accents,
-#     and neighbouring accents (Šť) are not read as a drop shadow.
-# 62: a parallel text (two languages side by side) keeps each column's
-#     paragraphs apart and marks blocks with their column; a short head
-#     repeated on every page but one of a short document is furniture.
-# 63: legacy Cyr/Greek quotations inside readable prose are decoded per
-#     word (Windows-1251, or Windows-1253 for "Greek" fonts), Greek typed
-#     in Word's Symbol font is read through the Symbol encoding, and pages
-#     left with undecodable legacy words are read by OCR.
-# 64: TeX spacing accents on the baseline ("Erd˝os") send a page to the glyph
-#     parser, which composes them; a small-type line wrapped mid-sentence
-#     ("48 (1941), ...") is no footnote; hanging-indent references in
-#     smaller type than the prose keep each entry one paragraph.
-# 65: damaged cross-reference data is repaired by a full rebuild (last
-#     definition of each object wins, as MuPDF/Acrobat do) instead of PDFium
-#     trusting stale offsets (blank pages), and objects of a crashed
-#     incremental save after the last startxref are read as viewers show them.
-# 66: a black box at the start or end of a native text line (an applied
-#     redaction) counts as part of the line, so a sentence wrapping through
-#     a redacted name is not split at a false first-line indent.
-# 67: complete PDFs joined byte by byte into one file ("copy /b a.pdf+b.pdf")
-#     are read part by part with all their pages, not only the last part
-#     that PDFium and viewers show.
-# 68: a cut-off download keeps the first lines of a content stream cut
-#     short (PDFium's repair dropped them) and flags each damaged page.
-# 69: a short recto running head (the current chapter title) that sits in
-#     the header slot of a recurring verso head is dropped as furniture.
-# 70: front-matter running heads with a lowercase roman folio ("viii
-#     PREFACE", letterspaced "x i i") are page furniture like arabic ones,
-#     and a ragged-right page's last line counts as full when it stops no
-#     shorter than the page's wrapped lines (a flush-left next page goes on).
-EXTRACTION_VERSION = 70
+# Extraction 10 shipped in v0.3.0. Extraction 11 rereads every book:
+# - OCR: tiled, striped and sparse image pages, pages whose text layer is
+#   invisible, undecodable or mis-encoded, pictures of print on native pages
+#   and lettering converted to outlines; MRC stencil layers belong to the scan;
+#   huge pages render within a pixel budget.
+# - native text: only what a viewer shows (layers, clips, covers, whiteout,
+#   watermarks, echoes, reflections), read in order (columns, two-up sheets,
+#   parallel texts, RTL, CJK, backwards lines), decoded (ActualText, symbol,
+#   legacy, CID and Type3 fonts, ligatures, accents) and grouped (verse,
+#   tables, maths, quotes, sidebars, dialogue, redactions, page turns).
+# - furniture and notes: running heads and folios, note rules, labels and
+#   endnote links.
+# - pictures: page backgrounds, panels, plates, diagram labels, initials,
+#   gutter strips and cell grids; rotated and CropBox-offset pages.
+# - files: FreeText and form-field text, XFA shells, damaged or cut-off
+#   cross-reference data, joined PDFs and per-stream crypt filters.
+EXTRACTION_VERSION = 11
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2044,17 +1889,11 @@ def _paper_path(obj) -> bool:
     return bool(painted)
 
 
-def _vector_images(page, page_no: int, directory: Path, first_index: int,
-                   raster_boxes: list[list[float]]) -> list[dict]:
-    """Retain vector illustrations, joining nearby drawing components."""
+def _drawing_boxes(page):
+    """Displayed boxes of the page's vector shapes that may be artwork."""
     import pypdfium2.raw as raw
 
     width, height = page.get_size()
-    # Gaps and sizes are judged as on a book page: a poster or banner is a
-    # scaled-up sheet, so its drawings' parts lie proportionally further apart.
-    scale = max(1.0, (width * height) ** .5 / REFERENCE_PAGE_SIDE)
-    gap = 12 * scale
-    groups: list[list[float]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
         if _paper_path(obj):
             continue  # an editor's whiteout box is invisible on the page, not artwork
@@ -2064,6 +1903,19 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
             continue  # rules, including footnote separators
         if (box[2] - box[0]) * (box[3] - box[1]) > width * height * .85:
             continue  # page background
+        yield box
+
+
+def _vector_images(page, page_no: int, directory: Path, first_index: int,
+                   raster_boxes: list[list[float]]) -> list[dict]:
+    """Retain vector illustrations, joining nearby drawing components."""
+    width, height = page.get_size()
+    # Gaps and sizes are judged as on a book page: a poster or banner is a
+    # scaled-up sheet, so its drawings' parts lie proportionally further apart.
+    scale = max(1.0, (width * height) ** .5 / REFERENCE_PAGE_SIDE)
+    gap = 12 * scale
+    groups: list[list[float]] = []
+    for box in _drawing_boxes(page):
         if any(box[0] >= b[0] and box[1] >= b[1] and box[2] <= b[2] and box[3] <= b[3]
                for b in raster_boxes):
             continue
@@ -3119,7 +2971,18 @@ def _undecodable_text_layer(pl_page, pdfium_text: str) -> bool:
 
 
 def matches_old_scan(engine, previous_signature):
-    """Older releases saved the rendered scans but no separate OCR response."""
+    """Whether an all-scan book saved at extraction 9 or 10 (up to v0.3.0) keeps its OCR.
+
+    Releases before v0.3.0 saved the rendered scans but no separate OCR
+    response (v0.3.0's are replayed from their visual checkpoints anyway).
+    Require every page OCR'd from the identical render. Refuse whatever
+    extraction 11 reads or classifies differently in a text-free PDF: form or
+    FreeText annotations, joined PDFs, damaged or cut-off cross-reference data
+    and per-stream crypt filters (now read from a rebuilt or decrypted copy),
+    hidden layers (their pictures are no page assets), rotated or offset/
+    cropped pages (pictures are bounded in the displayed frame) and drawn
+    shapes (vector pictures and outlined lettering are judged anew).
+    """
     job = engine.job
     if not job.exists("pages.json") or not job.exists("fingerprints.json"):
         return False
@@ -3137,7 +3000,7 @@ def matches_old_scan(engine, previous_signature):
         if _joined_copy(pdfium, job.source_pdf) is not None:
             return False  # older releases read only the last joined part
         with pdfium.PdfDocument(job.source_pdf) as document:
-            if len(document) != len(pages):
+            if len(document) != len(pages) or not _read_as_released(job.source_pdf, document):
                 return False
             for i, saved in enumerate(pages):
                 engine.checkpoint_wait()
@@ -3146,12 +3009,33 @@ def matches_old_scan(engine, previous_signature):
                     return False
                 page = document[i]
                 try:
-                    if _has_text_annotations(page) or (job.dir / path).read_bytes() != _render_png(page):
+                    media = tuple(page.get_mediabox())
+                    if (_has_text_annotations(page) or page.get_rotation() % 360 or media[:2] != (0, 0)
+                            or tuple(page.get_bbox()) != media or next(_drawing_boxes(page), None)
+                            or (job.dir / path).read_bytes() != _render_png(page)):
                         return False
                 finally:
                     page.close()
         return True
     except (OSError, AttributeError, ValueError, KeyError, TypeError):
+        return False
+
+
+def _read_as_released(path, document) -> bool:
+    """Whether run() reads this PDF as PDFium opens it, like v0.3.0, and shows no hidden layer."""
+    import pypdfium2.raw as raw
+
+    try:
+        if raw.FPDF_GetSecurityHandlerRevision(document.raw) >= 4:
+            with open(path, "rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+                if CRYPT_FILTER.search(data):
+                    return False  # _without_security decrypts these streams itself
+        layout_pdf = open_layout_pdf(path)
+        try:
+            return not _xref_damaged(layout_pdf, path, len(document)) and ocg_states(layout_pdf) is None
+        finally:
+            layout_pdf.close()
+    except Exception:  # noqa: BLE001 - an unreadable file never keeps old OCR
         return False
 
 

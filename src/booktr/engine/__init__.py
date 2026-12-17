@@ -134,123 +134,13 @@ class Engine:
         # identical; retain that paid work while rebuilding document artifacts.
         # OCR keys are page indexes, so their extraction/model epoch must reset.
         chunk_stages = ["ingest"]
-        # Version 10 changed native image extraction. An all-scan v9 book
-        # has no native illustrations to rebuild. Require the identical PDF,
-        # OCR contract, model and rendered inputs before keeping the OCR.
-        # Version 11 only reroutes tiled/stripped raster pages that v9 did not
-        # OCR; an all-scan v9 book lacks them, so it is safe too.
-        # Version 12 reads FreeText/form-field text as page content; the
-        # old scan is only kept for pages without such annotations.
-        # Version 13 only stops reading native text that viewers never show.
-        # Version 14 OCRs pages whose only text is a misaligned invisible
-        # layer; old all-scan books have no text layer, so v9-v13 ones keep
-        # their OCR.
-        # Version 15 OCRs every image page of a text-free PDF; an all-scan
-        # book already did.
-        # Version 16 only changes native two-up landscape sheets.
-        # Version 17 only reorders native two-column text, which a scanned
-        # book lacks.
-        # Version 18 rejoins U+2010/soft-hyphen wraps, expands ligatures and
-        # drops raised folios in native text; OCR'd scan pages are unchanged.
-        # Version 19 only changes pages with a native text layer (Type3
-        # sizes, undecodable glyphs), which an all-scan book has none of.
-        # Version 20 reads native Hebrew/Arabic lines in reading order; a
-        # scan has no native text lines.
-        # Version 21 only reads /ActualText of native glyph clusters; old
-        # all-scan books have no native text, so v9-v20 ones keep their OCR.
-        # Version 22 only changes how vertical native CJK text is read.
-        # Version 23 only repairs native glyph text (symbol fonts, controls).
-        # Version 24 only changes native body-size/heading estimates and
-        # annotation reading; an all-scan book has neither.
-        # Version 25 only changes native note rules, labels and endnote links.
-        # Version 26 only reclassifies pictures on pages with a native text
-        # layer (backgrounds, captioned plates); old scans had no text layer.
-        # Version 27 only changes which reader pairs native text with PDFium's
-        # pages in a damaged PDF; scan pages were always rendered by PDFium.
-        # Version 28 only drops native roman/"Page X of Y" folio lines.
-        # Version 29 only changes pages with live text (drawn panels behind
-        # it, centred wrapped lines); an all-scan book has none.
-        # Version 30 only maps native text into the visible CropBox frame.
-        # Version 31 only drops native glyphs covered by later opaque boxes
-        # and paper-white (whiteout) vector boxes; scans carry neither.
-        # Version 32 only changes native glyphs of non-embedded and symbol
-        # fonts and indented quote lines; an all-scan book has no text layer.
-        # Version 33 only changes native glyph boxes of widthless CIDFonts and
-        # synthetic italic, and justified inset native blocks.
-        # Version 34 only keeps native diagram labels out of the prose.
-        # Version 35 only reorders native lines drawn backwards; scans have none.
-        # Version 36 only changes native table rows (no column gutter, one
-        # block per row) and drawn cell grids behind live text.
-        # Version 37 only drops diagonal native glyphs and native running
-        # header/footer lines; an all-scan book has no text layer.
-        # Version 38 only changes native maths (exponents, display formulas).
-        # Version 39 only reroutes text pictures on pages with a native text
-        # layer (scans under a stamp, screenshots of prose) to OCR.
-        # Version 40 only changes native line grouping (hard line ends,
-        # dual dialogue, screenplay pagination, revision marks).
-        # Version 41 only keeps native verse line breaks (segmentation, which
-        # always reruns, also stops taking lower-case roman numerals for
-        # chapters); the OCR of an all-scan book stays valid.
-        # Version 42 only stops reprinting 1-bit layers over a scan background
-        # as pictures; matches_old_scan already refuses books that kept any.
-        # Version 43 only reroutes vector lettering (text converted to
-        # outlines) to OCR; an old all-scan book kept no vector pictures.
-        # Version 44 only changes native horizontal CJK text (ruby, indents,
-        # folios, page-turn carry, line joins).
-        # Version 45 only changes native Hebrew/Arabic pages (/ActualText
-        # clusters no longer judged undecodable, mirrored paragraph breaks).
-        # Version 46 only changes native column gutters, hanging-indent
-        # entries and guide words; an all-scan book has no text layer.
-        # Version 47 only changes pages with form fields, which
-        # matches_old_scan refuses.
-        # Version 48 only changes native line and page-turn joins (tokens
-        # wrapped by characters, paragraphs carried past a full last line).
-        # Version 49 only hides View-usage-OFF layers and pictures in hidden
-        # layers; an all-scan book has no text, and its renders (which
-        # matches_old_scan compares) never showed hidden layers.
-        # Version 50 only drops native glyphs under later opaque covers and
-        # those covers' pictures; an all-scan book keeps its OCR.
-        # Version 51 only drops native running heads found by their folios.
-        # Version 52 only drops native shadow/echo copies of text runs and
-        # call-out boxes behind live text; an all-scan book has neither.
-        # Version 53 only regroups native glyphs: raised mark/gloss tiers and
-        # overstruck Greek accents.
-        # Version 54 only drops native footer folios set larger than body
-        # type; an all-scan book has no text layer.
-        # Version 55 only drops native mirrored reflections of text runs.
-        # Version 56 only reads decorated initials beside native text lines as
-        # letters; an all-scan book has no native text.
-        # Version 57 only re-reads native letter-spaced ("Distributed") lines
-        # and per-page leading; an all-scan book has no native text.
-        # Version 58 only regroups native glyphs of vertical CJK text boxes
-        # and keeps their frames out of the pictures.
-        # Version 59 only regroups native text set beside the body in another
-        # size (pull quotes, margin notes, sidebars); an all-scan book has none.
-        # Version 60 only re-reads native glyph-id text layers of symbol
-        # TrueType CID fonts through their embedded cmap; an all-scan book has
-        # no text layer (pages OCR'd for such fonts stay valid transcriptions).
-        # Version 61 only regroups native spacing accents with their letters.
-        # Version 62 only regroups native two-column text in two languages and
-        # short running heads; an all-scan book has no native text.
-        # Version 63 only re-reads legacy-font words and Symbol-font Greek in
-        # native text layers; an all-scan book has no text layer.
-        # Version 64 only regroups native spacing accents, small-type
-        # footnote starts and hanging references; an all-scan book has none.
-        # Version 65 only re-reads books with damaged cross-reference data.
-        # Version 66 only regroups native lines beside applied redaction boxes.
-        # Version 67 only re-reads files holding several joined PDFs, which
-        # matches_old_scan never accepts.
-        # Version 68 only re-reads and flags cut-off downloads.
-        # Version 69 only drops recto running heads of native text layers.
-        # Version 70 only regroups native running heads and page turns.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-                                         28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45,
-                                         46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-                                         64, 65, 66, 67, 68, 69, 70) and any(
-                ingest.matches_old_scan(self, extraction_signature(old))
-                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                            30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
-                            50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69)):
+        # Extraction 11 is the one step after v0.3.0 (9 or 10 on disk). An
+        # all-scan book of those releases keeps its OCR only where 11 would
+        # OCR the identical page renders and classify its pictures alike:
+        # same PDF, OCR contract, model and renders, and none of the cases
+        # matches_old_scan lists; it has no native illustrations to rebuild.
+        if ingest.EXTRACTION_VERSION == 11 and any(
+                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
