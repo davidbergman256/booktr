@@ -110,7 +110,8 @@ def categorize(exc: Exception, stage: str = "") -> BookTrError:
         return BookTrError("network", api_failure_detail(exc, stage))
     if name == "PdfiumError" and getattr(exc, "err_code", None) in PDFIUM_LOCKED:
         return BookTrError("encrypted", text)
-    if name == "PdfiumError" or "PDF" in name:
+    # pdfplumber wraps pdfminer failures in "PdfminerException".
+    if name == "PdfiumError" or "PDF" in name or name.startswith("Pdfminer"):
         return BookTrError("bad_pdf", text)
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
         return BookTrError("disk_full", text)
