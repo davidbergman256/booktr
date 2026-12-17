@@ -169,11 +169,13 @@ class Engine:
         # Version 30 only maps native text into the visible CropBox frame.
         # Version 31 only drops native glyphs covered by later opaque boxes
         # and paper-white (whiteout) vector boxes; scans carry neither.
+        # Version 32 only changes native glyphs of non-embedded and symbol
+        # fonts and indented quote lines; an all-scan book has no text layer.
         if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-                                         28, 29, 30, 31) and any(
+                                         28, 29, 30, 31, 32) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
                 for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
-                            30)):
+                            30, 31)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

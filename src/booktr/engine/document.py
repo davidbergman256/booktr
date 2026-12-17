@@ -1172,9 +1172,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         if (indented and previous and previous_text and text[:1].isalpha() and text[:1].islower()
                 and not previous_text.rstrip().endswith((".", "!", "?", ":", ";"))
                 and abs(line["size"] - previous["size"]) < body_size * .10
-                and abs(line["x0"] + line["x1"] - previous["x0"] - previous["x1"]) < body_size):
+                and (abs(line["x0"] + line["x1"] - previous["x0"] - previous["x1"]) < body_size
+                     or abs(line["x0"] - previous["x0"]) < body_size * .15)):
             # The wrapped line of a centred caption or dedication shares the
-            # previous line's midpoint; it is not a first-line indent.
+            # previous line's midpoint, and that of an indented block quote
+            # its left edge; neither is a first-line indent.
             indented = False
         resized = previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01
         # On two-column pages a full-width caption or footer interrupts the

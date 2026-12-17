@@ -20,6 +20,7 @@ from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
                        footnote_id, margin_key, note_tokens, spread_gutter, undecodable_share,
                        without_running_margins)
+from .fontsubst import open_layout_pdf
 from .legacy_encoding import looks_garbled
 from .visibility import _white, ocg_states, pdfium_text_may_hide, reader_page
 
@@ -72,7 +73,11 @@ log = logging.getLogger("booktr.ingest")
 # 31: native text painted over later by an opaque rectangle or a filled
 #     Square comment (an editor's whiteout) is not read; paper-white boxes are
 #     not vector illustrations.
-EXTRACTION_VERSION = 31
+# 32: fonts the PDF only names (no embedded program, no /Widths) advance by
+#     substituted standard metrics instead of stacking every glyph of a string;
+#     standard Symbol/ZapfDingbats decode through their built-in encodings
+#     (Greek letters, check marks); an indented block quote stays one paragraph.
+EXTRACTION_VERSION = 32
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1765,7 +1770,6 @@ def run(engine):
     narration_only = bool(getattr(engine, "narration_only", False))
     pdf = None
     try:
-        import pdfplumber
         import pypdfium2 as pdfium
 
         pdf = pdfium.PdfDocument(str(job.source_pdf))
@@ -1778,7 +1782,7 @@ def run(engine):
             pdf = None
             pdf = pdfium.PdfDocument(decrypted)
             source = decrypted
-        layout_pdf = pdfplumber.open(io.BytesIO(source) if isinstance(source, bytes) else source)
+        layout_pdf = open_layout_pdf(io.BytesIO(source) if isinstance(source, bytes) else source)
         if not isinstance(source, bytes) and _xref_damaged(layout_pdf, source, len(pdf)):
             # Read the document as viewers repair and show it: PDFium's copy
             # has a fresh cross-reference table that pdfminer reads alike.
@@ -1790,7 +1794,7 @@ def run(engine):
             pdf = None
             source = buffer.getvalue()
             pdf = pdfium.PdfDocument(source)
-            layout_pdf = pdfplumber.open(io.BytesIO(source))
+            layout_pdf = open_layout_pdf(io.BytesIO(source))
     except Exception as exc:
         if pdf is not None:
             pdf.close()
@@ -1819,7 +1823,7 @@ def run(engine):
             pdf.close()
             layout_pdf.close()
             pdf = pdfium.PdfDocument(data)
-            layout_pdf = pdfplumber.open(io.BytesIO(data))
+            layout_pdf = open_layout_pdf(io.BytesIO(data))
         repeated_margins = _running_margins(pdf)
         # Without any text layer the PDF is a scan and OCR is the only source
         # of its text, however little of a page its rasters cover.
