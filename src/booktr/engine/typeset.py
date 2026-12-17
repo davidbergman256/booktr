@@ -26,9 +26,15 @@ log = logging.getLogger("booktr.typeset")
 _TYPST_SPECIALS = "\\#$*_`[]<>@~=/"
 
 
+# Kontrolní znaky, soukromá oblast Unicode, BOM a nenaznaky: Typst je tiskne
+# jako šestnáctkové čtverečky (tofu), čtenář je nikdy nemá vidět.
+_UNPRINTABLE = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufeff\ufffe\uffff"
+                          "\ud800-\udfff\ue000-\uf8ff\U000f0000-\U0010ffff]")
+
+
 def escape_typst(text: str) -> str:
     out = []
-    for c in text:
+    for c in _UNPRINTABLE.sub("", text):
         out.append("\\" + c if c in _TYPST_SPECIALS else c)
     return "".join(out)
 

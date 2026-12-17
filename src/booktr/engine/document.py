@@ -10,6 +10,7 @@ import statistics
 import unicodedata
 from collections import Counter
 
+from .codepoints import decoded_texts, readable_glyphs, unmapped
 from .legacy_encoding import decode_legacy_cyrillic
 
 SCHEMA_VERSION = 2
@@ -75,6 +76,9 @@ def without_overprints(chars: list[dict]) -> list[dict]:
 def _lines(chars: list[dict]) -> list[dict]:
     """Group baselines before small superscripts, preserving positioned markers."""
     lines: list[dict] = []
+    # Glyphs sharing an x0 (zero-advance joiners and marks) keep their
+    # content-stream order, so emoji ZWJ sequences stay intact.
+    order = {id(char): n for n, char in enumerate(chars)}
     for char in sorted(chars, key=lambda c: (-float(c["size"]), c["top"], c["x0"])):
         if not char.get("text") or char["text"] in ("\r", "\n", "\t"):
             continue
@@ -97,7 +101,7 @@ def _lines(chars: list[dict]) -> list[dict]:
             lines.append({"chars": [char], "baseline": char["bottom"], "size": size,
                           "top": char["top"], "bottom": char["bottom"]})
     for line in lines:
-        line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: c["x0"]))
+        line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: (c["x0"], order[id(c)])))
         line["x0"] = min(c["x0"] for c in line["chars"])
         line["x1"] = max(c["x1"] for c in line["chars"])
     lines = _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
@@ -569,8 +573,9 @@ def undecodable_share(chars: list[dict]) -> float:
     Type3 or subset fonts with opaque glyph names and no ToUnicode map yield
     "(cid:N)" or control characters although the page renders perfectly.
     """
-    visible = [c["text"] for c in chars if c.get("text", "").strip()]
-    return sum(bool(_UNDECODABLE.search(text)) for text in visible) / len(visible) if visible else 0.0
+    visible = [(c["text"], text) for c, text in zip(chars, decoded_texts(chars)) if c.get("text", "").strip()]
+    return (sum(bool(_UNDECODABLE.search(raw)) or unmapped(text) for raw, text in visible) / len(visible)
+            if visible else 0.0)
 
 
 def repair_type3_sizes(chars: list[dict]) -> list[dict]:
@@ -854,7 +859,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     type, note labels and raised body references; all raw geometry remains in
     the ingest artifact for inspection instead of inventing missing content.
     """
-    chars = decode_legacy_cyrillic(without_overprints(chars))
+    chars = decode_legacy_cyrillic(readable_glyphs(without_overprints(chars)))
     if not chars:
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     sizes = Counter(round(float(c["size"]), 1) for c in chars if c.get("text", "").strip())

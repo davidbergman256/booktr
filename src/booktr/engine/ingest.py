@@ -45,7 +45,9 @@ log = logging.getLogger("booktr.ingest")
 #     LibreOffice stacked Greek/Latin diacritics) are read as that text.
 # 22: vertical (tategaki) CJK is read in columns, right to left, without
 #     its ruby; it no longer splits into one-glyph heading rows.
-EXTRACTION_VERSION = 22
+# 23: symbol-font (U+F0xx), C1 cp1252, control and BOM glyph text is read as
+#     printed; zero-advance glyphs keep content order (emoji ZWJ sequences).
+EXTRACTION_VERSION = 23
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1023,6 +1025,10 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
 
     if not text.strip() or page.get_rotation() or "\ufffd" in text or "\ufffe" in text or has_rtl(text):
         return None  # PDFium's own Hebrew/Arabic line order is unreliable
+    if re.search("[\x00\x01\x03-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\ufeff\ue000-\uf8ff]", text):
+        # Symbol-font, control or BOM text is repaired per font and glyph
+        # (a control glyph may print as a word space); whole lines cannot.
+        return None
     if narration_only and re.search(r"[\x02\u00ad]|- *(?:\r|\n)|(?:\r|\n)\s*[–—-]", text):
         # PDFium can collapse both a repeated Czech compound hyphen and
         # automatic hyphenation to U+0002. Read actual glyphs in those cases.
