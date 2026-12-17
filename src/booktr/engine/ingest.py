@@ -137,7 +137,11 @@ log = logging.getLogger("booktr.ingest")
 #     visible" layers, print-only watermarks) are hidden like /D /OFF ones,
 #     and pictures painted only in hidden layers are no assets (no reprinted
 #     hidden figure copies, no OCR of a native page over a hidden scan).
-EXTRACTION_VERSION = 49
+# 50: native glyphs covered by later opaque shapes (rounded/curved fills,
+#     thick strokes), opaque pictures and cover comments (Ink, Stamp, ...)
+#     are dropped, and such covers are not reprinted as illustrations.
+EXTRACTION_VERSION = 50
+
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1157,6 +1161,48 @@ def _faint(path: Path) -> bool:
             break
     far = sum(count for value, count in enumerate(histogram) if abs(value - median) > 32)
     return far < .1 * 64 * 64
+
+
+def _flat(path: Path) -> bool:
+    """A picture of mostly one colour: a pasted black bar or a plain note, never a photo."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as picture:
+            sample = picture.convert("RGB").resize((64, 64), Image.Resampling.BOX).point(lambda v: v // 32 * 32)
+    except (OSError, ValueError):
+        return False
+    return max(count for count, _ in sample.getcolors(64 * 64)) >= .75 * 64 * 64
+
+
+def _cover_assets(assets: list[dict], covers: list[dict], rasters: list[dict], directory: Path) -> list[dict]:
+    """Illustrations that are covers painted over text, not artwork.
+
+    A black bar or a plain note pasted "in front of text", or a Word shape
+    drawn over a paragraph, hides the glyphs beneath it (they never reach the
+    layout); reprinting it would put floating bars and untranslated English
+    notes into the book. Photos and pictures of printed text pasted over
+    text stay pictures.
+    """
+    raster_ids = {asset["id"] for asset in rasters}
+    found = []
+    for asset in assets:
+        if asset.get("role") != "illustration":
+            continue
+        x0, y0, x1, y1 = asset["bbox"]
+        area = (x1 - x0) * (y1 - y0)
+        if area <= 0:
+            continue
+        hidden = 0.0
+        for cover in covers:
+            c0, c1, c2, c3 = cover["bbox"]
+            if (c2 - c0) * (c3 - c1) > 2 * area:
+                continue  # a page-sized cover is no proof about a smaller picture
+            hidden += max(0.0, min(x1, c2) - max(x0, c0)) * max(0.0, min(y1, c3) - max(y0, c1))
+        if hidden >= .8 * area and (asset["id"] not in raster_ids or (
+                _flat(directory / asset["path"]) and _text_lines(directory / asset["path"]) < TEXT_RASTER_LINES)):
+            found.append(asset)
+    return found
 
 
 # Prose lines that make a raster printed text (a scanned page, a pasted
@@ -2744,6 +2790,8 @@ def run(engine):
                         over, hidden, beside = painted.get(asset["id"], (0, 0, 0))
                         if over > hidden and beside >= MIN_TEXT_CHARS:
                             return False  # live labels or a caption printed on a figure
+                        if hidden:
+                            return True  # its text layer lies under the picture (no longer in chars)
                         x0, y0, x1, y1 = asset["bbox"]
                         return any(x0 < c["x0"] < x1 and y0 < (c["top"] + c["bottom"]) / 2 < y1
                                    and c["text"].strip() for c in chars)
@@ -2874,6 +2922,9 @@ def run(engine):
                         if asset["id"] in decoration:
                             asset["role"] = "scan_background"  # not reproduced
                     pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
+                    for asset in _cover_assets(assets, getattr(pl_page, "_booktr_covers", []), rasters, job.dir):
+                        assets.remove(asset)
+                        (job.dir / asset["path"]).unlink(missing_ok=True)
                     chars = native_chars if narration_only else without_running_margins(
                         with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
                         height, repeated_margins)

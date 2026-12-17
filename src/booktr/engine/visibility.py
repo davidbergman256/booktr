@@ -4,7 +4,8 @@ A PDF text layer may carry text that no viewer displays: optional-content
 layers switched off by default (a second language on the same baselines),
 glyphs clipped away or placed outside the page, white text on a white page,
 sub-point licence stamps, and text painted over later by an opaque box
-(an editor's "whiteout" or a filled comment box). Old and corrected glyphs
+(an editor's "whiteout" or a filled comment box), shape, thick pen stroke or
+picture, or by a pen, shape or stamp comment (a home-made "redaction"). Old and corrected glyphs
 under and over a whiteout share baselines. Reading them as prose interleaves foreign
 letters into every visible line. Invisible OCR text (render mode 3) is a
 separate case handled by scan detection and is deliberately kept here.
@@ -23,6 +24,7 @@ log = logging.getLogger("booktr.ingest")
 MIN_VISIBLE_SIZE = 1.0  # points; smaller glyphs cannot be read on screen or paper
 DIAGONAL = (20.0, 70.0)  # degrees off the page axes: watermark / stamp text, never prose
 INK = 230  # 8-bit grey: darker pixels under a white glyph mean it is printed on something
+BAND = 24.0  # points: height of the glyph index bands used to find glyphs under a cover
 
 
 def _objid(value) -> int | None:
@@ -230,6 +232,130 @@ def _covering_annotations(page_obj, ctm) -> list[tuple[float, float, float, floa
     return boxes
 
 
+# Comments drawn on the page that viewers paint over the text: shapes, pen
+# strokes and stamps. Markup (highlights), note icons, links and form or
+# typewriter text are not covers.
+COVER_ANNOTATIONS = {"Square", "Circle", "Polygon", "PolyLine", "Line", "Ink", "Stamp"}
+
+
+def _cell_points(char) -> list[tuple[float, float]]:
+    """A 3 x 3 grid of sample points inside a glyph's cell."""
+    xs = [char.x0 + (char.x1 - char.x0) * f for f in (1 / 6, .5, 5 / 6)]
+    ys = [char.y0 + (char.y1 - char.y0) * f for f in (1 / 6, .5, 5 / 6)]
+    return [(x, y) for x in xs for y in ys]
+
+
+def _flatten_path(path, ctm) -> list[list[tuple[float, float]]]:
+    """Device-space polylines of a path's subpaths, Bezier curves flattened."""
+    from pdfminer.utils import apply_matrix_pt
+
+    def bezier(p0, p1, p2, p3):
+        return [tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d
+                      for a, b, c, d in zip(p0, p1, p2, p3)) for t in (i / 8 for i in range(1, 9))]
+
+    subpaths: list[list[tuple[float, float]]] = []
+    current: list[tuple[float, float]] = []
+    for segment in path:
+        op, args = segment[0], [float(v) for v in segment[1:]]
+        points = list(zip(args[0::2], args[1::2]))
+        if op == "m" and points:
+            if len(current) > 1:
+                subpaths.append(current)
+            current = [points[-1]]
+        elif not current:
+            continue
+        elif op == "l" and points:
+            current.append(points[-1])
+        elif op == "c" and len(points) == 3:
+            current.extend(bezier(current[-1], *points))
+        elif op == "v" and len(points) == 2:
+            current.extend(bezier(current[-1], current[-1], *points))
+        elif op == "y" and len(points) == 2:
+            current.extend(bezier(current[-1], points[0], points[1], points[1]))
+        elif op == "h":
+            current.append(current[0])
+    if len(current) > 1:
+        subpaths.append(current)
+    return [[apply_matrix_pt(ctm, point) for point in sub] for sub in subpaths]
+
+
+def _inside(point, subpaths, evenodd: bool) -> bool:
+    """Is a point inside a filled path (nonzero or even-odd rule)?"""
+    x, y = point
+    winding = crossings = 0
+    for sub in subpaths:
+        ring = sub if sub[0] == sub[-1] else sub + [sub[0]]  # fills close every subpath
+        for (x0, y0), (x1, y1) in zip(ring, ring[1:]):
+            if (y0 <= y) != (y1 <= y):
+                cross = x0 + (y - y0) * (x1 - x0) / (y1 - y0)
+                if cross > x:
+                    crossings += 1
+                    winding += 1 if y1 > y0 else -1
+    return bool(crossings % 2) if evenodd else winding != 0
+
+
+def _near(point, subpaths, reach: float, butt: bool) -> bool:
+    """Is a point under a stroke ``2 * reach`` wide? Butt caps end at the open ends."""
+    x, y = point
+    for sub in subpaths:
+        last = len(sub) - 2
+        closed = sub[0] == sub[-1]
+        for n, ((x0, y0), (x1, y1)) in enumerate(zip(sub, sub[1:])):
+            dx, dy = x1 - x0, y1 - y0
+            length = dx * dx + dy * dy
+            t = 0.0 if not length else ((x - x0) * dx + (y - y0) * dy) / length
+            if butt and not closed and (n == 0 and t < 0 or n == last and t > 1):
+                continue
+            t = max(0.0, min(1.0, t))
+            if math.hypot(x - x0 - t * dx, y - y0 - t * dy) <= reach:
+                return True
+    return False
+
+
+def _appearances(page_obj, states: dict[int, bool] | None) -> list[tuple[object, tuple]]:
+    """Normal appearance streams and their page-space matrices of shown cover comments."""
+    from pdfminer.pdftypes import PDFStream
+    from pdfminer.utils import apply_matrix_pt, mult_matrix
+
+    shown = []
+    annots = _resolve(page_obj.attrs.get("Annots"))
+    for ref in annots if isinstance(annots, list) else []:
+        try:
+            annot = _resolve(ref)
+            if (not isinstance(annot, dict)
+                    or getattr(_resolve(annot.get("Subtype")), "name", "") not in COVER_ANNOTATIONS):
+                continue
+            flags = _resolve(annot.get("F"))
+            opacity = _resolve(annot.get("CA"))
+            if (isinstance(flags, int) and flags & (1 | 2 | 32)  # Invisible, Hidden, NoView
+                    or isinstance(opacity, (int, float)) and opacity < .999
+                    or states and "OC" in annot and _hidden_group(annot.get("OC"), states)):
+                continue
+            appearance = _resolve((_resolve(annot.get("AP")) or {}).get("N"))
+            if isinstance(appearance, dict) and not isinstance(appearance, PDFStream):
+                state = getattr(_resolve(annot.get("AS")), "name", None)
+                appearance = _resolve(appearance.get(state)) if state else None
+            rect = [float(_resolve(v)) for v in _resolve(annot.get("Rect")) or []]
+            if not isinstance(appearance, PDFStream) or len(rect) != 4:
+                continue
+            bbox = [float(_resolve(v)) for v in _resolve(appearance.get("BBox")) or []]
+            matrix = tuple(float(_resolve(v)) for v in _resolve(appearance.get("Matrix")) or (1, 0, 0, 1, 0, 0))
+            if len(bbox) != 4 or len(matrix) != 6:
+                continue
+            # PDF 32000 12.5.5: the transformed BBox is fitted onto the Rect.
+            corners = [apply_matrix_pt(matrix, (x, y)) for x in bbox[0::2] for y in bbox[1::2]]
+            bx0, by0 = min(p[0] for p in corners), min(p[1] for p in corners)
+            bx1, by1 = max(p[0] for p in corners), max(p[1] for p in corners)
+            if bx1 - bx0 < 1e-6 or by1 - by0 < 1e-6:
+                continue
+            rx0, ry0, rx1, ry1 = min(rect[0], rect[2]), min(rect[1], rect[3]), max(rect[0], rect[2]), max(rect[1], rect[3])
+            sx, sy = (rx1 - rx0) / (bx1 - bx0), (ry1 - ry0) / (by1 - by0)
+            shown.append((appearance, mult_matrix(matrix, (sx, 0, 0, sy, rx0 - bx0 * sx, ry0 - by0 * sy))))
+        except (TypeError, ValueError, AttributeError, RecursionError):
+            continue  # an unreadable comment never hides text
+    return shown
+
+
 
 def _sfnt_advances(data: bytes) -> list[float] | None:
     """Glyph advance widths (1000 units per em) from a TrueType font's hmtx."""
@@ -318,6 +444,7 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
     from pdfminer.pdfinterp import PDFPageInterpreter
     from pdfminer.psparser import PSLiteral, literal_name
     from pdfminer.pdftypes import stream_value
+    from pdfminer.utils import apply_matrix_pt, mult_matrix
     from pdfplumber.page import PDFPageAggregatorWithMarkedContent
 
     class Device(PDFPageAggregatorWithMarkedContent):
@@ -329,16 +456,52 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             self.painted: list = []  # visible glyphs in paint order
             self.covered: set[int] = set()
             self.pictures: dict[bool, set[str]] = {True: set(), False: set()}  # shown?: stream keys
+            self.covers: list[tuple[tuple[float, float, float, float], str]] = []  # (box, "path" | "image")
+            self.nested = False
+            self.bands: dict[int, list] = {}
+            self.indexed = 0
 
         def begin_page(self, page, ctm):
             self.page_ctm = ctm
             super().begin_page(page, ctm)
 
-        def cover(self, box) -> None:
+        def cover(self, box, kind: str = "path") -> None:
             """Hide every glyph painted so far that an opaque box covers."""
+            hid = False
             for char in self.painted:
                 if id(char) not in self.covered and _covers(box, char):
                     self.covered.add(id(char))
+                    hid = True
+            if hid:
+                self.covers.append((tuple(box), kind))
+
+        def cover_shape(self, box, inside, kind: str) -> None:
+            """Hide every glyph painted so far whose cell lies mostly inside an opaque shape."""
+            clip = self.interpreter.clip if self.interpreter is not None else None
+            hid = False
+            # Glyphs by horizontal band, so pages of many drawn shapes stay fast.
+            for char in self.painted[self.indexed:]:
+                low = int(char.y0 // BAND)
+                for band in range(low, min(int(char.y1 // BAND), low + 100) + 1):
+                    self.bands.setdefault(band, []).append(char)
+            self.indexed = len(self.painted)
+            low, high = int(box[1] // BAND), int(box[3] // BAND)
+            seen: set[int] = set()
+            for band in ([b for b in self.bands if low <= b <= high] if high - low > len(self.bands)
+                         else range(low, high + 1)):
+                for char in self.bands.get(band, ()):
+                    if (id(char) in seen or id(char) in self.covered or char.x1 < box[0] or char.x0 > box[2]
+                            or char.y1 < box[1] or char.y0 > box[3]):
+                        continue
+                    seen.add(id(char))
+                    points = _cell_points(char)
+                    hits = sum(1 for x, y in points if inside((x, y)) and (
+                        clip is None or clip[0] <= x <= clip[2] and clip[1] <= y <= clip[3]))
+                    if hits >= .6 * len(points):
+                        self.covered.add(id(char))
+                        hid = True
+            if hid:
+                self.covers.append((tuple(box), kind))
 
         def _keep_visible(self, before: int) -> None:
             interpreter = self.interpreter
@@ -359,9 +522,9 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             self.painted.extend(obj for obj in self.cur_item._objs[before:] if isinstance(obj, LTChar))
             return advance
 
-        def render_image(self, *args, **kwargs):
+        def render_image(self, name, stream):
             before = len(self.cur_item._objs)
-            super().render_image(*args, **kwargs)
+            super().render_image(name, stream)
             if self.interpreter is not None:
                 shown = not self.interpreter.hidden()
                 for obj in self.cur_item._objs[before:]:
@@ -369,25 +532,87 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
                     if key:
                         self.pictures[shown].add(key)
             self._keep_visible(before)
-
-        def paint_path(self, *args, **kwargs):
-            before = len(self.cur_item._objs)
-            super().paint_path(*args, **kwargs)
-            self._keep_visible(before)
-            if not self.painted or self.interpreter is None or not self.interpreter.opaque():
+            interpreter = self.interpreter
+            if (not self.painted or interpreter is None or len(self.cur_item._objs) <= before
+                    or not interpreter.opaque()):
                 return
-            for obj in self.cur_item._objs[before:]:
-                # A filled rectangle painted after text hides it in every
-                # viewer (whiteout, redaction box); translucent or blended
-                # fills (highlights) do not.
-                if (isinstance(obj, LTCurve) and obj.fill and obj.width >= 2 and obj.height >= 2
-                        and _numeric_color(obj.non_stroking_color) and _rectangular(obj)):
-                    self.cover(obj.bbox)
+            try:
+                attrs = stream.attrs if hasattr(stream, "attrs") else {}
+                if (_resolve(attrs.get("ImageMask")) or attrs.get("SMask") is not None
+                        or attrs.get("Mask") is not None or _resolve(attrs.get("SMaskInData"))):
+                    return  # stencils and transparent pictures show what is under them
+            except Exception:  # noqa: BLE001 - an unreadable picture hides nothing
+                return
+            # An opaque picture painted after text hides it in every viewer
+            # (a black bar or a note pasted "in front of text", a scan
+            # pasted over the old text layer).
+            try:
+                corners = [apply_matrix_pt(interpreter.ctm, p) for p in ((0, 0), (1, 0), (1, 1), (0, 1))]
+                xs, ys = [p[0] for p in corners], [p[1] for p in corners]
+                if max(xs) - min(xs) >= 2 and max(ys) - min(ys) >= 2:
+                    ring = [corners + corners[:1]]
+                    self.cover_shape((min(xs), min(ys), max(xs), max(ys)),
+                                     lambda point: _inside(point, ring, False), "image")
+            except (TypeError, ValueError, ArithmeticError):
+                log.debug("Unreadable picture placement ignored for occlusion", exc_info=True)
+
+        def paint_path(self, gstate, stroke, fill, evenodd, path):
+            if self.nested:  # pdfminer paints each subpath on its own
+                super().paint_path(gstate, stroke, fill, evenodd, path)
+                return
+            before = len(self.cur_item._objs)
+            self.nested = True
+            try:
+                super().paint_path(gstate, stroke, fill, evenodd, path)
+            finally:
+                self.nested = False
+            self._keep_visible(before)
+            interpreter = self.interpreter
+            drawn = self.cur_item._objs[before:]
+            if not self.painted or interpreter is None or not drawn:
+                return
+            try:
+                self._cover_with_path(interpreter, drawn, gstate, stroke, fill, evenodd, path)
+            except (TypeError, ValueError, ArithmeticError, IndexError):
+                log.debug("Unreadable path ignored for occlusion", exc_info=True)
+
+        def _cover_with_path(self, interpreter, drawn, gstate, stroke, fill, evenodd, path) -> None:
+            if fill and interpreter.opaque() and _numeric_color(gstate.ncolor):
+                if (len(drawn) == 1 and isinstance(drawn[0], LTCurve) and _rectangular(drawn[0])):
+                    # A filled rectangle painted after text hides it in every
+                    # viewer (whiteout, redaction box); translucent or blended
+                    # fills (highlights) do not.
+                    if drawn[0].width >= 2 and drawn[0].height >= 2:
+                        self.cover(drawn[0].bbox)
+                else:
+                    # Rounded rectangles, ellipses and other drawn shapes (a
+                    # Word shape placed in front of text), holes respected.
+                    subpaths = _flatten_path(path, interpreter.ctm)
+                    points = [p for sub in subpaths for p in sub]
+                    if points:
+                        box = (min(p[0] for p in points), min(p[1] for p in points),
+                               max(p[0] for p in points), max(p[1] for p in points))
+                        if box[2] - box[0] >= 2 and box[3] - box[1] >= 2:
+                            self.cover_shape(box, lambda point: _inside(point, subpaths, evenodd), "path")
+            dash = gstate.dash
+            if (stroke and interpreter.opaque(stroke=True) and _numeric_color(gstate.scolor)
+                    and not (isinstance(dash, tuple) and _resolve(dash[0]))):
+                # A thick pen or line stroke (a marker drawn over a name).
+                a, b, c, d = interpreter.ctm[:4]
+                reach = float(gstate.linewidth or 0) * math.sqrt(abs(a * d - b * c)) / 2
+                if reach >= 1:
+                    subpaths = _flatten_path(path, interpreter.ctm)
+                    points = [p for sub in subpaths for p in sub]
+                    if points:
+                        box = (min(p[0] for p in points) - reach, min(p[1] for p in points) - reach,
+                               max(p[0] for p in points) + reach, max(p[1] for p in points) + reach)
+                        butt = not gstate.linecap  # 0: butt cap; round and projecting caps reach past the ends
+                        self.cover_shape(box, lambda point: _near(point, subpaths, reach, butt), "path")
 
     class Interpreter(PDFPageInterpreter):
         inherited_clip = None
         inherited_hidden = False
-        inherited_paint = (1.0, True, False)  # fill alpha, normal blend, soft mask
+        inherited_paint = (1.0, True, False, 1.0)  # fill alpha, normal blend, soft mask, stroke alpha
 
         def dup(self):
             child = super().dup()
@@ -436,9 +661,9 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             x0, y0, x1, y1 = self.clip
             return obj.x0 < x1 and obj.x1 > x0 and obj.y0 < y1 and obj.y1 > y0
 
-        def opaque(self) -> bool:
-            alpha, normal, masked = self.paint
-            return alpha >= .999 and normal and not masked
+        def opaque(self, stroke: bool = False) -> bool:
+            fill_alpha, normal, masked, stroke_alpha = self.paint
+            return (stroke_alpha if stroke else fill_alpha) >= .999 and normal and not masked
 
         def do_q(self):
             self.clips.append((self.clip, self.paint))
@@ -455,17 +680,20 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             except Exception:  # noqa: BLE001 - an unknown state only loses occlusion
                 state = None
             if isinstance(state, dict):
-                alpha, normal, masked = self.paint
+                alpha, normal, masked, stroke_alpha = self.paint
                 value = _resolve(state.get("ca"))
                 if isinstance(value, (int, float)):
                     alpha = float(value)
+                value = _resolve(state.get("CA"))
+                if isinstance(value, (int, float)):
+                    stroke_alpha = float(value)
                 if "BM" in state:
                     blend = _resolve(state.get("BM"))
                     blend = _resolve(blend[0]) if isinstance(blend, list) and blend else blend
                     normal = getattr(blend, "name", "Normal") in ("Normal", "Compatible")
                 if "SMask" in state:
                     masked = getattr(_resolve(state.get("SMask")), "name", "") != "None"
-                self.paint = (alpha, normal, masked)
+                self.paint = (alpha, normal, masked, stroke_alpha)
             super().do_gs(name)
 
         def _set_clip(self):
@@ -537,6 +765,19 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
     if device.painted and device.page_ctm is not None:
         for box in _covering_annotations(pl_page.page_obj, device.page_ctm):
             device.cover(box)
+        # Viewers paint comment appearances (pen strokes, stamps, shapes)
+        # over the page: interpret each to hide the glyphs it covers.
+        for appearance, matrix in _appearances(pl_page.page_obj, states):
+            try:
+                sub = Device(pl_page.pdf.rsrcmgr, pageno=pl_page.page_number, laparams=pl_page.pdf.laparams)
+                sub.painted, sub.covered = list(device.painted), device.covered
+                sub.begin_page(pl_page.page_obj, device.page_ctm)
+                Interpreter(pl_page.pdf.rsrcmgr, sub).render_contents(
+                    _resolve(appearance.get("Resources")), [appearance],
+                    ctm=mult_matrix(matrix, device.page_ctm))
+            except Exception:  # noqa: BLE001 - an unreadable comment hides nothing more
+                log.debug("Comment appearance unreadable on page %s", pl_page.page_number, exc_info=True)
+    layout._booktr_covers = device.covers
     if device.covered:
         def prune(container):
             container._objs = [obj for obj in container._objs if id(obj) not in device.covered]
@@ -667,6 +908,13 @@ def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
         for kind in objects.values():
             for obj in kind:
                 _shift(obj, dx, dtop, dy)
+    # Boxes of the opaque shapes and pictures that hide text, in the same
+    # displayed frame: they are covers, not artwork.
+    mb_x0, mb_top = float(pl_page.mediabox[0]), float(pl_page.mediabox[1])
+    pl_page._booktr_covers = [
+        {"bbox": [x0 + mb_x0 + dx, pl_page.height - y1 + mb_top + dtop,
+                  x1 + mb_x0 + dx, pl_page.height - y0 + mb_top + dtop], "kind": kind}
+        for (x0, y0, x1, y1), kind in getattr(layout, "_booktr_covers", None) or []]
     for kind in ("line", "rect", "curve", "image"):
         if kind in objects:  # crop marks and pictures outside the CropBox
             objects[kind] = [o for o in objects[kind] if not (
