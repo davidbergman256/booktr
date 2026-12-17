@@ -281,6 +281,14 @@ class Engine:
                  # retaining them preserves independent paid work across changes.
         )
 
+    def _refuse(self, err: BookTrError) -> None:
+        """A permanent refusal is finished, not an unfinished book to resume."""
+        if getattr(err, "permanent", False):
+            try:
+                self.job.set_progress(status="refused", stage="", cur=0, tot=0)
+            except OSError:
+                log.warning("Could not record the refused book")
+
     def run(self) -> Path:
         from . import ingest, merge, pipeline, review, segment, stylesheet, translate, typeset
 
@@ -337,11 +345,14 @@ class Engine:
                 raise BookTrError("unknown", "Typesetting produced no output")
             self.job.set_progress(status="done", output=str(output))
             return output
-        except BookTrError:
+        except BookTrError as err:
+            self._refuse(err)
             raise
         except Exception as exc:
             log.exception("engine failed")
-            raise categorize(exc) from exc
+            err = categorize(exc)
+            self._refuse(err)
+            raise err from exc
         finally:
             if usage := getattr(self.api, "usage", None):
                 try:

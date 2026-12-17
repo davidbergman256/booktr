@@ -11,15 +11,21 @@ from . import strings_cs
 
 log = logging.getLogger("booktr")
 
+# PDFium FPDF_ERR_PASSWORD (4) and FPDF_ERR_SECURITY (5): the file opens only with a password.
+PDFIUM_LOCKED = (4, 5)
+
 
 class BookTrError(Exception):
     """Chyba s kategorií, na kterou má GUI přátelskou českou hlášku."""
 
-    def __init__(self, code: str, detail: str = ""):
+    def __init__(self, code: str, detail: str = "", permanent: bool = False):
         if code not in strings_cs.ERRORS:
             code = "unknown"
         self.code = code
         self.detail = detail
+        # The input itself can never be processed (locked or unreadable file):
+        # the job must not be offered for resuming on the next start.
+        self.permanent = permanent or code == "encrypted"
         super().__init__(f"{code}: {detail}")
 
 
@@ -34,6 +40,8 @@ def categorize(exc: Exception) -> BookTrError:
         return BookTrError("auth", text)
     if name == "RateLimitError" and "insufficient_quota" in text:
         return BookTrError("quota", text)
+    if name == "PdfiumError" and getattr(exc, "err_code", None) in PDFIUM_LOCKED:
+        return BookTrError("encrypted", text)
     if name == "PdfiumError" or "PDF" in name:
         return BookTrError("bad_pdf", text)
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:

@@ -14,7 +14,7 @@ import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from ..errors import BookTrError
+from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
                        footnote_id, margin_key, note_tokens, spread_gutter, undecodable_share,
@@ -1286,12 +1286,23 @@ def _visual_request(engine, system, request, png, parse, *, retry=""):
         return result
 
 
+def _open_error(exc: Exception) -> BookTrError:
+    """Explain why the source PDF cannot be opened; a password lock is not a broken file."""
+    err_code = getattr(exc, "err_code", None)
+    cause = exc.args[0] if type(exc).__name__ == "PdfminerException" and exc.args else exc
+    if err_code in PDFIUM_LOCKED or type(cause).__name__ == "PDFPasswordIncorrect":
+        return BookTrError("encrypted", str(exc))
+    # FPDF_ERR_FORMAT (3): the file is not a readable PDF and never will be.
+    return BookTrError("bad_pdf", str(exc), permanent=err_code == 3)
+
+
 def run(engine):
     job = engine.job
     # Existing Czech books use this extraction context without running the
     # translation pipeline. Native text is authoritative, including short
     # chapters and illustrated pages which translation mode checks visually.
     narration_only = bool(getattr(engine, "narration_only", False))
+    pdf = None
     try:
         import pdfplumber
         import pypdfium2 as pdfium
@@ -1299,12 +1310,14 @@ def run(engine):
         pdf = pdfium.PdfDocument(str(job.source_pdf))
         layout_pdf = pdfplumber.open(job.source_pdf)
     except Exception as exc:
-        raise BookTrError("bad_pdf", str(exc)) from exc
+        if pdf is not None:
+            pdf.close()
+        raise _open_error(exc) from exc
     total = len(pdf)
     if not total:
         pdf.close()
         layout_pdf.close()
-        raise BookTrError("bad_pdf", "PDF has no pages")
+        raise BookTrError("bad_pdf", "PDF has no pages", permanent=True)
     (job.dir / "assets").mkdir(exist_ok=True)
     (job.dir / "ocr-pages").mkdir(exist_ok=True)
     items: list[tuple[str, object]] = []
