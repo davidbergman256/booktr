@@ -326,6 +326,45 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
     return assets
 
 
+def _hidden_ocr_scans(page, rasters: list[dict], height) -> list[dict]:
+    """Rasters under an aligned invisible (render mode 3) OCR text layer.
+
+    Scanner software and OCRmyPDF place the page image with invisible text
+    over it. Whatever its size, such a raster is the scanned page itself,
+    not an illustration. Require the hidden text over rasters to be most of
+    the page's text, so a native page with an OCR'd picture keeps it.
+    """
+    import pypdfium2.raw as raw
+
+    if not rasters:
+        return []
+    inside = [0] * len(rasters)
+    hidden = total = 0
+    text_page = page.get_textpage()
+    try:
+        for i in range(text_page.count_chars()):
+            obj = raw.FPDFText_GetTextObject(text_page.raw, i)
+            if not obj or chr(raw.FPDFText_GetUnicode(text_page.raw, i) or 32).isspace():
+                continue  # generated spacing or whitespace
+            total += 1
+            if raw.FPDFTextObj_GetTextRenderMode(obj) != raw.FPDF_TEXTRENDERMODE_INVISIBLE:
+                continue
+            left, bottom, right, top = text_page.get_charbox(i)
+            x, y = (left + right) / 2, height - (bottom + top) / 2
+            over = False
+            for n, asset in enumerate(rasters):
+                x0, y0, x1, y1 = asset["bbox"]
+                if x0 <= x <= x1 and y0 <= y <= y1:
+                    inside[n] += 1
+                    over = True
+            hidden += over
+    finally:
+        text_page.close()
+    if not hidden or hidden * 2 < total:
+        return []
+    return [asset for asset, count in zip(rasters, inside) if count]
+
+
 def _vector_images(page, page_no: int, directory: Path, first_index: int,
                    raster_boxes: list[list[float]]) -> list[dict]:
     """Retain vector illustrations, joining nearby drawing components."""
@@ -750,6 +789,7 @@ def run(engine):
                 finally:
                     text_page.close()
                 assets = _extract_images(page, index + 1, job.dir)
+                rasters = list(assets)
                 assets.extend(_vector_images(page, index + 1, job.dir, len(assets) + 1,
                                               [a["bbox"] for a in assets]))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
@@ -776,6 +816,12 @@ def run(engine):
                         >= width * height * .35 and covers_text(a) for a in assets
                     ) or not any(height * .085 < c["top"] < height * .94 and c["text"].strip()
                                  for c in chars)
+                if not full_scan and not large_partial_scan and text.strip():
+                    # A scan smaller than the media box (a paperback scanned
+                    # at actual size onto Letter) under a hidden OCR layer.
+                    for asset in _hidden_ocr_scans(page, rasters, height):
+                        asset["role"] = "scan_background"
+                        large_partial_scan = True
                 if large_partial_scan:
                     for asset in assets:
                         if ((asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
