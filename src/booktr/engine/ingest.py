@@ -163,7 +163,10 @@ log = logging.getLogger("booktr.ingest")
 #     another type size is read as its own floating paragraph (no longer
 #     merged into body lines as raised letters), and a smaller-type sidebar
 #     column never continues the body paragraph.
-EXTRACTION_VERSION = 59
+# 60: a CID TrueType font whose /ToUnicode maps glyph ids to themselves (or
+#     that has no Unicode reading and only a symbol cmap) is read through
+#     its embedded cmap instead of as glyph-id text or OCR.
+EXTRACTION_VERSION = 60
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2651,6 +2654,18 @@ def _backward_glyphs(page) -> bool:
         text_page.close()
 
 
+def _glyph_id_fonts(pl_page) -> bool:
+    """The page shows text of a font whose text layer is its glyph ids.
+
+    fontsubst reads such fonts through their embedded cmap; PDFium does not.
+    """
+    fonts = getattr(pl_page.pdf.rsrcmgr, "glyph_id_fonts", None)
+    if fonts is None:
+        return False
+    chars = pl_page.chars  # loads the page's fonts
+    return bool(fonts) and any(c.get("fontname") in fonts for c in chars)
+
+
 def _opaque_font_names(pl_page) -> set[str]:
     """Names of fonts whose text layer may not map back to Unicode.
 
@@ -2713,7 +2728,8 @@ def _undecodable_text_layer(pl_page, pdfium_text: str) -> bool:
     renumbered subset ('VXi DzfXBXuJRi'). Real words in any Latin-script
     language contain vowels and rarely switch from lower to upper case.
     """
-    opaque = _opaque_font_names(pl_page)
+    # Fonts read through their embedded cmap decode, with or without /ToUnicode.
+    opaque = _opaque_font_names(pl_page) - getattr(pl_page.pdf.rsrcmgr, "glyph_id_fonts", set())
     if not opaque:
         return False
     visible = [c for c in pl_page.chars if c.get("text", "").strip()]
@@ -2950,6 +2966,10 @@ def run(engine):
                     text = text_page.get_text_bounded() or ""
                 finally:
                     text_page.close()
+                if text.strip() and _glyph_id_fonts(layout_pdf.pages[index]):
+                    # PDFium reads this font's glyph ids as characters; the
+                    # layout reader decodes them through the embedded cmap.
+                    text = layout_pdf.pages[index].extract_text() or ""
                 assets = _extract_images(page, index + 1, job.dir,
                                          hidden_pictures(layout_pdf.pages[index], page, oc_states))
                 bilevel = {asset["id"] for asset in assets if asset.pop("bilevel", False)}
