@@ -313,6 +313,57 @@ def _cjk_carries(previous: str, para: str, opens_unindented) -> bool:
     return bool(opens_unindented) and not para.startswith(_CJK_OPENING)
 
 
+def _parallel_streams(pages: list[str | dict]) -> list[str | dict]:
+    """Read a parallel text one column at a time, through the whole book.
+
+    A parallel edition sets the same story in two languages side by side;
+    the left column goes on at the top of the next page's left column, the
+    right column in the right one. Read page by page, the two languages
+    would interleave: chapters of one under headings of the other, and a
+    paragraph broken at the page foot joined to the other language's text
+    overleaf. When most two-column pages hold two languages, the left
+    column (with the page-wide title and captions) is read through every
+    page first and the right column after it, each continuing only itself.
+    Pictures, notes and warnings stay with the first reading of a page.
+    """
+    columned = [page for page in pages if isinstance(page, dict)
+                and any(block.get("column") is not None for block in page.get("blocks") or [])]
+    if (not columned or sum(bool(page.get("parallel")) for page in columned) * 2 < len(columned)
+            or any((block.get("column") or 0) > 1 for page in columned for block in page["blocks"])):
+        return pages
+    # A page where only one language goes on (its last page) has no gutter:
+    # text lying wholly right of the gutter is still the right column.
+    lefts = [block["bbox"][2] for page in columned for block in page["blocks"]
+             if block.get("column") == 0 and block.get("bbox")]
+    rights = [block["bbox"][0] for page in columned for block in page["blocks"]
+              if block.get("column") == 1 and block.get("bbox")]
+    middle = (max(lefts) + min(rights)) / 2 if lefts and rights and max(lefts) < min(rights) else None
+
+    def stream(block):
+        if block.get("column") is None and middle is not None and block.get("bbox"):
+            return 1 if block["bbox"][0] >= middle else 0
+        return block.get("column")
+
+    first: list[str | dict] = []
+    second: list[str | dict] = []
+    for position, page in enumerate(pages, start=1):
+        if not isinstance(page, dict) or not page.get("blocks"):
+            first.append(page)
+            continue
+        index = page.get("index", position)
+        # Whether the page ended in a full line or opens flush left was
+        # measured on the page as a whole, not on one column.
+        own = {key: value for key, value in page.items()
+               if key not in ("ends_full", "ends_run", "opens_flush", "opens_unindented")}
+        left = [block for block in page["blocks"] if stream(block) != 1]
+        first.append({**own, "index": index, "blocks": left,
+                      "text": "\n\n".join(block.get("text", "") for block in left)})
+        right = [block for block in page["blocks"] if stream(block) == 1]
+        if right:
+            second.append({"index": index, "width": page.get("width"), "blocks": right})
+    return first + second
+
+
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
     """Postaví book.json: kapitoly a odstavce se stabilními ID."""
     chapters: list[dict] = []
@@ -324,6 +375,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
     warnings: list[str] = []
     floats: set[int] = set()  # id() of full-width captions/footers on column pages
     more = False  # the previous page's last speech goes on overleaf ("(MORE)")
+    pages = _parallel_streams(pages)
 
     def new_chapter(heading: str):
         nonlocal current

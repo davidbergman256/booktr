@@ -641,6 +641,37 @@ def _column_gutters(lines: list[dict], width: float, body_size: float) -> list[t
     return sorted(gutters)
 
 
+_ALPHABETIC_WORD = re.compile(r"[A-Za-z\u00c0-\u024f\u0370-\u03ff\u0400-\u04ff]+")
+
+
+def _parallel_columns(lines: list[dict]) -> bool:
+    """Whether the two columns of a page hold one text in two languages.
+
+    A parallel (facing-language) edition sets the original in one column and
+    its translation in the other. Two columns of one language share their
+    common words (articles, prepositions, pronouns): most running words of
+    one column also occur in the other. Two languages share little beyond
+    names. Both columns must hold running prose in an alphabetic script:
+    sentences, whose commonest words recur, unlike the terms of an index.
+    """
+    sides: tuple[list[str], list[str]] = ([], [])
+    stops = [0, 0]
+    for line in lines:
+        if line.get("column") in (0, 1):
+            text = _line_text(line)
+            sides[line["column"]].extend(w.casefold() for w in _ALPHABETIC_WORD.findall(text))
+            stops[line["column"]] += len(re.findall(r"[.!?…](?=[\s”“\"'’»«)]|$)", text))
+    if min(len(side) for side in sides) < 60:
+        return False
+    for side, other, ends in ((*sides, stops[0]), (*sides[::-1], stops[1])):
+        vocabulary = set(other)
+        common = sum(count for _, count in Counter(side).most_common(5))
+        if (sum(word in vocabulary for word in side) > len(side) * .25 or common < len(side) * .1
+                or ends < len(side) / 40):
+            return False
+    return True
+
+
 def _asides(lines: list[dict], body_size: float) -> bool:
     """Mark text set beside the body in another size (pull quote, margin note).
 
@@ -2486,6 +2517,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     aside_chars = [c for line in lines if line.get("aside") for c in line["chars"]]
     lines = [line for line in lines if not line.get("aside")]
     gutter = gutters[0] if gutters else None
+    # A parallel text: each column goes on in its own column overleaf.
+    parallel = len(gutters) == 1 and _parallel_columns(lines)
     body_size = _prose_size(lines, sizes)
     # Column c lies between the middles of the gutters on either side of it.
     bounds = [float("-inf"), *((a + b) / 2 for a, b in gutters), float("inf")]
@@ -2746,6 +2779,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             else:
                 blocks.append({"type": "paragraph", "text": text.strip(), "verse": [indent],
                                "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
+                if gutter is not None and line.get("column") is not None:
+                    blocks[-1]["column"] = line["column"]
                 if centre:
                     blocks[-1]["centred"] = True
                 current = len(blocks) - 1
@@ -2792,7 +2827,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             # unless the line is indented or the previous column ended short.
             ended = (column not in hanging and
                      column_line["x1"] < right_edges.get(column_line["column"], column_line["x1"]) - body_size * 2.5)
-            new = (heading or blocks[column_block]["type"] == "heading" or indented or ended
+            new = (parallel or heading or blocks[column_block]["type"] == "heading" or indented or ended
                    or abs(line["size"] - column_line["size"]) >= body_size * .10 - .01
                    # A sidebar set in its own type size is no continuation.
                    or abs(column_sizes.get(column, body_size) - column_sizes.get(column_line["column"], body_size))
@@ -2836,6 +2871,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                            "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
             if floating:
                 blocks[-1]["float"] = True
+            if gutter is not None and column is not None:
+                blocks[-1]["column"] = column
             if n == continued_cue:
                 blocks[-1]["continued"] = True
             current = len(blocks) - 1
@@ -2886,6 +2923,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
               "footnote_continuations": continuations, "external_footnotes": external}
     if more:
         result["more"] = True  # the last speech goes on overleaf
+    if parallel:
+        result["parallel"] = True  # two languages side by side, one per column
     if last_prose is not None and full(last_prose) and blocks and blocks[-1]["type"] == "paragraph":
         # The page stops in a full line: a paragraph or a token may go on.
         result["ends_full"] = True

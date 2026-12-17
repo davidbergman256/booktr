@@ -169,7 +169,10 @@ log = logging.getLogger("booktr.ingest")
 # 61: TeX spacing accents raised over ascenders and capitals (ď ť ľ Ž)
 #     compose with their letters instead of forming a line of accents,
 #     and neighbouring accents (Šť) are not read as a drop shadow.
-EXTRACTION_VERSION = 61
+# 62: a parallel text (two languages side by side) keeps each column's
+#     paragraphs apart and marks blocks with their column; a short head
+#     repeated on every page but one of a short document is furniture.
+EXTRACTION_VERSION = 62
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -362,7 +365,10 @@ def _running_margins(pdf) -> set[str]:
         finally:
             text_page.close()
             page.close()
-    repeated = {key for key, count in counts.items() if count >= max(3, len(pdf) * .15)}
+    # A short document repeats its head on every page but the title page:
+    # two of three pages is as much repetition as it can show.
+    repeated = {key for key, count in counts.items()
+                if count >= max(3, len(pdf) * .15) or count >= max(2, len(pdf) - 1)}
     for index, number, _key in headed:
         folios.setdefault(index, set()).add(number)
     # A recto head names the current chapter, so in a long book it recurs on
