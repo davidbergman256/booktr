@@ -881,6 +881,49 @@ def _wrapped_title(previous: dict, line: dict, frame: float) -> bool:
     return previous["x1"] - previous["x0"] + line["size"] * .25 + word > frame
 
 
+def _inset_blocks(body: list[tuple[dict, str]], margins: dict, right_edges: dict, body_size: float,
+                  leading: float) -> dict[int, tuple[int, float, float]]:
+    """Lines of justified blocks inset from both text margins (block quotes).
+
+    Every line of such a block starts right of the page margin, so measured
+    against the page each line would look like a first-line indent. Returns
+    body index -> (run, inner left edge, shared right edge) for runs of at
+    least three consecutive same-size lines that share an inset left edge and
+    whose lines mostly end at a shared inset right edge.
+    """
+    frame_right: dict = {}
+    for line, _ in body:
+        column = line.get("column")
+        margin = margins.get(column, margins[None])
+        if abs(line["size"] - body_size) < body_size * .05 and line["x0"] <= margin + body_size * .65:
+            frame_right[column] = max(frame_right.get(column, line["x1"]), line["x1"])
+    runs: list[list[int]] = []
+    for n, (line, text) in enumerate(body):
+        column = line.get("column")
+        right = right_edges.get(column, frame_right.get(column))
+        if (right is None or is_folio(text) or line["x0"] <= margins.get(column, margins[None]) + body_size * .65
+                or line["x1"] >= right - body_size * .65):
+            continue
+        previous = body[n - 1][0] if n else None
+        if (runs and runs[-1][-1] == n - 1 and previous.get("column") == column
+                and abs(line["size"] - previous["size"]) < body_size * .10
+                and 0 < line["baseline"] - previous["baseline"] <= leading * 1.4):
+            runs[-1].append(n)
+        else:
+            runs.append([n])
+    result = {}
+    for run_id, run in enumerate(runs):
+        if len(run) < 3:
+            continue
+        inner = min(body[n][0]["x0"] for n in run)
+        right = max(body[n][0]["x1"] for n in run)
+        at_inner = sum(1 for n in run if body[n][0]["x0"] - inner < 1)
+        full = sum(1 for n in run if right - body[n][0]["x1"] < 1)
+        if at_inner >= 2 and full >= max(2, len(run) // 2):
+            result.update((n, (run_id, inner, right)) for n in run)
+    return result
+
+
 def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
     """A body-size number alone above or below all text in the outer tenth.
 
@@ -1147,8 +1190,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # Width a heading line may fill: the widest text on the page, but never
     # less than an ordinary text frame (a title page holds only short lines).
     frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
+    insets = _inset_blocks(body, margins, right_edges, body_size, leading)
     blocks: list[dict] = []
     previous = previous_text = None
+    previous_inset = None
     opens_indented, indented_starts = None, 0
     current = None
     frozen: set[int] = set()  # blocks whose bbox stays on their first column
@@ -1169,6 +1214,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2
         column = line.get("column")
         indented = line["x0"] > margins.get(column, left_margin) + body_size * .65
+        inset = insets.get(n)
+        # A block quote is its own block; inside it a line continues the
+        # paragraph when it starts at the block's edge below a full line.
+        boundary = bool(previous) and (inset or (None,))[0] != (previous_inset or (None,))[0]
+        if inset and not boundary:
+            indented = line["x0"] > inset[1] + body_size * .65
+            boundary = previous["x1"] < inset[2] - 1
         if (indented and previous and previous_text and text[:1].isalpha() and text[:1].islower()
                 and not previous_text.rstrip().endswith((".", "!", "?", ":", ";"))
                 and abs(line["size"] - previous["size"]) < body_size * .10
@@ -1214,7 +1266,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 not blocks or heading or blocks[current]["type"] == "heading"
                 or gap > leading * 1.4 or (indented and gap >= leading * .8)
                 # Caption and body may be separated by only one line of leading.
-                or resized)
+                or resized or boundary)
         if new:
             if not heading:
                 if not blocks:
@@ -1236,7 +1288,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             if current not in frozen:
                 block["bbox"][2] = max(block["bbox"][2], line["x1"])
                 block["bbox"][3] = line["bottom"]
-        previous, previous_text = line, text
+        previous, previous_text, previous_inset = line, text, inset
         if column is not None:
             column_line, column_block = line, current
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)

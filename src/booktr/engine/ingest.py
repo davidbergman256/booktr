@@ -77,7 +77,11 @@ log = logging.getLogger("booktr.ingest")
 #     substituted standard metrics instead of stacking every glyph of a string;
 #     standard Symbol/ZapfDingbats decode through their built-in encodings
 #     (Greek letters, check marks); an indented block quote stays one paragraph.
-EXTRACTION_VERSION = 32
+# 33: glyph boxes use the embedded TrueType advances of a widthless CIDFont
+#     and the unsheared extent of synthetic italic (word gaps, doubled
+#     letters); justified block quotes inset from both margins are read as
+#     paragraphs, not one paragraph per line.
+EXTRACTION_VERSION = 33
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1

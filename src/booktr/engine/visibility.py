@@ -183,6 +183,88 @@ def _covering_annotations(page_obj, ctm) -> list[tuple[float, float, float, floa
     return boxes
 
 
+
+def _sfnt_advances(data: bytes) -> list[float] | None:
+    """Glyph advance widths (1000 units per em) from a TrueType font's hmtx."""
+    import struct
+
+    try:
+        count = struct.unpack_from(">H", data, 4)[0]
+        tables = {}
+        for i in range(count):
+            tag, _, offset, length = struct.unpack_from(">4sLLL", data, 12 + 16 * i)
+            tables[tag] = (offset, length)
+        units = struct.unpack_from(">H", data, tables[b"head"][0] + 18)[0]
+        metrics = struct.unpack_from(">H", data, tables[b"hhea"][0] + 34)[0]
+        offset, length = tables[b"hmtx"]
+        if not 16 <= units <= 16384 or not metrics or metrics * 4 > length or offset + length > len(data):
+            return None
+        widths = [struct.unpack_from(">H", data, offset + 4 * i)[0] * 1000 / units for i in range(metrics)]
+    except (KeyError, struct.error):
+        return None
+    return widths if any(widths) else None
+
+
+def _glyph_widths(font, spec) -> None:
+    """Record a widthless CIDFont's real glyph advances on the font.
+
+    A CIDFont without /W positions every glyph 1 em apart unless each glyph
+    has its own text matrix, which print-to-PDF drivers emit. Viewers draw
+    the embedded glyphs at those positions, so the page looks normal, but a
+    1 em glyph box closes every word gap and hides repeated letters as
+    overprints. The embedded TrueType program has the real widths.
+    """
+    if hasattr(font, "_booktr_widths"):
+        return
+    font._booktr_widths = None
+    try:
+        spec = _resolve(spec)
+        if not isinstance(spec, dict) or getattr(_resolve(spec.get("Subtype")), "name", "") != "Type0":
+            return
+        descendant = _resolve((_resolve(spec.get("DescendantFonts")) or [None])[0])
+        if (not isinstance(descendant, dict) or "W" in descendant or font.widths
+                or getattr(font, "fontfile", None) is None or font.is_vertical()):
+            return
+        advances = _sfnt_advances(font.fontfile.get_data())
+        if advances is None:
+            return
+        gid_map = _resolve(descendant.get("CIDToGIDMap"))
+        table = gid_map.get_data() if hasattr(gid_map, "get_data") else None
+
+        def width(cid: int) -> float | None:
+            gid = cid
+            if table is not None:
+                if 2 * cid + 2 > len(table):
+                    return None
+                gid = int.from_bytes(table[2 * cid:2 * cid + 2], "big")
+            return advances[min(gid, len(advances) - 1)]
+
+        font._booktr_widths = width
+    except Exception:  # noqa: BLE001 - keep the font's own metrics
+        log.debug("Embedded glyph widths unreadable", exc_info=True)
+
+
+def _true_box(char, font, fontsize: float, scaling: float, rise: float, cid: int) -> None:
+    """Give an upright glyph the box a reader sees.
+
+    pdfminer boxes a glyph by its font advance and, for sheared (synthetic
+    italic) text matrices, by the whole slanted em box, which is wider than
+    the glyph by a quarter em at the usual slant and swallows the word gap
+    and the next repeated letter. Use the real advance of a widthless
+    CIDFont and the glyph's extent at mid-height instead.
+    """
+    a, b, c, d, e, _ = char.matrix
+    if b or a <= 0 or d <= 0 or scaling <= 0 or font.is_vertical():
+        return
+    width = getattr(font, "_booktr_widths", None)
+    advance = width(cid) if width is not None else None
+    if not c and advance is None:
+        return
+    extent = char.adv if advance is None else advance * .001 * fontsize * scaling
+    x0 = e + c * (font.get_descent() * fontsize + rise + fontsize / 2)
+    char.set_bbox((x0, char.y0, x0 + a * extent, char.y1))
+
+
 def _visible_layout(pl_page, states: dict[int, bool] | None):
     """Interpret the page like pdfplumber, omitting off layers, clipped-out and covered glyphs."""
     from pdfminer.layout import LTChar, LTContainer, LTCurve
@@ -221,6 +303,10 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
         def render_char(self, *args, **kwargs):
             before = len(self.cur_item._objs)
             advance = super().render_char(*args, **kwargs)
+            if len(args) >= 6:
+                for obj in self.cur_item._objs[before:]:
+                    if isinstance(obj, LTChar):
+                        _true_box(obj, args[1], args[2], args[3], args[4], args[5])
             self._keep_visible(before)
             self.painted.extend(obj for obj in self.cur_item._objs[before:] if isinstance(obj, LTChar))
             return advance
@@ -260,6 +346,10 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             super().init_resources(resources)
             properties = _resolve((resources or {}).get("Properties"))
             self.properties = properties if isinstance(properties, dict) else {}
+            fonts = _resolve((resources or {}).get("Font"))
+            if isinstance(fonts, dict):
+                for fontid, font in self.fontmap.items():
+                    _glyph_widths(font, fonts.get(fontid))
             states = _resolve((resources or {}).get("ExtGState"))
             self.extgstates = states if isinstance(states, dict) else {}
 
