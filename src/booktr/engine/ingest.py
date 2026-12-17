@@ -154,7 +154,7 @@ log = logging.getLogger("booktr.ingest")
 # 56: a decorated (historiated) initial -- a picture or drawing whose
 #     /ActualText or tagged /Alt is the letter -- beside the opening lines of
 #     a paragraph is read as that paragraph's first letter(s), not reprinted.
-EXTRACTION_VERSION = 56
+EXTRACTION_VERSION = 57
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2179,7 +2179,8 @@ def _link_endnotes(pages: list[dict]) -> set[int]:
 
 
 def _native_layout(chars, rules, images, width, height, page_no, annotations, previous_note,
-                   margins, *, narration_only=False, typst_text=False, pending_labels=None) -> dict:
+                   margins, *, narration_only=False, typst_text=False, pending_labels=None,
+                   page_leadings=()) -> dict:
     """Read native glyphs, one book page at a time on a two-up sheet.
 
     On a sheet, block and picture boxes use book-page coordinates: x within
@@ -2190,7 +2191,7 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
     if gutter is None:
         return extract_oriented_layout(chars, rules, width, height, page_no, annotations, previous_note,
                                        narration_only=narration_only, typst_text=typst_text,
-                                       pending_labels=pending_labels)
+                                       pending_labels=pending_labels, page_leadings=page_leadings)
     merged: dict | None = None
     for k, (left, right) in enumerate([(0.0, gutter), (gutter, width)]):
         def inside(item):
@@ -2206,7 +2207,7 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
             [local(rule) for rule in rules if inside(rule)], right - left, height, page_no,
             [local(a) for a in annotations or [] if inside(a)], notes[-1] if notes else previous_note,
             narration_only=narration_only, typst_text=typst_text, note_offset=len(notes), spread_part=True,
-            pending_labels=pending_labels)
+            pending_labels=pending_labels, page_leadings=page_leadings)
         opens_unindented = layout.pop("opens_unindented", False)
         for block in layout["blocks"]:
             block["bbox"][1] += k * height
@@ -2520,7 +2521,7 @@ def _with_decorated_initials(page, chars: list[dict], assets: list[dict], direct
     return chars
 
 
-def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False):
+def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False, page_leadings=()):
     """Use PDFium's existing text runs on uncomplicated, single-column pages.
 
     Require a one-to-one match between printed baselines and independent text
@@ -2569,6 +2570,8 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
     lines = text.replace("\x02", "-\n").splitlines()
     if len(rows) != len(lines) or len(rows) < 3:
         return None
+    if any(_spaced_letters(line) for line in lines):
+        return None
     common = Counter(row["size"] for row in rows).most_common(1)[0][0]
     if any(row["size"] < common * .95 for row in rows):
         return None
@@ -2584,7 +2587,24 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
     if _backward_glyphs(page):
         return None
     rows = without_running_margins(rows, height, margins)
-    return extract_layout(rows, width, height, index, narration_only=narration_only)
+    return extract_layout(rows, width, height, index, narration_only=narration_only, page_leadings=page_leadings)
+
+
+def _spaced_letters(line: str) -> bool:
+    """True when a PDFium text line reads as spaced-out single letters.
+
+    PDFium inserts a generated space wherever two glyphs stand apart, so a
+    tracked or Word "Distributed" line ("T h e d i t c h a l o n g") loses
+    the difference between letter and word gaps. Prose never holds four
+    one-letter words in a row; the glyph parser measures the gaps instead.
+    """
+    run = 0
+    for token in line.split():
+        word = token.strip(".,;:!?\"'()[]\u2018\u2019\u201c\u201d")
+        run = run + 1 if len(word) == 1 and word.isalpha() else 0
+        if run >= 4:
+            return True
+    return False
 
 
 def _backward_glyphs(page) -> bool:
@@ -2881,6 +2901,8 @@ def run(engine):
         previous_note = None
         # Raised markers without a note on their own page, for later endnotes.
         pending_labels: set[str] = set()
+        # [body size, leading] of each page that showed its line spacing.
+        page_leadings: list = []
         for index in range(total):
             engine.checkpoint_wait()
             # A long book takes minutes to read page by page; show it moving.
@@ -2904,6 +2926,8 @@ def run(engine):
                     if cached.get("footnotes"):
                         previous_note = cached["footnotes"][-1]
                     pending_labels.update(REF_TOKEN.findall(cached.get("text", "")))
+                    if cached.get("leading"):
+                        page_leadings.append(cached["leading"])
                     items.append((key, None))
                     continue
                 job._chunk_path("ingest", key).unlink()  # old text-only extraction
@@ -3094,8 +3118,10 @@ def run(engine):
                     log.info("Source page %d has an undecodable text layer; using OCR", index + 1)
                 if not (assets or annotations[index] or undecodable):
                     simple = _simple_text(page, text, width, height, index + 1, repeated_margins,
-                                          narration_only=narration_only)
+                                          narration_only=narration_only, page_leadings=page_leadings)
                     if simple is not None and (narration_only or not looks_garbled(simple["text"])):
+                        if simple.get("leading"):
+                            page_leadings.append(simple["leading"])
                         job.save_chunk("ingest", key, {**metadata, **simple})
                         items.append((key, None))
                         continue
@@ -3169,7 +3195,8 @@ def run(engine):
                     layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page), assets, width, height,
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
-                                            pending_labels=None if narration_only else set(pending_labels))
+                                            pending_labels=None if narration_only else set(pending_labels),
+                                            page_leadings=page_leadings)
                     # Cell rules and row shading are not an illustration either.
                     for asset in [a for a in assets if a not in rasters and (
                             ("spread_gutter" not in layout and _text_panel(a, layout["blocks"], page)
@@ -3184,6 +3211,8 @@ def run(engine):
                         native = False
                         text = ""  # never offer the garbage to OCR as a hint
                 if native:
+                    if layout.get("leading"):
+                        page_leadings.append(layout["leading"])
                     if layout["footnotes"]:
                         previous_note = layout["footnotes"][-1]
                     if layout["warnings"]:

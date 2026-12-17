@@ -216,13 +216,15 @@ class Engine:
         # Version 55 only drops native mirrored reflections of text runs.
         # Version 56 only reads decorated initials beside native text lines as
         # letters; an all-scan book has no native text.
+        # Version 57 only re-reads native letter-spaced ("Distributed") lines
+        # and per-page leading; an all-scan book has no native text.
         if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
                                          28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45,
-                                         46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56) and any(
+                                         46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
                 for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
                             30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
-                            50, 51, 52, 53, 54, 55)):
+                            50, 51, 52, 53, 54, 55, 56)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

@@ -349,10 +349,27 @@ def _tracking(line: dict) -> float:
     chars = line["chars"]
     gaps = sorted(b["x0"] - a["x1"] for a, b in zip(chars, chars[1:])
                   if a["text"].isalpha() and b["text"].isalpha())
+    threshold = max(.7, line["size"] * .08)
     if len(gaps) < 4:
-        return 0.0
+        # A short word on a line of its own, stretched across the measure
+        # (Word's "Distributed" last line "g o n e ."), has too few letter
+        # pairs for a quartile. Letters and punctuation all standing apart
+        # by much the same gap are one tracked run, not one-letter words.
+        gaps = sorted(b["x0"] - a["x1"] for a, b in zip(chars, chars[1:])
+                      if _tracked_glyph(a["text"]) and _tracked_glyph(b["text"])
+                      and (a["text"].isalpha() or b["text"].isalpha()))
+        if (len(gaps) < 2 or sum(c["text"].isalpha() for c in chars) < 2
+                or gaps[0] <= threshold
+                or sum(gap <= gaps[0] * 1.25 for gap in gaps) * 2 < len(gaps)):
+            return 0.0
+        return gaps[0]
     quartile = gaps[len(gaps) // 4]
-    return quartile if quartile > max(.7, line["size"] * .08) else 0.0
+    return quartile if quartile > threshold else 0.0
+
+
+def _tracked_glyph(text: str) -> bool:
+    """A letter or closing/inner punctuation of a tracked word ("u s .")."""
+    return text.isalpha() or (len(text) == 1 and text in ".,;:!?'\u2019-")
 
 
 def _column_gutter(lines: list[dict], width: float, body_size: float,
@@ -2182,8 +2199,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    annotations: list[dict] | None = None,
                    previous_note: dict | None = None, *, narration_only=False,
                    typst_text=False, note_offset=0, spread_part=False,
-                   pending_labels: set[str] | None = None) -> dict:
+                   pending_labels: set[str] | None = None,
+                   page_leadings: list | tuple = ()) -> dict:
     """Recover paragraphs and local footnotes from digital PDF characters.
+
+    ``page_leadings`` holds the ``leading`` ([body size, leading]) that
+    earlier pages of the document reported, for pages too uniform to show
+    their own line spacing.
 
     PDF has no semantic footnote objects. Detection uses small bottom-region
     type, note labels and raised body references; all raw geometry remains in
@@ -2359,6 +2381,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     normal_gaps = sorted(gap for gap in gaps if gap >= .95 * body_size)
     leading = (normal_gaps[len(normal_gaps) // 4] if len(normal_gaps) >= 4
                else statistics.median(gaps) if gaps else body_size * 1.3)
+    measured = [body_size, leading] if len(normal_gaps) >= 4 else None
+    leading = _document_leading(leading, body_size, page_leadings)
     # Centred display formulas say nothing about the text margin.
     left_margin = statistics.median([line["x0"] for line, _ in body if not line.get("display")]
                                     or [line["x0"] for line, _ in body]) if body else 0
@@ -2586,4 +2610,23 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         # An unindented opening line on a page that indents its paragraphs
         # continues the paragraph from the facing (or previous) book page.
         result["opens_unindented"] = opens_indented is False and indented_starts > 0
+    if measured:
+        result["leading"] = measured
     return result
+
+
+def _document_leading(leading: float, body_size: float, page_leadings) -> float:
+    """The book's line spacing when this page's own estimate is a paragraph gap.
+
+    A page of one-line paragraphs (a list of decisions, Word's "Distributed"
+    lines that never end short) separated only by space-after steps every
+    baseline by the paragraph gap, so the page alone takes that gap for its
+    leading and fuses the paragraphs. Earlier pages set in the same size
+    show the real leading.
+    """
+    same = sorted(float(lead) for size, lead in page_leadings[-64:]
+                  if abs(float(size) - body_size) < body_size * .05)
+    if len(same) < 2:
+        return leading
+    usual = same[len(same) // 2]  # the upper median: never the tightest page
+    return usual if leading > usual * 1.3 else leading
