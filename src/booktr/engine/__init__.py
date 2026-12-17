@@ -135,7 +135,9 @@ class Engine:
         # OCR contract, model and rendered inputs before keeping the OCR.
         # Version 11 only reroutes tiled/stripped raster pages that v9 did not
         # OCR; an all-scan v9 book lacks them, so it is safe too.
-        if ingest.EXTRACTION_VERSION in (10, 11) and ingest.matches_old_scan(self, extraction_signature(9)):
+        # Version 12 reads FreeText/form-field text as page content; the
+        # old scan is only kept for pages without such annotations.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12) and ingest.matches_old_scan(self, extraction_signature(9)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

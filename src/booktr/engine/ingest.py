@@ -21,7 +21,9 @@ from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, extract_orien
 log = logging.getLogger("booktr.ingest")
 # 11: text-free pages printed as raster tiles/line strips are OCR'd;
 #     tiled rasters jointly covering the page are one scan.
-EXTRACTION_VERSION = 11
+# 12: visible FreeText annotations and filled text/choice form fields are
+#     read as page content (flattened copy); vector bounds in forms located.
+EXTRACTION_VERSION = 12
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -206,6 +208,99 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
         reference["note_label"] = label
         reference["note_source_page"] = target + 1
     return annotations
+
+
+def _flatten_text_annotations(pdfium, source, annotations: dict[int, list[dict]]):
+    """Make visible annotation and form-field prose part of the page content.
+
+    Acrobat Reader keeps typewriter/FreeText notes and filled form fields
+    outside the content stream, so text extraction and plain renders miss
+    them although the reader sees them on the page. Returns a flattened copy
+    of the PDF and, per page, the displayed boxes of those text annotations
+    (their borders are not artwork), or None when no page has any.
+    Review markup (sticky notes, stamps, highlights, links) is left out of
+    the copy; note links are still resolved from the original document.
+    """
+    import pypdfium2.raw as raw
+
+    def subtype(annotation):
+        value = (annotation.get("data") or {}).get("Subtype")
+        return str(getattr(value, "name", value) or "").lstrip("/")
+
+    pages = sorted(index for index, annots in annotations.items()
+                   if any(subtype(a) in ("FreeText", "Widget") for a in annots))
+    if not pages:
+        return None
+    text_fields = (raw.FPDF_FORMFIELD_TEXTFIELD, raw.FPDF_FORMFIELD_COMBOBOX, raw.FPDF_FORMFIELD_LISTBOX)
+    pdf = pdfium.PdfDocument(str(source))
+    try:
+        if pdf.get_formtype() != raw.FORMTYPE_NONE:
+            # Generates missing field appearances; field types need the form.
+            pdf.init_forms()
+        form = pdf.formenv.raw if pdf.formenv else None
+        boxes: dict[int, list[list[float]]] = {}
+        for index in pages:
+            page = pdf[index]
+            try:
+                keep = []
+                for n in range(raw.FPDFPage_GetAnnotCount(page.raw)):
+                    annot = raw.FPDFPage_GetAnnot(page.raw, n)
+                    try:
+                        kind = raw.FPDFAnnot_GetSubtype(annot)
+                        flags = raw.FPDFAnnot_GetFlags(annot)
+                        rect = raw.FS_RECTF()
+                        located = raw.FPDFAnnot_GetRect(annot, rect)
+                        text = (kind == raw.FPDF_ANNOT_FREETEXT or kind == raw.FPDF_ANNOT_WIDGET and form
+                                and raw.FPDFAnnot_GetFormFieldType(form, annot) in text_fields)
+                    finally:
+                        raw.FPDFPage_CloseAnnot(annot)
+                    hidden = flags & (raw.FPDF_ANNOT_FLAG_HIDDEN | raw.FPDF_ANNOT_FLAG_INVISIBLE
+                                      | raw.FPDF_ANNOT_FLAG_NOVIEW)
+                    keep.append(bool(text and not hidden))
+                    if keep[-1] and located:
+                        left, bottom, right, top = _display_box(page, rect.left, rect.bottom, rect.right, rect.top)
+                        boxes.setdefault(index, []).append([min(left, right) - 1.5, min(bottom, top) - 1.5,
+                                                            max(left, right) + 1.5, max(bottom, top) + 1.5])
+                if not any(keep):
+                    continue
+                for n in reversed(range(len(keep))):
+                    if not keep[n]:
+                        raw.FPDFPage_RemoveAnnot(page.raw, n)
+                if raw.FPDFPage_Flatten(page.raw, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_FAIL:
+                    raise BookTrError("bad_pdf", f"Cannot read annotations on source page {index + 1}")
+            finally:
+                page.close()
+        if not boxes:
+            return None
+        buffer = io.BytesIO()
+        pdf.save(buffer)
+        return buffer.getvalue(), boxes
+    finally:
+        pdf.close()
+
+
+def _has_text_annotations(page) -> bool:
+    """Whether a page carries FreeText or form-field annotations."""
+    import pypdfium2.raw as raw
+
+    for n in range(raw.FPDFPage_GetAnnotCount(page.raw)):
+        annot = raw.FPDFPage_GetAnnot(page.raw, n)
+        try:
+            if raw.FPDFAnnot_GetSubtype(annot) in (raw.FPDF_ANNOT_FREETEXT, raw.FPDF_ANNOT_WIDGET):
+                return True
+        finally:
+            raw.FPDFPage_CloseAnnot(annot)
+    return False
+
+
+def _object_bounds(obj):
+    """PDF user-space bounds of a page object, also inside form XObjects."""
+    bounds = obj.get_bounds()
+    container = obj.container
+    while container is not None:
+        bounds = container.get_matrix().on_rect(*bounds)
+        container = container.container
+    return bounds
 
 
 def _render_png(page) -> bytes:
@@ -461,7 +556,7 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
     width, height = page.get_size()
     groups: list[list[float]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
-        box = _display_box(page, *obj.get_bounds())
+        box = _display_box(page, *_object_bounds(obj))
         box = [max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3])]
         if box[2] - box[0] < .5 or box[3] - box[1] < .5:
             continue  # rules, including footnote separators
@@ -773,7 +868,7 @@ def matches_old_scan(engine, previous_signature):
                     return False
                 page = document[i]
                 try:
-                    if (job.dir / path).read_bytes() != _render_png(page):
+                    if _has_text_annotations(page) or (job.dir / path).read_bytes() != _render_png(page):
                         return False
                 finally:
                     page.close()
@@ -841,8 +936,18 @@ def run(engine):
     cover_candidate: tuple[str, dict] | None = None
     body_needs_ocr = False
     try:
-        repeated_margins = _running_margins(pdf)
         annotations = _note_annotations(layout_pdf)
+        annotation_boxes: dict[int, list[list[float]]] = {}
+        flattened = _flatten_text_annotations(pdfium, job.source_pdf, annotations)
+        if flattened:
+            # Read, render and crop the page as displayed, with annotation and
+            # form-field prose; note links stay resolved from the original.
+            data, annotation_boxes = flattened
+            pdf.close()
+            layout_pdf.close()
+            pdf = pdfium.PdfDocument(data)
+            layout_pdf = pdfplumber.open(io.BytesIO(data))
+        repeated_margins = _running_margins(pdf)
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
         for index in range(total):
@@ -888,7 +993,7 @@ def run(engine):
                 tiles = ([] if text.strip() or any(a["role"] == "scan_background" for a in assets)
                          else _scan_tiles(assets, width, height))
                 assets.extend(_vector_images(page, index + 1, job.dir, len(assets) + 1,
-                                              [a["bbox"] for a in assets]))
+                                              [a["bbox"] for a in assets] + annotation_boxes.get(index, [])))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
                             "width": width, "height": height, "images": assets, "cover": None}
                 full_scan = any(asset.get("role") == "scan_background" for asset in assets)
