@@ -1,0 +1,1 @@
+{"pdf": "a.pdf", "truth": "truth.json", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300}

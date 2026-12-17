@@ -1,0 +1,4 @@
+{"pdf": "e_identity_crypt_image.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["f_identity_crypt_image_tounicode.pdf", "a_strings_only_aes.pdf", "b_streams_only_aes.pdf", "c_eff_attachment.pdf", "d_attachments_only.pdf"],
+ "generator": "make_pdfs.py",
+ "notes": "AES-128 (V4/R4) booklets with an EMPTY user password and valid but unusual crypt filters. Case e: StdCF everywhere but the JPEG illustration opts out with its own /Crypt /Identity filter (PDFium ignores it and draws a blank). f: image + ToUnicode CMaps opt out (pdfminer: '/Crypt filter is unsupported'). a: StmF Identity/StrF StdCF, b: StmF StdCF/StrF Identity (PDFium and pdfminer reject StmF != StrF -> false 'encrypted' refusal). c, d: EFF controls (pass). All variants run like the case. Regenerate: toolsvenv/bin/python make_pdfs.py (random IVs/IDs, so bytes differ each run)."}

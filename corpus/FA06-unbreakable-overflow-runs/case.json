@@ -1,0 +1,1 @@
+{"pdf": "var_a.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300}

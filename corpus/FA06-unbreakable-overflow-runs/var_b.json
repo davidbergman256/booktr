@@ -1,0 +1,114 @@
+{
+ "paragraphs": [
+  {
+   "kind": "title",
+   "text": "Reading Early Manuscripts"
+  },
+  {
+   "kind": "para",
+   "text": "A Course Reader in Scriptio Continua"
+  },
+  {
+   "kind": "para",
+   "text": "Department of Classics, Spring Term"
+  },
+  {
+   "kind": "heading",
+   "text": "Introduction"
+  },
+  {
+   "kind": "para",
+   "text": "Ancient readers did not expect a page to tell them where one word ended and the next began. They read aloud, slowly, and they learned to hear the divisions that the page did not show. This reader gives you a short line from five manuscript traditions so that you can practise the same skill."
+  },
+  {
+   "kind": "para",
+   "text": "Each quotation is printed exactly as the scribe wrote it, on a single line, without spaces. Please do not reformat the quotations when you copy them into your notebook, because the length of the line is part of the evidence."
+  },
+  {
+   "kind": "heading",
+   "text": "Lesson 1: Greek Uncials"
+  },
+  {
+   "kind": "para",
+   "text": "The oldest complete copies of the Greek New Testament were written in uncial letters, capitals of roughly equal height, with no spaces between the words and almost no punctuation. Scribes called this continuous writing, and modern scholars use the Latin phrase scriptio continua."
+  },
+  {
+   "kind": "para",
+   "text": "Read the following line from the opening of the Gospel of John as it appears in Codex Sinaiticus. Notice the contracted sacred names, which the scribe marked with a line above the letters:"
+  },
+  {
+   "kind": "run",
+   "text": "ΕΝΑΡΧΗΗΝΟΛΟΓΟΣΚΑΙΟΛΟΓΟΣΗΝΠΡΟΣΤΟΝΘΝΚΑΙΘΣΗΝΟΛΟΓΟΣΟΥΤΟΣΗΝΕΝΑΡΧΗΠΡΟ",
+   "run": "ΕΝΑΡΧΗΗΝΟΛΟΓΟΣΚΑΙΟΛΟΓΟΣΗΝΠΡΟΣΤΟΝΘΝΚΑΙΘΣΗΝΟΛΟΓΟΣΟΥΤΟΣΗΝΕΝΑΡΧΗΠΡΟ",
+   "width_pt": 434.9
+  },
+  {
+   "kind": "para",
+   "text": "Begin by finding the article, then the verb. Once you can see the words, the line reads \"In the beginning was the Word, and the Word was with God.\" Most students need several attempts before the divisions become obvious, so do not be discouraged."
+  },
+  {
+   "kind": "heading",
+   "text": "Lesson 2: Old Church Slavonic"
+  },
+  {
+   "kind": "para",
+   "text": "Early Slavonic manuscripts followed the Greek habit. The Cyrillic letters below come from a Gospel lectionary, and they include the letter yat, which has no modern Russian equivalent."
+  },
+  {
+   "kind": "para",
+   "text": "Copy the line carefully before you try to divide it into words:"
+  },
+  {
+   "kind": "run",
+   "text": "ВЪНАЧАЛѢБѢСЛОВОИСЛОВОБѢОТЪБАИБЪБѢСЛОВОСЕБѢИСКОНИКЪБОУВЬСЯТѢМЬБ",
+   "run": "ВЪНАЧАЛѢБѢСЛОВОИСЛОВОБѢОТЪБАИБЪБѢСЛОВОСЕБѢИСКОНИКЪБОУВЬСЯТѢМЬБ",
+   "width_pt": 435.6
+  },
+  {
+   "kind": "para",
+   "text": "The abbreviation for God uses only two letters under a curved title mark. Look for it near the middle of the line."
+  },
+  {
+   "kind": "heading",
+   "text": "Exercise Sheet"
+  },
+  {
+   "kind": "para",
+   "text": "Divide the Greek line from Lesson 1 into words and write your answer on the lines below. Use one line for each clause."
+  },
+  {
+   "kind": "run",
+   "text": "__________________________________________________________________________________",
+   "run": "__________________________________________________________________________________",
+   "width_pt": 451.0
+  },
+  {
+   "kind": "run",
+   "text": "__________________________________________________________________________________",
+   "run": "__________________________________________________________________________________",
+   "width_pt": 451.0
+  },
+  {
+   "kind": "run",
+   "text": "__________________________________________________________________________________",
+   "run": "__________________________________________________________________________________",
+   "width_pt": 451.0
+  },
+  {
+   "kind": "para",
+   "text": "Now write a literal English translation of the same line."
+  },
+  {
+   "kind": "run",
+   "text": "__________________________________________________________________________________",
+   "run": "__________________________________________________________________________________",
+   "width_pt": 451.0
+  },
+  {
+   "kind": "run",
+   "text": "__________________________________________________________________________________",
+   "run": "__________________________________________________________________________________",
+   "width_pt": 451.0
+  }
+ ]
+}

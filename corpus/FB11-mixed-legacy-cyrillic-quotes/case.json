@@ -1,0 +1,1 @@
+{"pdf": "borrowed_voices.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300}

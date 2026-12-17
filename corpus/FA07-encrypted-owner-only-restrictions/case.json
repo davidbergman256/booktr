@@ -1,0 +1,4 @@
+{"pdf": "a_word_restricted_xmp.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "variants": ["c_linearized_restricted.pdf", "b_scan_restricted.pdf"],
+ "generator": "make_pdfs.py",
+ "notes": "Owner-password-only AES-256 (V5/R6) booklet, P=-3904 (every permission bit cleared incl. accessibility), empty user password: opens everywhere without a password. Case PDF: Word-style text booklet, object streams, EncryptMetadata false (clear XMP). Variant c: linearized, metadata encrypted (run like the case). Variant b: phone-scan image-only pages, run with --mock pseudo --ocr-truth ocr_truth.json (plain-text OCR, so no figure boxes: illustration not required). Regenerate: toolsvenv/bin/python make_pdfs.py"}
