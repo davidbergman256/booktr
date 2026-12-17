@@ -385,3 +385,51 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Behaviour change: short band lines paired with a folio that counts on with folios within three pages (n+k on page i+k) are dropped as running heads, however short the chapter; frequency rule kept. EXTRACTION_VERSION 50 -> 51 (renumbered at integration on top of FB03's v50; all-scan migration accepts v51, matches v9-v50).
 - Integration: conflicted with FB03 on EXTRACTION_VERSION (both used 50) -> now 51; cherry-pick of 5d665cb.
 - Validated tip df49be03d1d16acb7b28d28f3ee1bdef2962d027: pytest 577 passed/24 skipped, smoke OK, case 32-very-long-book OK, gate 61/61.
+
+## FB04-duplicated-fake-bold-text — 7da43bd867fbca073f3b4c4b3b3a04292b506c22 (cherry-pick of 400cd2f)
+- Root cause: document.without_overprints judged each glyph alone: a same-baseline shadow counted only when dx < 0.6 x the glyph's own advance (a 3 pt shadow is wider for i/l/t/r/space, so those letters doubled: "Spriing  Sallads"), and copies more than 0.3 em away (3.5 pt drop shadow under 9 pt call-outs, Canva Echo at 2 x 0.17 em) were kept whole, so shadow lines interleaved, headings repeated and margins shifted until indented paragraphs merged; separately ingest._text_panel only treated a shape as a text panel when it held >=90% of the page text, so a plain call-out box was reprinted as an English picture.
+- Files: src/booktr/engine/document.py, src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_shadow_copies.py
+- Behaviour change: document._shadow_runs drops a whole run (same font/colour/size/baseline, stream-contiguous) whose letters repeat in a later run displaced by one vector of <=0.6 em, before the per-glyph overprint pass; ingest._bare_box lets _text_panel drop a plain filled/framed box (rounded corners allowed, nothing else drawn) behind a sentence of live text; EXTRACTION_VERSION 52 (all-scan migration accepts v10–v52, matches old v9–v51).
+- Integration: conflicted with FB03 (v50) and 32-very-long-book (v51) on EXTRACTION_VERSION (fixer used 50) -> now 52; document.py and the rest auto-merged.
+- Validated tip 7da43bd867fbca073f3b4c4b3b3a04292b506c22: pytest 581 passed/24 skipped, smoke OK, case FB04 OK, gate 61/61.
+
+## FA01-actualtext-ligature-spans — a1e681ed7c53c5215d9fcab5e4af4b7d635b8c73 (cherry-pick of a6ba8aa)
+- Root cause: the publication audit, not ingest. Typst's subset /ToUnicode maps a glyph reused across Indic syllables (ā sign, half forms, conjuncts) to the whole syllable it first printed, so PDFium/MuPDF/pdfplumber read "प्राप्राप्राणायाम" from a correct "प्राणायाम"; publication._single_clusters only grouped combining marks with ccc>0, so Devanagari spacing vowel signs (Mc, ccc 0) and virama-joined consonants were not grouped, the repeats were never collapsed, and audit() refused to typeset a correct Czech book quoting Indic text.
+- Files: src/booktr/engine/publication.py, tests/test_indic_clusters.py
+- Behaviour change: a cluster is now a letter plus all following M* marks, ZWJ/ZWNJ and virama-joined letters; an immediate exact repeat of a multi-char cluster without a precomposed form is collapsed in both manuscript and print, so Indic quotes no longer cause a false typeset refusal.
+- Integration: clean cherry-pick.
+
+## FA02-interlinear-scansion-marks — 91a6aa4c73d4ad405381925bb0fe3e1aaf433b2f (cherry-pick of 7ee76df)
+- Root cause: document._lines took any small glyph reaching into a line's top as a superscript, so a tight scansion tier (– ⏑ | ‖) or interlinear gloss words were merged into the verse and sorted by x0 into its letters, then _math_script made exponents ("A^–"); success was reported on garbage. Also _SPACING_ACCENTS lacked Greek spacing breathings/accents and _with_composed_accents composed only one mark per letter (stacked psili+oxia -> 'ά^᾿', perispomeni left separate).
+- Files: src/booktr/engine/document.py, src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_interlinear_marks.py
+- Behaviour change: document._split_mark_tiers makes a raised tier of >=3 non-accent small glyphs, >=2/3 centred over the line's letters, its own line (footnote markers/exponents unchanged); Greek spacing diacritics mapped and stacked marks composed in canonical order (ἄ, ῆ). EXTRACTION_VERSION 52 -> 53 (all-scan migration accepts v10–v53, matches old v9–v52).
+- Integration: conflicted with FB04 on EXTRACTION_VERSION (fixer used 52) -> now 53; document.py auto-merged; commit message amended accordingly.
+- Validated tip 91a6aa4c73d4ad405381925bb0fe3e1aaf433b2f: pytest 587 passed/24 skipped, smoke OK, cases FA01 and FA02 OK, gate 62/62.
+
+## FB05-folio-high-bottom-margin — 0a10588e1d0c9402485ddfc1e5c53a7545b51656 (cherry-pick of 62d67e8)
+- Root cause: Word set the footer PAGE field in its 12 pt "Footer" style over 10 pt body, at 0.939 H (inside the band document.extract_layout reads as body); _isolated_folio's caller capped folios at 1.1x body size (pocket-book rule at 1.05x), so the 1.2x folios "1".."3" were kept, matched segment's bare-number chapter pattern, became headings and blocked page-turn carries.
+- Files: src/booktr/engine/document.py, ingest.py, __init__.py, tests/test_footer_folios.py
+- Behaviour: _isolated_folio takes body_size; a lone number below all text in the bottom tenth, >1.5 leadings below the last line, is dropped up to 1.35x body size (top-of-page case keeps 1.1x); EXTRACTION_VERSION 54 (all-scan migration accepts v10–v54, matches old v9–v53).
+- Integration: conflicted with FB04/FA02 on EXTRACTION_VERSION (fixer used 52) -> now 54; document.py auto-merged; commit message amended.
+- Validated tip (with FB06) 67546f20a14fe3e403a4abce71c3fbc85856e091: pytest 591 passed/24 skipped, smoke OK, case FB05 OK (26 units intact, 3 folios dropped), gate 64/64.
+
+## FB06-wordart-stacked-effects — 67546f20a14fe3e403a4abce71c3fbc85856e091 (cherry-pick of edbdc6d)
+- Root cause: native text path ignored mirrored glyphs (document.text_orientation reads only matrix a,b), so a WordArt reflection (copy of the heading with d<0 text matrix below the line) was read as a duplicate paragraph/empty duplicate chapter, or merged into the heading ("Spring Blossoms Spring Blossoms"); glow-apostrophe copies were already fixed by FB04's _shadow_runs.
+- Files: src/booktr/engine/document.py, ingest.py, __init__.py, tests/test_text_reflections.py
+- Behaviour: document.without_reflections (called at the start of extract_oriented_layout) drops a stream-contiguous same-font same-baseline mirrored run (det<0), with its word spaces, only when an upright run with the same letters lies within 3 line heights above/below overlapping >=half its width (or beside it for left-right mirrors); mirrored text without a twin is kept. EXTRACTION_VERSION 55 (all-scan migration accepts v10–v55, matches old v9–v54).
+- Integration: conflicted with FB05 on EXTRACTION_VERSION (fixer used 53) -> now 55; document.py auto-merged; commit message amended.
+- Validated tip 67546f20a14fe3e403a4abce71c3fbc85856e091: pytest 591 passed/24 skipped, smoke OK, cases FB05 and FB06 OK, gate 64/64.
+
+## FB07-ornament-image-initials — 4bdd6e2757390630f6b51f0bac9a0b08434bdfc3
+- Root cause: ingest._extract_images/_vector_images turned every raster and drawing group >= 18 pt into an illustration; nothing read the letter carried by a picture's marked-content /ActualText or tagged /Figure /Alt, so decorated initials were reprinted as English pictures and the paragraph lost its first letter/word.
+- Files: src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_decorated_initials.py
+- Behaviour: a letter-sized picture/drawing whose /ActualText or /Alt is 1-2 letters, beside the top of >= 2 native lines, is inserted as the paragraph's first letter(s) and its asset dropped (EXTRACTION_VERSION 56 after renumbering over FB05=54/FB06=55; all-scan migration accepts 56 and matches old 55).
+- Integration: conflicted with FB05/FB06 on EXTRACTION_VERSION (fixer used 54) -> now 56; ingest.py helpers auto-merged.
+- Validated tip 4bdd6e2757390630f6b51f0bac9a0b08434bdfc3: pytest 593 passed/24 skipped, smoke OK, case FB07 OK, gate 66/66.
+
+## FB08-distributed-justify-letter-gaps — d587ae82e642590e1c49ea9b9e281293c1face7b (cherry-pick of 7eebf0f)
+- Root cause: Word "Distributed" alignment adds equal extra space after every character on every line. (1) ingest._simple_text (PDFium fast path) trusted PDFium's line text, which has a space at every kerned gap ("T h e d i t c h"); (2) document._tracking returned 0 for lines with < 4 letter pairs, so short stretched last lines became "g o n e ."; (3) extract_layout estimated leading per page, so a page of one-line paragraphs took the paragraph gap as leading and fused all paragraphs.
+- Files: src/booktr/engine/document.py, ingest.py, __init__.py, tests/test_distributed_alignment.py
+- Behaviour: lines with >= 4 one-letter words in a row skip the fast path (glyph parser measures letter vs word gaps); _tracking falls back to letter/punctuation gaps on short lines; pages report [body_size, leading] and a page whose leading is > 1.3x the upper median of >= 2 earlier same-size pages uses that median (page_leadings threaded through fast path, native path and cached chunks). EXTRACTION_VERSION 57 (all-scan migration accepts 57, matches old 56).
+- Integration: conflict in ingest.py at _simple_text signature (FB07's decorated-initial helpers above it) -> kept both; added EXTRACTION_VERSION bump (fixer had left it unchanged) and amended commit message.
+- Validated tip d587ae82e642590e1c49ea9b9e281293c1face7b: pytest 597 passed/24 skipped, smoke OK, case FB08 OK, gate 68/68.
