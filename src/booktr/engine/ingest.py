@@ -10,6 +10,7 @@ import io
 import json
 import logging
 import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
@@ -971,6 +972,92 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
     return extract_layout(rows, width, height, index, narration_only=narration_only)
 
 
+def _opaque_font_names(pl_page) -> set[str]:
+    """Names of fonts whose text layer may not map back to Unicode.
+
+    Embedded or Type3 simple fonts and Identity-encoded CID fonts without a
+    /ToUnicode CMap are decoded from glyph codes alone, which print drivers
+    frequently renumber. Fonts whose names are shared with decodable fonts
+    are excluded, so only text from these fonts is judged.
+    """
+    from pdfminer.pdftypes import resolve1
+
+    def name(value):
+        value = resolve1(value)
+        value = getattr(value, "name", value)
+        return value.decode("latin-1") if isinstance(value, bytes) else value
+
+    opaque, clean, seen = set(), set(), set()
+
+    def visit(resources, depth):
+        resources = resolve1(resources)
+        if not isinstance(resources, dict) or depth > 4 or id(resources) in seen:
+            return
+        seen.add(id(resources))
+        fonts = resolve1(resources.get("Font"))
+        for spec in (fonts.values() if isinstance(fonts, dict) else ()):
+            spec = resolve1(spec)
+            if not isinstance(spec, dict):
+                continue
+            descriptor, subtype = spec, name(spec.get("Subtype"))
+            if subtype == "Type0":
+                descendants = resolve1(spec.get("DescendantFonts")) or [{}]
+                descriptor = resolve1(descendants[0]) if isinstance(descendants, list) else {}
+                suspect = name(spec.get("Encoding")) in {"Identity-H", "Identity-V"}
+            else:
+                suspect = subtype == "Type3"
+            descriptor = resolve1(descriptor.get("FontDescriptor")) if isinstance(descriptor, dict) else None
+            descriptor = descriptor if isinstance(descriptor, dict) else {}
+            if subtype not in {"Type0", "Type3"}:
+                suspect = any(k in descriptor for k in ("FontFile", "FontFile2", "FontFile3"))
+            fontname = name(descriptor.get("FontName", "unknown"))
+            (opaque if suspect and "ToUnicode" not in spec else clean).add(str(fontname))
+        objects = resolve1(resources.get("XObject"))
+        for xobject in (objects.values() if isinstance(objects, dict) else ()):
+            xobject = resolve1(xobject)
+            attrs = getattr(xobject, "attrs", None)
+            if isinstance(attrs, dict) and name(attrs.get("Subtype")) == "Form":
+                visit(attrs.get("Resources"), depth + 1)
+
+    try:
+        visit(pl_page.page_obj.resources, 0)
+    except Exception:  # noqa: BLE001 - a malformed font dictionary is judged by the text itself
+        return set()
+    return opaque - clean
+
+
+def _undecodable_text_layer(pl_page, pdfium_text: str) -> bool:
+    """True when most visible text comes from fonts that do not decode.
+
+    Such pages render as ordinary prose while every extractor returns glyph
+    codes: '(cid:N)' placeholders, control characters or letter salad from a
+    renumbered subset ('VXi DzfXBXuJRi'). Real words in any Latin-script
+    language contain vowels and rarely switch from lower to upper case.
+    """
+    opaque = _opaque_font_names(pl_page)
+    if not opaque:
+        return False
+    visible = [c for c in pl_page.chars if c.get("text", "").strip()]
+    affected = [c for c in visible if c.get("fontname") in opaque]
+    if not visible or len(affected) < .5 * len(visible):
+        return False
+    broken = sum(1 for c in affected if c["text"].startswith("(cid:") or any(
+        unicodedata.category(ch) in {"Cc", "Co", "Cs"} or ch in "�￾" for ch in c["text"]))
+    if broken > .05 * len(affected):
+        return True
+    words = []
+    for word in re.findall(r"[^\W\d_]{2,}", pdfium_text):
+        plain = unicodedata.normalize("NFKD", word).encode("ascii", "ignore").decode("ascii")
+        if len(plain) == len(word):  # Latin script only; other scripts are not judged
+            words.append(plain)
+    if len(words) < 30:
+        return False
+    mixed_case = sum(1 for w in words if re.search(r"[a-z][A-Z]", w)) / len(words)
+    lower = [w for w in words if not w.isupper()]
+    vowelless = sum(1 for w in lower if not re.search(r"[aeiouyAEIOUY]", w)) / max(1, len(lower))
+    return mixed_case > .4 or vowelless > .3
+
+
 def matches_old_scan(engine, previous_signature):
     """Older releases saved the rendered scans but no separate OCR response."""
     job = engine.job
@@ -1178,7 +1265,13 @@ def run(engine):
                         box = asset["bbox"]
                         if asset["id"] in bilevel or box[2] - box[0] >= 3 * (box[3] - box[1]):
                             asset["role"] = "scan_background"
-                if not (assets or annotations[index]):
+                # A glyph-code text layer looks like prose to every extractor
+                # but is not the printed text. Read the rendered page instead.
+                undecodable = (not full_scan and not large_partial_scan
+                               and _undecodable_text_layer(layout_pdf.pages[index], text))
+                if undecodable:
+                    log.info("Source page %d has an undecodable text layer; using OCR", index + 1)
+                if not (assets or annotations[index] or undecodable):
                     simple = _simple_text(page, text, width, height, index + 1, repeated_margins,
                                           narration_only=narration_only)
                     if simple is not None and (narration_only or not looks_garbled(simple["text"])):
@@ -1196,7 +1289,7 @@ def run(engine):
                     # A native header or short title over a large scan is not
                     # enough evidence that its prose exists in the text layer.
                     # Ordinary short pages without scan evidence remain local.
-                    native_narration = bool(visible_chars) and (
+                    native_narration = not undecodable and bool(visible_chars) and (
                         native_body or not (full_scan or large_partial_scan))
                     if not visible_chars and index == 0 and assets:
                         # With native body pages this is the decorative cover.
@@ -1221,7 +1314,7 @@ def run(engine):
                         items.append((key, None))
                         pl_page.close()
                         continue
-                native = native_narration or (not full_scan and not large_partial_scan)
+                native = native_narration or not (full_scan or large_partial_scan or undecodable)
                 if native:
                     pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
                     chars = native_chars if narration_only else without_running_margins(
@@ -1257,7 +1350,7 @@ def run(engine):
                 else:
                     if index > 0:
                         body_needs_ocr = True
-                    metadata["source_text"] = text
+                    metadata["source_text"] = "" if undecodable else text
                     if metadata.get("cover"):
                         metadata["ocr_image"] = metadata["cover"]["path"]
                     else:
@@ -1266,6 +1359,8 @@ def run(engine):
                     items.append((key, metadata))
             finally:
                 page.close()
+                # Free cached characters; long books otherwise keep every page.
+                layout_pdf.pages[index].close()
     finally:
         pdf.close()
         layout_pdf.close()
