@@ -16,11 +16,11 @@ from pathlib import Path
 
 from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
-from .document import (NOTE_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
+from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, extract_layout, extract_oriented_layout,
                        footnote_id, margin_key, note_tokens, spread_gutter, undecodable_share,
                        without_running_margins)
 from .legacy_encoding import looks_garbled
-from .visibility import ocg_states, pdfium_text_may_hide, reader_page
+from .visibility import _white, ocg_states, pdfium_text_may_hide, reader_page
 
 log = logging.getLogger("booktr.ingest")
 # 11: text-free pages printed as raster tiles/line strips are OCR'd;
@@ -50,7 +50,10 @@ log = logging.getLogger("booktr.ingest")
 # 24: heading-dense pages take prose size from the full lines between short
 #     heading runs (no false footnotes); cyclic link actions no longer stop
 #     annotation reading.
-EXTRACTION_VERSION = 24
+# 25: pdfTeX's filled footnote rule and Word's text-wide continuation rule
+#     separate notes; ‖ ¶ # are note labels; raised markers whose notes are
+#     printed on a later page (endnotes) link to them.
+EXTRACTION_VERSION = 25
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -179,7 +182,7 @@ def _running_margins(pdf) -> set[str]:
                     key = margin_key(line)
                     if not key or len(key) > 120 or key == "#":
                         continue
-                    if region == "footer" and re.match(r"^\s*(?:\d{1,3}|[*†‡§]+)[.)]?\s*\D", line):
+                    if region == "footer" and re.match(r"^\s*(?:\d{1,3}|[*†‡§‖¶]+)[.)]?\s*\D", line):
                         continue  # repeated short author notes are still notes
                     seen.add(key)
             counts.update(seen)
@@ -254,7 +257,7 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
             # Typst 0.15 localizes link descriptions to the document language.
             # Keep recognizing semantic note links for our Czech output and
             # English/German input, with the original destination/backlink checks.
-            match = re.fullmatch(r"(?:Footnote|Poznámka|Fußnote)\s+(\d{1,3}|[*†‡§]+|[A-Za-z]{1,8})",
+            match = re.fullmatch(r"(?:Footnote|Poznámka|Fußnote)\s+(\d{1,3}|[*†‡§‖¶]+|[A-Za-z]{1,8})",
                                  contents, re.IGNORECASE)
             destination = annotation.get("data", {}).get("Dest")
             if (not match or not isinstance(destination, list) or len(destination) < 4
@@ -277,7 +280,7 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
                     reciprocal.append(candidate)
             if reciprocal:
                 candidates = reciprocal
-            elif not re.fullmatch(r"\d{1,3}|[*†‡§]+", match[1]):
+            elif not re.fullmatch(r"\d{1,3}|[*†‡§‖¶]+", match[1]):
                 # A word in link contents is not sufficient evidence for a
                 # letter/Roman note; its original definition must point back.
                 continue
@@ -927,8 +930,63 @@ def _repair_anchors(raw: str, metadata: dict) -> dict:
         raise BookTrError("bad_pdf", f"Cannot confidently locate source footnotes on page {metadata['index']}: {exc}") from exc
 
 
+def _thin_rules(pl_page) -> list[dict]:
+    """Filled hairline rectangles, as pdfTeX draws its footnote rule (`re f`).
+
+    Underlines drawn the same way hug the glyphs above them; they are skipped.
+    """
+    rules = []
+    for rect in pl_page.rects:
+        if not rect.get("fill") or rect["bottom"] - rect["top"] >= 2 or _white(rect.get("non_stroking_color")):
+            continue
+        if not any(c["x0"] < rect["x1"] and c["x1"] > rect["x0"] and c["top"] < rect["top"] < c["bottom"] + 3
+                   for c in pl_page.chars if c.get("text", "").strip()):
+            rules.append(rect)
+    return rules
+
+
+def _print_refs(text: str) -> str:
+    """Put unlinked raised markers back as the printed text they were."""
+    return REF_TOKEN.sub(lambda m: m[1], text)
+
+
+def _link_endnotes(pages: list[dict]) -> set[int]:
+    """Anchor notes printed away from their markers (endnotes) at those markers.
+
+    A marker links to the first not yet cited note with its label on the same
+    or a later page; markers without such a note are printed back as text.
+    Returns the indexes of changed pages.
+    """
+    cited = {ident for page in pages for block in page.get("blocks", []) for ident in note_tokens(block["text"])}
+    cited.update(ident for page in pages for ident in page.get("external_footnotes", []))
+    uncited = [(index, note) for index, page in enumerate(pages) for note in page.get("footnotes", [])
+               if note["id"] not in cited]
+    changed = set()
+    for index, page in enumerate(pages):
+        external = set(page.get("external_footnotes", []))
+
+        def link(match):
+            for k, (note_index, note) in enumerate(uncited):
+                if note_index >= index and note["label"] == match[1]:
+                    del uncited[k]
+                    if note_index != index:
+                        external.add(note["id"])
+                    return f"[[FN:{note['id']}]]"
+            return match[1]
+
+        for block in page.get("blocks", []):
+            if REF_TOKEN.search(block["text"]):
+                block["text"] = REF_TOKEN.sub(link, block["text"])
+                changed.add(index)
+        if index in changed:
+            page["text"] = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in page["blocks"])
+            if external:
+                page["external_footnotes"] = sorted(external)
+    return changed
+
+
 def _native_layout(chars, rules, images, width, height, page_no, annotations, previous_note,
-                   margins, *, narration_only=False, typst_text=False) -> dict:
+                   margins, *, narration_only=False, typst_text=False, pending_labels=None) -> dict:
     """Read native glyphs, one book page at a time on a two-up sheet.
 
     On a sheet, block and picture boxes use book-page coordinates: x within
@@ -938,7 +996,8 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
     gutter = spread_gutter(chars, width, height)
     if gutter is None:
         return extract_oriented_layout(chars, rules, width, height, page_no, annotations, previous_note,
-                                       narration_only=narration_only, typst_text=typst_text)
+                                       narration_only=narration_only, typst_text=typst_text,
+                                       pending_labels=pending_labels)
     merged: dict | None = None
     for k, (left, right) in enumerate([(0.0, gutter), (gutter, width)]):
         def inside(item):
@@ -953,7 +1012,8 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
             without_running_margins([local(c) for c in chars if inside(c)], height, margins),
             [local(rule) for rule in rules if inside(rule)], right - left, height, page_no,
             [local(a) for a in annotations or [] if inside(a)], notes[-1] if notes else previous_note,
-            narration_only=narration_only, typst_text=typst_text, note_offset=len(notes), spread_part=True)
+            narration_only=narration_only, typst_text=typst_text, note_offset=len(notes), spread_part=True,
+            pending_labels=pending_labels)
         opens_unindented = layout.pop("opens_unindented", False)
         for block in layout["blocks"]:
             block["bbox"][1] += k * height
@@ -1342,6 +1402,8 @@ def run(engine):
         oc_states = ocg_states(layout_pdf)
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
+        # Raised markers without a note on their own page, for later endnotes.
+        pending_labels: set[str] = set()
         for index in range(total):
             engine.checkpoint_wait()
             key = f"p{index:04d}"
@@ -1362,6 +1424,7 @@ def run(engine):
                         body_needs_ocr = True
                     if cached.get("footnotes"):
                         previous_note = cached["footnotes"][-1]
+                    pending_labels.update(REF_TOKEN.findall(cached.get("text", "")))
                     items.append((key, None))
                     continue
                 job._chunk_path("ingest", key).unlink()  # old text-only extraction
@@ -1497,9 +1560,10 @@ def run(engine):
                     chars = native_chars if narration_only else without_running_margins(
                         with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
                         height, repeated_margins)
-                    layout = _native_layout(chars, pl_page.lines, assets, width, height, index + 1,
-                                            annotations[index], previous_note, repeated_margins,
-                                            narration_only=narration_only, typst_text=typst_text)
+                    layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page), assets, width, height,
+                                            index + 1, annotations[index], previous_note, repeated_margins,
+                                            narration_only=narration_only, typst_text=typst_text,
+                                            pending_labels=None if narration_only else set(pending_labels))
                     # A mis-mapped 8-bit font (legacy code page other than the
                     # repaired Windows-1251) prints readable text over a text
                     # layer of Western letters. Read the rendered page instead.
@@ -1510,6 +1574,12 @@ def run(engine):
                 if native:
                     if layout["footnotes"]:
                         previous_note = layout["footnotes"][-1]
+                    if layout["warnings"]:
+                        # Vision repairs this page's own anchors from printed prose.
+                        for block in layout["blocks"]:
+                            block["text"] = _print_refs(block["text"])
+                        layout["text"] = _print_refs(layout["text"])
+                    pending_labels.update(REF_TOKEN.findall(layout["text"]))
                     if layout["warnings"]:
                         if narration_only:
                             raise BookTrError("bad_pdf", f"Cannot confidently locate native footnote references "
@@ -1577,9 +1647,10 @@ def run(engine):
 
     results = engine.run_chunks("ingest", items, ocr)
     pages = [results[f"p{index:04d}"] for index in range(total)]
+    linked = _link_endnotes(pages)
     last_note = None
     for index, page in enumerate(pages):
-        changed = False
+        changed = index in linked
         if page.get("cover") and (page["blocks"] or page["footnotes"]):
             page["cover"] = None
             changed = True

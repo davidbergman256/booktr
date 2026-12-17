@@ -17,7 +17,11 @@ SCHEMA_VERSION = 2
 NOTE_TOKEN = re.compile(r"\[\[FN:([\w.-]+)\]\]")
 # Kana, CJK ideographs and punctuation, full-width forms (no word spaces).
 _CJK = re.compile(r"[\u2e80-\u9fff\uf900-\ufaff\ufe30-\ufe4f\uff00-\uffef]")
-_NOTE_START = re.compile(r"^(\d{1,3}|[*†‡§]+)(?:[.)]?\s+|(?=[A-Za-zÀ-ž]))(.+)$")
+# Chicago/LaTeX symbol labels: * † ‡ § ‖ ¶ (doubled when they run out), #.
+_NOTE_START = re.compile(r"^(\d{1,3}|[*†‡§‖¶]+|#{1,2}(?=\s))(?:[.)]?\s+|(?=[A-Za-zÀ-ž]))(.+)$")
+# A raised marker in the prose whose note is not on its own page (endnotes);
+# ingest links it to its note later or prints the marker again.
+REF_TOKEN = re.compile(r"\[\[REF:([A-Za-z]{1,4}|\d{1,3}|[*†‡§‖¶#]{1,3})\]\]")
 
 
 def note_tokens(text: str) -> list[str]:
@@ -423,7 +427,7 @@ def reading_order(chars: list[dict], size: float, tracking: float = 0.0) -> list
     return result
 
 
-def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
+def _line_text(line: dict, labels: dict[str, str] | None = None, refs=False) -> str:
     parts: list[str] = []
     chars = line["chars"]
     tracking = _tracking(line)
@@ -441,7 +445,7 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
                 and i + 1 < len(chars) and chars[i + 1].get("note_id")):
             i += 1
             continue
-        if raised and (labels or char.get("note_id")):
+        if raised and (labels or char.get("note_id") or refs):
             j = i + 1
             while j < len(chars) and chars[j]["x0"] - chars[j - 1]["x1"] < line["size"] * .5:
                 other = chars[j]
@@ -461,6 +465,16 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
             ident = char.get("note_id") or (labels or {}).get(label)
             if ident:
                 parts.append(f"[[FN:{ident}]]")
+                previous = chars[j - 1]
+                i = j
+                continue
+            if refs and previous and not previous["text"].isspace() and REF_TOKEN.fullmatch(f"[[REF:{label}]]"):
+                # Raised after a word with no note on this page: an endnote
+                # reference, or a dangling one printed back as it was.
+                if (not line.get("logical")
+                        and char["x0"] - previous["x1"] > max(.7, line["size"] * .08) + tracking):
+                    parts.append(" ")
+                parts.append(f"[[REF:{label}]]")
                 previous = chars[j - 1]
                 i = j
                 continue
@@ -742,10 +756,19 @@ def _from_text_frame(box: list[float], quarter: int, width: float, height: float
     return box
 
 
-def note_separators(rules: list[dict], width: float) -> list[tuple[float, float, float]]:
-    """Short horizontal rules as (y, x0, x1); the x-range tells which column a note rule serves."""
-    return [(rule["top"], rule["x0"], rule["x1"]) for rule in rules
-            if abs(rule["bottom"] - rule["top"]) < 2 and width * .08 < rule["x1"] - rule["x0"] < width * .7]
+def note_separators(rules: list[dict], width: float) -> list[tuple]:
+    """Short horizontal rules as (y, x0, x1); the x-range tells which column a note rule serves.
+
+    Word separates a note continued from the previous page with a rule as
+    wide as the text block; such wider rules come as (y, x0, x1, True) and
+    only ever open a continuation.
+    """
+    found = []
+    for rule in rules:
+        span = rule["x1"] - rule["x0"]
+        if abs(rule["bottom"] - rule["top"]) < 2 and width * .08 < span < width * .95:
+            found.append((rule["top"], rule["x0"], rule["x1"]) + ((True,) if span >= width * .7 else ()))
+    return found
 
 
 def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, height: float, page: int,
@@ -884,7 +907,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float | tuple[float, float, float]] | None = None,
                    annotations: list[dict] | None = None,
                    previous_note: dict | None = None, *, narration_only=False,
-                   typst_text=False, note_offset=0, spread_part=False) -> dict:
+                   typst_text=False, note_offset=0, spread_part=False,
+                   pending_labels: set[str] | None = None) -> dict:
     """Recover paragraphs and local footnotes from digital PDF characters.
 
     PDF has no semantic footnote objects. Detection uses small bottom-region
@@ -903,13 +927,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     middle = (gutter[0] + gutter[1]) / 2 if gutter else None
     # Rules are (y, x0, x1); plain y values span the page. On two-column
     # pages a column's note rule must not turn the other column into notes.
-    rules = [(float(r), float("-inf"), float("inf")) if isinstance(r, (int, float))
-             else (float(r[0]), float(r[1]), float(r[2])) for r in separators or []]
+    rules = [(float(r), float("-inf"), float("inf"), False) if isinstance(r, (int, float))
+             else (float(r[0]), float(r[1]), float(r[2]), len(r) > 3 and bool(r[3])) for r in separators or []]
 
-    def column_rules(column):
-        if middle is None or column is None:
-            return [y for y, _, _ in rules]
-        return [y for y, x0, x1 in rules if (x0 < middle if column == 0 else x1 > middle)]
+    def column_rules(column, continued=False):
+        """Note rules of a column; text-wide continuation rules only on request."""
+        return [y for y, x0, x1, wide in rules if (continued or not wide)
+                and (middle is None or column is None or (x0 < middle if column == 0 else x1 > middle))]
 
     if typst_text:
         # Typst can map both literal and discretionary hyphens to the same
@@ -939,9 +963,12 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             best = min(candidates, key=lambda n: (not _line_text(lines[n]).startswith(label),
                        abs(lines[n]["top"] + lines[n]["bottom"] - center)))
             definitions[best] = annotation
-    reference_bottom = min([y for y, _, _ in rules] or [height * .58])
+    reference_bottom = min([y for y, _, _, wide in rules if not wide] or [height * .58])
     raised_labels = {label for line in lines if line["bottom"] < reference_bottom
                      for _, label in _raised_runs(line) if re.fullmatch(r"[A-Za-z]{1,8}", label)}
+    # Labels of earlier pages' raised markers that had no note there: their
+    # notes (endnotes) start lines here although no marker on this page cites them.
+    raised_labels |= set(pending_labels or ())
     separator_of: dict = {}
     continuation_of: dict = {}
     for column in sorted({line.get("column") for line in lines}, key=lambda c: -1 if c is None else c):
@@ -959,8 +986,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                     separator = y
                     break
         continuation_region = False
-        if previous_note and column_separators:
-            for y in sorted(column_separators):
+        # Word's text-wide continuation rule sits low on the page, above the
+        # rest of a note that broke off mid-sentence.
+        wide_rules = [y for y in set(column_rules(column, continued=True)) - set(column_separators)
+                      if y > height * .5 and previous_note
+                      and not re.search(r"[.!?][”\"\u2019)\]]?$", previous_note.get("text", "").rstrip())]
+        if previous_note and (column_separators or wide_rules):
+            for y in sorted({*column_separators, *wide_rules}):
                 following = next((lines[n] for n in members if lines[n]["top"] > y), None)
                 if (following and following["top"] - y < 25 and
                         abs(following["size"] - previous_note.get("font_size", 0)) < 1.5):
@@ -1033,7 +1065,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                     char["note_label"] = label
                     if annotation.get("note_id"):
                         char["note_id"] = annotation["note_id"]
-    body = [(line, _line_text(line, labels)) for n, line in enumerate(lines) if n not in note_lines]
+    body = [(line, _line_text(line, labels, refs=pending_labels is not None))
+            for n, line in enumerate(lines) if n not in note_lines]
     gaps = [b[0]["baseline"] - a[0]["baseline"] for a, b in zip(body, body[1:])
             if 0 < b[0]["baseline"] - a[0]["baseline"] < body_size * 2]
     # Paragraph gaps can outnumber wrapped lines on dialogue-heavy pages.
@@ -1143,8 +1176,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
     anchored = set(note_tokens(text))
     semantic_definitions = {annotation["footnote_id"] for annotation in annotations or [] if annotation.get("footnote_id")}
+    # A note cited only by an earlier page's raised marker is an endnote;
+    # ingest links it to that marker once every page is read.
     warnings = [f"Footnote {note['label']} on source page {page} has no confident body anchor."
-                for note in footnotes if note["id"] not in anchored and note["id"] not in semantic_definitions]
+                for note in footnotes if note["id"] not in anchored and note["id"] not in semantic_definitions
+                and note["label"] not in (pending_labels or ())]
     external = sorted({annotation["note_id"] for annotation in annotations or [] if annotation.get("note_id")})
     result = {"blocks": blocks, "footnotes": footnotes, "text": text, "warnings": warnings,
               "footnote_continuations": continuations, "external_footnotes": external}
