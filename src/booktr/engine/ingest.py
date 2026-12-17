@@ -186,11 +186,63 @@ def _running_margins(pdf) -> set[str]:
     return {key for key, count in counts.items() if count >= max(3, len(pdf) * .15)}
 
 
+def _page_annots(page) -> list[dict]:
+    """Read a page's annotations, tolerating broken navigation metadata.
+
+    pdfplumber resolves every annotation recursively. A link whose action
+    chain (/A /Next) or destination loops back on itself, or points into the
+    outline tree (/Parent, /Prev, /Next), recurses until Python gives up, and
+    a viewer-readable book would be refused as damaged. Such annotation
+    values are navigation only: drop the entries that cannot be resolved and
+    keep the rest of the annotation (rectangle, subtype, contents).
+    """
+    from pdfminer.pdftypes import resolve1
+    from pdfplumber.utils.exceptions import MalformedPDFException
+    from pdfplumber.utils.pdfinternals import resolve_all
+
+    try:
+        return [dict(a) for a in page.annots]
+    except (MalformedPDFException, RecursionError):
+        pass
+    original = page.page_obj.annots
+    cleaned = []
+    try:
+        items = resolve1(original) or []
+    except (MalformedPDFException, RecursionError):
+        return []
+    for item in items if isinstance(items, list) else []:
+        try:
+            annotation = resolve1(item)
+        except (MalformedPDFException, RecursionError):
+            continue
+        if not isinstance(annotation, dict):
+            continue
+        is_annot = getattr(resolve1(annotation.get("Type")), "name", None) == "Annot"
+        kept = {}
+        for key, value in annotation.items():
+            if key == "Parent" and is_annot:
+                kept[key] = value  # pdfplumber leaves it unresolved as well
+                continue
+            try:
+                kept[key] = resolve_all(value)
+            except (MalformedPDFException, RecursionError):
+                continue  # broken link target or action chain
+        if "Rect" in kept:
+            cleaned.append(kept)
+    page.page_obj.annots = cleaned
+    try:
+        return [dict(a) for a in page.annots]
+    except (MalformedPDFException, RecursionError, KeyError, TypeError, ValueError):
+        return []
+    finally:
+        page.page_obj.annots = original
+
+
 def _note_annotations(pdf) -> dict[int, list[dict]]:
     """Resolve original internal note links across pages, before reading prose."""
     pages = pdf.pages
     by_object = {page.page_obj.pageid: index for index, page in enumerate(pages)}
-    annotations = {index: [dict(a) for a in page.annots] for index, page in enumerate(pages)}
+    annotations = {index: _page_annots(page) for index, page in enumerate(pages)}
     definitions: dict[int, list[dict]] = {}
     references = []
     for index, annots in annotations.items():
@@ -202,8 +254,9 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
             match = re.fullmatch(r"(?:Footnote|Poznámka|Fußnote)\s+(\d{1,3}|[*†‡§]+|[A-Za-z]{1,8})",
                                  contents, re.IGNORECASE)
             destination = annotation.get("data", {}).get("Dest")
-            if not match or not isinstance(destination, list) or len(destination) < 4:
-                continue
+            if (not match or not isinstance(destination, list) or len(destination) < 4
+                    or not all(isinstance(v, (int, float)) for v in destination[2:4])):
+                continue  # /XYZ null coordinates name no note position
             target = by_object.get(getattr(destination[0], "objid", None))
             if target is None:
                 continue
@@ -214,6 +267,7 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
             for candidate in candidates:
                 backlink = candidate.get("data", {}).get("Dest")
                 if (isinstance(backlink, list) and len(backlink) >= 4
+                        and all(isinstance(v, (int, float)) for v in backlink[2:4])
                         and by_object.get(getattr(backlink[0], "objid", None)) == index
                         and abs(float(backlink[2]) - annotation["x0"]) < 3
                         and abs(pages[index].height - float(backlink[3]) - annotation["top"]) < 20):

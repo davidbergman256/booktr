@@ -77,6 +77,28 @@ def compile_typ(typ_file: Path, out_pdf: Path) -> None:
         raise BookTrError("typeset", str(exc)) from exc
 
 
+# Source characters below which a headed section is "short": well under one
+# printed page. Manuals and FAQs put a heading above nearly every paragraph.
+SHORT_SECTION_CHARS = 1500
+
+
+def _page_starting_chapters(book: dict, illustrated: set[str]) -> set[str]:
+    """Chapters whose heading opens a new page.
+
+    Chapters of ordinary length each start a page. When most headed sections
+    are short (a manual or FAQ with a heading above every paragraph), a page
+    per heading would print a near-empty page for each: there a heading
+    opens a page only after a long or illustrated section.
+    """
+    chapters = book["chapters"]
+    lengths = [sum(len(p.get("text", "")) for p in ch["paragraphs"]) for ch in chapters]
+    headed = sorted(lengths[n] for n, ch in enumerate(chapters) if ch.get("heading"))
+    dense = len(headed) >= 6 and headed[(len(headed) - 1) // 2] < SHORT_SECTION_CHARS
+    return {ch["id"] for n, ch in enumerate(chapters)
+            if not dense or n == 0 or lengths[n - 1] >= SHORT_SECTION_CHARS
+            or chapters[n - 1]["id"] in illustrated}
+
+
 def render_typ(book: dict, final: dict, preamble: str) -> str:
     parts = [preamble, ""]
     notes = {note["id"]: note for note in book.get("footnotes", [])}
@@ -97,6 +119,10 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
             if asset.get(placement):
                 placements[placement, asset[placement]].append(asset)
                 break
+    anchors = {ident: ch["id"] for ch in book["chapters"]
+               for ident in [f"{ch['id']}-h000"] + [p["id"] for p in ch["paragraphs"]]}
+    illustrated = {anchors.get(anchor) for _, anchor in placements}
+    page_starting = _page_starting_chapters(book, illustrated)
 
     def content(text: str) -> str:
         result = []
@@ -176,7 +202,9 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
         if ch.get("heading"):
             ident = f"{ch['id']}-h000"
             place("before_heading", ident)
-            parts.append(f"= {content(final[ident])}")
+            # Level 2: a section heading that keeps to the running page.
+            marker = "=" if ch["id"] in page_starting else "=="
+            parts.append(f"{marker} {content(final[ident])}")
             parts.append("")
             place("after_heading", ident)
         for p in ch["paragraphs"]:

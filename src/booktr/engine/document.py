@@ -848,6 +848,38 @@ def spread_gutter(chars: list[dict], width: float, height: float) -> float | Non
     return gutter
 
 
+def _prose_size(lines: list[dict], sizes: Counter) -> float:
+    """The page's body type size, robust to heading-dense pages.
+
+    Usually the most common glyph size. On an FAQ or reference page long
+    questions or section headings can hold more characters than the one-line
+    answers between them. Their size then occurs only in short runs (at most
+    three lines, two on average) that alternate with full lines of a clearly
+    smaller size: that smaller size is the prose, the runs are headings.
+    """
+    size = sizes.most_common(1)[0][0]
+    smaller = [(count, value) for value, count in sizes.items() if value * 1.24 <= size]
+    if not smaller:
+        return size
+    prose = max(smaller)[1]
+    runs, run, prose_lines = [], 0, []
+    for line in lines:
+        if abs(line["size"] - size) < size * .05:
+            run += 1
+            continue
+        if run:
+            runs.append(run)
+            run = 0
+        if abs(line["size"] - prose) < prose * .05:
+            prose_lines.append(len(_line_text(line).strip()))
+    if run:
+        runs.append(run)
+    if (len(runs) >= 3 and max(runs) <= 3 and sum(runs) <= 2 * len(runs)
+            and len(prose_lines) * 2 >= len(runs) and statistics.mean(prose_lines) >= 20):
+        return prose
+    return size
+
+
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float | tuple[float, float, float]] | None = None,
                    annotations: list[dict] | None = None,
@@ -867,6 +899,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     body_size = sizes.most_common(1)[0][0]
     lines, gutter = _column_lines(chars, width, body_size)
+    body_size = _prose_size(lines, sizes)
     middle = (gutter[0] + gutter[1]) / 2 if gutter else None
     # Rules are (y, x0, x1); plain y values span the page. On two-column
     # pages a column's note rule must not turn the other column into notes.
@@ -938,7 +971,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         continuation_of[column] = continuation_region
     body_chars = [c for line in lines if line["bottom"] < separator_of[line.get("column")] for c in line["chars"]]
     if body_chars:
-        body_size = Counter(round(float(c["size"]), 1) for c in body_chars).most_common(1)[0][0]
+        body_size = _prose_size([line for line in lines if line["bottom"] < separator_of[line.get("column")]],
+                                Counter(round(float(c["size"]), 1) for c in body_chars))
     footnotes: list[dict] = []
     note_lines: set[int] = set()
     current = None

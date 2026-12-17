@@ -15,3 +15,11 @@
   align(center, text(size: heading-size, hyphenate: false, weight: "bold", it.body))
   v(if small-page { 0.8em } else { 1.5em })
 }
+
+// Krátké oddíly (příručky, otázky a odpovědi): titulek bez nové stránky
+#show heading.where(level: 2): it => {
+  set par(justify: false)
+  block(above: 1.6em, below: 0.9em, sticky: true,
+    align(center, text(size: calc.min(1.2 * {{FONT_SIZE}}pt, if small-page { 24pt } else { 28pt }),
+                       hyphenate: false, weight: "bold", it.body)))
+}
