@@ -189,7 +189,10 @@ log = logging.getLogger("booktr.ingest")
 # 66: a black box at the start or end of a native text line (an applied
 #     redaction) counts as part of the line, so a sentence wrapping through
 #     a redacted name is not split at a false first-line indent.
-EXTRACTION_VERSION = 66
+# 67: complete PDFs joined byte by byte into one file ("copy /b a.pdf+b.pdf")
+#     are read part by part with all their pages, not only the last part
+#     that PDFium and viewers show.
+EXTRACTION_VERSION = 67
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -864,6 +867,53 @@ def _unterminated_update(path) -> bool:
     with open(path, "rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
         end = data.rfind(b"startxref")
         return end >= 0 and _TAIL_OBJECT.search(data, end) is not None
+
+
+# A further PDF header right after an end-of-file marker: another whole PDF
+# appended to the file. Incremental updates carry no header of their own.
+_JOINED_HEADER = re.compile(rb"%%EOF[\x00\t\n\f\r\x1a ]*(?=%PDF-\d)")
+
+
+def _joined_copy(pdfium, path) -> bytes | None:
+    """All pages of several complete PDFs joined into one file, in file order.
+
+    Windows "copy /b part1.pdf+part2.pdf book.pdf" or a scanner appending a
+    session writes whole documents back to back, each with its own header,
+    cross-reference data relative to its own start and the same object
+    numbers. PDFium and viewers follow the last trailer and show only the
+    last part, so the start of the book would vanish without a trace. None
+    unless every part opens on its own with pages.
+    """
+    import pypdfium2.raw as raw
+
+    with open(path, "rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        starts = [match.end() for match in _JOINED_HEADER.finditer(data)]
+        if not starts:
+            return None
+        bounds = [0, *starts, len(data)]
+        chunks = [data[begin:end] for begin, end in zip(bounds, bounds[1:])]
+    parts = []
+    try:
+        for chunk in chunks:
+            try:
+                part = pdfium.PdfDocument(chunk)
+            except pdfium.PdfiumError:
+                return None
+            parts.append(part)
+            if not len(part):
+                return None
+        # The first part keeps its metadata and outline.
+        joined, *rest = parts
+        for part in rest:
+            joined.import_pages(part)
+        buffer = io.BytesIO()
+        joined.save(buffer, flags=raw.FPDF_REMOVE_SECURITY)  # one plain document
+        return buffer.getvalue()
+    except pdfium.PdfiumError:
+        return None
+    finally:
+        for part in parts:
+            part.close()
 
 
 def _rebuilt_copy(pdfium, path, pdf) -> bytes:
@@ -2865,6 +2915,8 @@ def matches_old_scan(engine, previous_signature):
             return False
         import pypdfium2 as pdfium
 
+        if _joined_copy(pdfium, job.source_pdf) is not None:
+            return False  # older releases read only the last joined part
         with pdfium.PdfDocument(job.source_pdf) as document:
             if len(document) != len(pages):
                 return False
@@ -3001,6 +3053,13 @@ def run(engine):
         import pypdfium2 as pdfium
 
         pdf, source = _open_source(pdfium, job.source_pdf)
+        joined = None if isinstance(source, bytes) else _joined_copy(pdfium, source)
+        if joined is not None:
+            log.warning("Source PDF holds several joined PDFs; reading all their pages")
+            pdf.close()
+            pdf = None
+            pdf = pdfium.PdfDocument(joined)
+            source = joined
         decrypted = None if isinstance(source, bytes) else _without_security(pdf, source)
         if decrypted is not None:
             # PDFium's decrypted copy also has a freshly written
