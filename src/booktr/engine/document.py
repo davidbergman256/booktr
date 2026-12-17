@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import re
 import statistics
+import unicodedata
 from collections import Counter
+
+from .legacy_encoding import decode_legacy_cyrillic
 
 SCHEMA_VERSION = 2
 NOTE_TOKEN = re.compile(r"\[\[FN:([\w.-]+)\]\]")
@@ -92,10 +95,47 @@ def _lines(chars: list[dict]) -> list[dict]:
             lines.append({"chars": [char], "baseline": char["bottom"], "size": size,
                           "top": char["top"], "bottom": char["bottom"]})
     for line in lines:
-        line["chars"].sort(key=lambda c: c["x0"])
+        line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: c["x0"]))
         line["x0"] = min(c["x0"] for c in line["chars"])
         line["x1"] = max(c["x1"] for c in line["chars"])
     return _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
+
+
+# Spacing accents that TeX (OT1) and some DTP tools draw as separate glyphs.
+_SPACING_ACCENTS = {"\u00b4": "\u0301", "`": "\u0300", "\u02c6": "\u0302", "\u02dc": "\u0303",
+                    "\u00a8": "\u0308", "\u00b8": "\u0327", "\u02c7": "\u030c", "\u02d8": "\u0306",
+                    "\u02dd": "\u030b", "\u02da": "\u030a", "\u00af": "\u0304", "\u02d9": "\u0307"}
+
+
+def _with_composed_accents(chars: list[dict]) -> list[dict]:
+    """Merge an accent glyph positioned over (or under) a letter into it.
+
+    "e" + "´" drawn on top of each other is "é"; read apart they become
+    "e´tude", or "E´ tude" where the centred accent ends past the letter.
+    An accent standing beside letters (a typed "don´t") stays as it is.
+    """
+    if not any(c.get("text") in _SPACING_ACCENTS for c in chars):
+        return chars
+    result = list(chars)
+    for accent in [c for c in chars if c.get("text") in _SPACING_ACCENTS]:
+        center = (float(accent["x0"]) + float(accent["x1"])) / 2
+        width = max(float(accent["x1"]) - float(accent["x0"]), .1)
+        position = next(n for n, c in enumerate(result) if c is accent)
+        for n in (position - 1, position + 1, position - 2, position + 2):
+            if not 0 <= n < len(result):
+                continue
+            base = result[n]
+            text = base.get("text", "")
+            overlap = min(float(base["x1"]), float(accent["x1"])) - max(float(base["x0"]), float(accent["x0"]))
+            if (len(text) == 1 and text.isalpha() and text not in _SPACING_ACCENTS and float(base["x0"]) < center < float(base["x1"])
+                    and overlap >= width * .5):
+                letter = {"\u0131": "i", "\u0237": "j"}.get(text, text)
+                composed = unicodedata.normalize("NFC", letter + _SPACING_ACCENTS[accent["text"]])
+                if len(composed) == 1:
+                    result[n] = {**base, "text": composed}
+                    del result[position]
+                break
+    return result
 
 
 def _with_drop_caps(lines: list[dict]) -> list[dict]:
@@ -203,7 +243,8 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
 def _join_lines(lines: list[str], *, typst_text=False) -> str:
     text = ""
     for line in lines:
-        if text.endswith("\u00ad") or (not typst_text and text.endswith("-") and line[:1].islower()):
+        if text.endswith("\u00ad") or (not typst_text and text.endswith(("-", "\u2010", "\u2e17"))
+                                        and line[:1].islower()):
             text = text[:-1] + line
         else:
             text += (" " if text else "") + line
@@ -366,6 +407,20 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     return merged
 
 
+def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
+    """A body-size number alone above or below all text in the outer tenth.
+
+    Small formats (A5, pocket books) print folios 10-15 mm from the edge,
+    farther in than the fixed 4.5%/5% bands allow for Letter/A4 pages.
+    """
+    line = body[n][0]
+    if line["bottom"] > height * .9 and n == len(body) - 1:
+        return n == 0 or line["baseline"] - body[n - 1][0]["baseline"] > 1.5 * leading
+    if line["top"] < height * .1 and n == 0:
+        return len(body) == 1 or body[1][0]["baseline"] - line["baseline"] > 1.5 * leading
+    return False
+
+
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float] | None = None,
                    annotations: list[dict] | None = None,
@@ -377,7 +432,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     type, note labels and raised body references; all raw geometry remains in
     the ingest artifact for inspection instead of inventing missing content.
     """
-    chars = without_overprints(chars)
+    chars = decode_legacy_cyrillic(without_overprints(chars))
     if not chars:
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     sizes = Counter(round(float(c["size"]), 1) for c in chars if c.get("text", "").strip())
@@ -514,9 +569,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             left_margin = body_starts[(len(body_starts) - 1) // 4]
     blocks: list[dict] = []
     previous = None
-    for line, text in body:
+    for n, (line, text) in enumerate(body):
         # Only isolated page numbers in the outer margin are safe to drop.
-        if re.fullmatch(r"\d{1,4}", text) and (line["top"] < height * .045 or line["bottom"] > height * .95):
+        if re.fullmatch(r"\d{1,4}", text) and (line["top"] < height * .045 or line["bottom"] > height * .95
+                                               or (line["size"] <= body_size * 1.1
+                                                   and _isolated_folio(body, n, height, leading))):
             continue
         heading = line["size"] >= body_size * 1.24 and len(text) < 150
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2

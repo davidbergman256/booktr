@@ -17,6 +17,7 @@ from ..errors import BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, extract_oriented_layout,
                        footnote_id, margin_key, note_tokens, without_running_margins)
+from .legacy_encoding import looks_garbled
 from .visibility import ocg_states, pdfium_text_may_hide, reader_page
 
 log = logging.getLogger("booktr.ingest")
@@ -1053,7 +1054,7 @@ def run(engine):
                 if not (assets or annotations[index]):
                     simple = _simple_text(page, text, width, height, index + 1, repeated_margins,
                                           narration_only=narration_only)
-                    if simple is not None:
+                    if simple is not None and (narration_only or not looks_garbled(simple["text"])):
                         job.save_chunk("ingest", key, {**metadata, **simple})
                         items.append((key, None))
                         continue
@@ -1093,13 +1094,22 @@ def run(engine):
                         items.append((key, None))
                         pl_page.close()
                         continue
-                if native_narration or (not full_scan and not large_partial_scan):
+                native = native_narration or (not full_scan and not large_partial_scan)
+                if native:
                     pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
                     chars = native_chars if narration_only else without_running_margins(
                         pl_page.chars, height, repeated_margins)
                     layout = extract_oriented_layout(chars, pl_page.lines, width, height, index + 1,
                                                      annotations[index], previous_note,
                                                      narration_only=narration_only, typst_text=typst_text)
+                    # A mis-mapped 8-bit font (legacy code page other than the
+                    # repaired Windows-1251) prints readable text over a text
+                    # layer of Western letters. Read the rendered page instead.
+                    if not narration_only and looks_garbled(layout["text"]):
+                        pl_page.close()
+                        native = False
+                        text = ""  # never offer the garbage to OCR as a hint
+                if native:
                     if layout["footnotes"]:
                         previous_note = layout["footnotes"][-1]
                     if layout["warnings"]:
