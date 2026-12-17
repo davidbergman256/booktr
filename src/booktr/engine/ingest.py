@@ -620,6 +620,70 @@ def _xfa_value(values: list[tuple[list[tuple[str, int]], str]], field_name: str)
     return ""
 
 
+# Adobe's stand-in page of a dynamic XFA form, for viewers that cannot draw it.
+_XFA_PLACEHOLDER = re.compile(r"eventually\s+replaced\s+by\s+the\s+proper\s+contents", re.IGNORECASE)
+
+
+def _xfa_shell(pdf) -> bool:
+    """The pages are only a stand-in for a dynamic XFA form, not its content.
+
+    LiveCycle Designer saves a dynamic form with one static "Please wait...
+    If this message is not eventually replaced by the proper contents of the
+    document" page; Adobe Reader draws the real pages from the XFA template.
+    A static XFA form prints its template text on the pages, so a template
+    whose words the pages do not show (or that viewers must render
+    themselves, /NeedsRendering) means the pages are not the document.
+    """
+    import xml.etree.ElementTree as ElementTree
+
+    import pypdfium2.raw as raw
+
+    count = raw.FPDF_GetXFAPacketCount(pdf.raw)
+    if count <= 0:
+        return False
+    page_text = []
+    for index in range(len(pdf)):
+        page = pdf[index]
+        try:
+            text_page = page.get_textpage()
+            try:
+                page_text.append(text_page.get_text_bounded() or "")
+            finally:
+                text_page.close()
+        finally:
+            page.close()
+    shown = " ".join(page_text)
+    if _XFA_PLACEHOLDER.search(shown):
+        return True
+
+    def local(tag) -> str:
+        return str(tag).rsplit("}", 1)[-1]
+
+    template_words: set[str] = set()
+    for n in range(count):
+        size = ctypes.c_ulong()
+        if not raw.FPDF_GetXFAPacketContent(pdf.raw, n, None, 0, ctypes.byref(size)) or not size.value:
+            continue
+        buffer = ctypes.create_string_buffer(size.value)
+        raw.FPDF_GetXFAPacketContent(pdf.raw, n, buffer, size.value, ctypes.byref(size))
+        try:
+            root = ElementTree.fromstring(buffer.raw[:size.value])
+        except (ElementTree.ParseError, RecursionError):
+            continue  # a split packet (preamble) or broken XML
+        for element in root.iter():
+            # Printed text: boilerplate draws and field captions.
+            if isinstance(element.tag, str) and local(element.tag) in ("draw", "caption"):
+                for value in element:
+                    if isinstance(value.tag, str) and local(value.tag) == "value":
+                        template_words.update(re.findall(r"[^\W\d_]{4,}", " ".join(value.itertext()).casefold()))
+    if len(template_words) < 15:
+        return False  # too little template text to compare
+    shown_words = set(re.findall(r"[^\W\d_]{4,}", shown.casefold()))
+    if not shown_words and pdf.get_formtype() != raw.FORMTYPE_XFA_FULL:
+        return False  # pages without a text layer: a scan or outlined text
+    return len(template_words & shown_words) < .2 * len(template_words)
+
+
 def _typst_string(text: str) -> str:
     out = []
     for char in text:
@@ -3224,6 +3288,11 @@ def run(engine):
         # wrong page or be lost without a trace.
         detail = "PDF has no pages" if not total else "PDF page tree differs between readers"
         raise BookTrError("bad_pdf", detail, permanent=True)
+    if _xfa_shell(pdf):
+        pdf.close()
+        layout_pdf.close()
+        # Translating the stand-in page would pass for a finished book.
+        raise BookTrError("xfa_form", "dynamic XFA form: pages are only a placeholder", permanent=True)
     (job.dir / "assets").mkdir(exist_ok=True)
     (job.dir / "ocr-pages").mkdir(exist_ok=True)
     items: list[tuple[str, object]] = []
