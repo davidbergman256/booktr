@@ -84,6 +84,13 @@ RENDER_SCALE = 160 / 72
 # to about 2048 px anyway) and a 200-inch page cannot exhaust the RAM.
 RENDER_MAX_PIXELS = 6_000_000
 RENDER_MAX_SIDE = 4096
+# Pixel budget of one extracted picture. Book art and 600 dpi page scans keep
+# their native resolution; a 2400 dpi plotter export or a 200 Mpx phone photo
+# is rendered smaller (still several hundred dpi where it is printed). PDFium
+# (Edge) blacks out part of a 400 Mpx picture, MuPDF refuses it, and PIL and
+# the decoded bitmap would need gigabytes of RAM.
+IMAGE_MAX_PIXELS = 24_000_000
+IMAGE_MAX_SIDE = 16384
 # Side of the page size (A4, in points) that drawing thresholds are tuned for.
 REFERENCE_PAGE_SIDE = (595 * 842) ** .5
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -130,6 +137,18 @@ def _asset_hash(path: Path) -> str:
         return hashlib.file_digest(data, "sha256").hexdigest()
 
 
+def _oversized(path: Path) -> bool:
+    """A picture over the extraction budget, from an older job (header only)."""
+    from PIL import Image
+
+    try:
+        with Image.open(path) as picture:
+            width, height = picture.size
+    except Image.DecompressionBombError:
+        return True
+    return width * height > IMAGE_MAX_PIXELS * 1.01 or max(width, height) > IMAGE_MAX_SIDE + 1
+
+
 def _page_valid(page: object, directory: Path, expected_index: int) -> bool:
     if (not isinstance(page, dict) or page.get("schema_version") != SCHEMA_VERSION
             or page.get("index") != expected_index or not isinstance(page.get("blocks"), list)
@@ -146,6 +165,8 @@ def _page_valid(page: object, directory: Path, expected_index: int) -> bool:
             destination = directory / path
             if not destination.is_file() or destination.stat().st_size == 0:
                 return False
+            if asset.get("role") != "scan_background" and _oversized(destination):
+                return False  # extracted before IMAGE_MAX_PIXELS: extract again
             if "asset_hashes" in page:
                 # A different, well-formed picture would pass Image.verify().
                 if page["asset_hashes"].get(asset["path"]) != _asset_hash(destination):
@@ -615,6 +636,35 @@ def _shading_strip(picture) -> bool:
     return spread((0, 0, sample.width, 1)) <= 6 and spread((0, 0, 1, sample.height)) >= 12
 
 
+def _image_bitmap(obj):
+    """Render an image object at its native resolution, or within the picture budget.
+
+    Returns the bitmap and whether it was reduced. The scale is chosen before
+    rendering, so a 20000 x 20000 px drawing never becomes a 1.6 GB bitmap.
+    """
+    px_w, px_h = obj.get_px_size()
+    left, bottom, right, top = obj.get_bounds()
+    content_w, content_h = abs(right - left), abs(top - bottom)
+    if not content_w or not content_h:
+        return obj.get_bitmap(render=True), False
+    if (px_w < px_h) != (content_w < content_h):  # turned by its matrix
+        px_w, px_h = px_h, px_w
+    # pypdfium2's scale_to_original (a squashed picture is partly upscaled),
+    # reduced so the rendered bitmap fits the budget.
+    scale = max(px_w / content_w, px_h / content_h)
+    width, height = content_w * scale, content_h * scale
+    factor = min(1.0, (IMAGE_MAX_PIXELS / max(1, width * height)) ** .5, IMAGE_MAX_SIDE / max(1, width, height))
+    if factor >= 1:
+        return obj.get_bitmap(render=True), False
+    scale *= factor
+    matrix = obj.get_matrix()
+    obj.set_matrix(matrix.scale(scale, scale))
+    try:
+        return obj.get_bitmap(render=True, scale_to_original=False), True
+    finally:
+        obj.set_matrix(matrix)
+
+
 def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
     import ctypes
 
@@ -635,10 +685,11 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
         bbox = _display_box(page, left, bottom, right, top)
         ident = f"img-p{page_no:04d}-{len(assets) + 1:03d}"
         relative = f"assets/{ident}.png"
-        # Preserve the original raster resolution and its PDF alpha mask.
-        # Complex PDF image encodings can still fall back to a displayed crop.
+        # Preserve the original raster resolution (within IMAGE_MAX_PIXELS)
+        # and its PDF alpha mask. Complex PDF image encodings can still fall
+        # back to a displayed crop.
         try:
-            bitmap = obj.get_bitmap(render=True)
+            bitmap, reduced = _image_bitmap(obj)
             # The PIL view can share PDFium's buffer. Release the view first
             # and let the bitmap finalizer free the buffer when unreferenced.
             with bitmap.to_pil() as picture:
@@ -651,13 +702,18 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
                 jpeg = None
                 if crop != (0, 0, picture.width, picture.height):
                     picture = picture.crop(crop)
-                elif not turn:
+                elif not turn and not reduced:
                     jpeg = _original_jpeg(obj, picture)
                 if turn:
                     picture = picture.transpose(turn)
                 if jpeg:
                     relative = f"assets/{ident}.jpg"
                     (directory / relative).write_bytes(jpeg)
+                elif (reduced and obj.get_filters() == ["DCTDecode"]
+                      and ("A" not in picture.getbands() or picture.getchannel("A").getextrema() == (255, 255))):
+                    # A reduced opaque photo: a lossless PNG would be huge.
+                    relative = f"assets/{ident}.jpg"
+                    picture.convert("RGB").save(directory / relative, "JPEG", quality=92)
                 else:
                     picture.save(directory / relative, "PNG", compress_level=2)
         except Exception:
