@@ -166,3 +166,74 @@ def test_intact_pdf_is_read_unchanged(fake_engine):
     fake_engine.job.source_pdf.write_bytes(_book())
     pages = ingest.run(fake_engine)
     assert len(pages) == 3 and TITLE in _page_text(pages[0])
+
+
+REVISED = ["Our neighbour at Brindle Farm kept bees in white hives along the hawthorn",
+           "hedge, and she never wore a veil however cross the bees became in August."]
+
+
+def _revision(data: bytes, offset_error: int = 0, terminated: bool = True) -> bytes:
+    """An editor's incremental save replacing the content stream of page 2 (object 8).
+
+    offset_error: every new xref offset is that many bytes early (stale offsets).
+    terminated=False: the save crashed half-way through its xref table, leaving the
+    new object, but no trailer, startxref or %%EOF, after the last startxref.
+    """
+    prev = int(re.findall(rb"startxref\s+(\d+)", data)[-1])
+    # Word-style padding keeps the new stream longer than PDFium's 4 KB startxref search.
+    content = _prose_page(REVISED, "Chapter One") + b"\n" + b"% layout cache\n" * 400
+    out = bytearray(data)
+    offset = len(out)
+    out += b"8 0 obj\n<< /Length %d >>\nstream\n" % len(content) + content + b"\nendstream\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 1\n0000000000 65535 f \n8 1\n%010d 00000 n \n" % (offset - offset_error)
+    if not terminated:
+        return bytes(out[:-12])
+    out += b"trailer\n<< /Size 11 /Root 2 0 R /Info 1 0 R /Prev %d >>\n" % prev
+    out += b"startxref\n%d\n%%%%EOF\n" % xref
+    return bytes(out)
+
+
+def test_crashed_incremental_save_is_read_as_viewers_rebuild_it(fake_engine, tmp_path):
+    """Objects after the last startxref: pdfminer reads the previous revision through
+    a valid xref chain, while PDFium (like every viewer) rebuilds and shows the new
+    one; text and pictures of a page then came from different revisions."""
+    data = _revision(_book(), terminated=False)
+    assert "hawthorn" in _viewer_pages(data)[1]
+    path = tmp_path / "crashed.pdf"
+    path.write_bytes(data)
+    with pdfplumber.open(path) as pdf, pdfium.PdfDocument(str(path)) as document:
+        assert "hawthorn" not in pdf.pages[1].extract_text()
+        assert ingest._xref_damaged(pdf, path, len(document))
+    fake_engine.job.source_pdf.write_bytes(data)
+
+    pages = ingest.run(fake_engine)
+
+    texts = [_page_text(page) for page in pages]
+    assert len(texts) == 3 and all(line in texts[1] for line in REVISED), texts[1]
+    assert PROSE[0][0] not in texts[1]
+    assert all(line in texts[2] for line in PROSE[1])
+
+
+def test_stale_offsets_of_an_incremental_save_are_rebuilt_not_read_blank(fake_engine):
+    """Every offset of the last update is stale. PDFium only verifies the table loosely
+    and reads page 2 as blank; repairing from that copy dropped the page's text
+    without a trace. MuPDF and Acrobat rebuild the table and show the new text."""
+    data = _revision(_book(), offset_error=37)
+    fake_engine.job.source_pdf.write_bytes(data)
+
+    pages = ingest.run(fake_engine)
+
+    texts = [_page_text(page) for page in pages]
+    assert len(texts) == 3 and TITLE in texts[0]
+    assert all(line in texts[1] for line in REVISED), texts[1]
+    assert all(line in texts[2] for line in PROSE[1])
+    assert fake_engine.api.calls == []
+
+
+def test_intact_incremental_save_and_trailing_junk_are_not_damage(tmp_path):
+    for data in (_revision(_book()), _book() + b"\x00" * 64 + b"\nsigned by tool 1 0\n"):
+        path = tmp_path / "intact.pdf"
+        path.write_bytes(data)
+        with pdfplumber.open(path) as pdf, pdfium.PdfDocument(str(path)) as document:
+            assert not ingest._xref_damaged(pdf, path, len(document))

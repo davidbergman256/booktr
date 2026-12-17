@@ -11,6 +11,7 @@ import hashlib
 import io
 import json
 import logging
+import mmap
 import re
 import statistics
 import unicodedata
@@ -181,7 +182,11 @@ log = logging.getLogger("booktr.ingest")
 #     parser, which composes them; a small-type line wrapped mid-sentence
 #     ("48 (1941), ...") is no footnote; hanging-indent references in
 #     smaller type than the prose keep each entry one paragraph.
-EXTRACTION_VERSION = 64
+# 65: damaged cross-reference data is repaired by a full rebuild (last
+#     definition of each object wins, as MuPDF/Acrobat do) instead of PDFium
+#     trusting stale offsets (blank pages), and objects of a crashed
+#     incremental save after the last startxref are read as viewers show them.
+EXTRACTION_VERSION = 65
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -845,6 +850,37 @@ def _bounded_png(path: Path) -> bytes:
 
 
 _OBJECT_HEADER = re.compile(rb"\s*(\d+)\s+\d+\s+obj\b")
+_TAIL_OBJECT = re.compile(rb"(?<![^\s])\d+\s+\d+\s+obj\b")
+
+
+def _unterminated_update(path) -> bool:
+    """Whether objects follow the last startxref: an incremental save that crashed
+    before writing its xref table, trailer or startxref. pdfminer reads the previous
+    revision, whereas PDFium (no startxref near the end) and viewers rebuild the
+    table and show the new objects."""
+    with open(path, "rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        end = data.rfind(b"startxref")
+        return end >= 0 and _TAIL_OBJECT.search(data, end) is not None
+
+
+def _rebuilt_copy(pdfium, path, pdf) -> bytes:
+    """PDFium's copy of the source with its cross-reference table rebuilt from the objects.
+
+    Without a startxref in the last 4 KB PDFium scans the whole file and keeps the
+    last definition of each object, as MuPDF and Acrobat repair it. Opened normally,
+    PDFium trusts stale offsets in a damaged table: pages come out blank.
+    """
+    buffer = io.BytesIO()
+    try:
+        rebuilt = pdfium.PdfDocument(Path(path).read_bytes() + b"\n" + b" " * 8192 + b"\n")
+    except pdfium.PdfiumError:
+        rebuilt = None
+    try:
+        (rebuilt if rebuilt is not None and len(rebuilt) else pdf).save(buffer)
+    finally:
+        if rebuilt is not None:
+            rebuilt.close()
+    return buffer.getvalue()
 
 
 def _xref_damaged(layout_pdf, path, pages: int) -> bool:
@@ -860,7 +896,7 @@ def _xref_damaged(layout_pdf, path, pages: int) -> bool:
     from pdfminer.pdfdocument import PDFXRefFallback
 
     xrefs = layout_pdf.doc.xrefs
-    if any(isinstance(xref, PDFXRefFallback) for xref in xrefs):
+    if any(isinstance(xref, PDFXRefFallback) for xref in xrefs) or _unterminated_update(path):
         return True
     with open(path, "rb") as stream:
         for xref in xrefs:
@@ -2948,11 +2984,10 @@ def run(engine):
             # has a fresh cross-reference table that pdfminer reads alike.
             log.warning("Source PDF has damaged cross-reference data; reading the repaired copy")
             layout_pdf.close()
-            buffer = io.BytesIO()
-            pdf.save(buffer)
+            repaired = _rebuilt_copy(pdfium, source, pdf)
             pdf.close()
             pdf = None
-            source = buffer.getvalue()
+            source = repaired
             pdf = pdfium.PdfDocument(source)
             layout_pdf = open_layout_pdf(io.BytesIO(source))
     except Exception as exc:
