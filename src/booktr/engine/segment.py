@@ -346,6 +346,10 @@ def run(engine):
     lang = _source_language(engine, pages)
 
     book = build_book(pages, title=job.title, source_lang=lang)
+    if not any(ch["heading"] or ch["paragraphs"] for ch in book["chapters"]) and not book["footnotes"]:
+        # Only the file name would be translated. Never report that as a
+        # finished Czech book (e.g. a scan whose pages yielded no text).
+        raise BookTrError("bad_pdf", f"No readable text found on any of {len(pages)} source pages")
     try:
         entries = source_entries(book)
     except ValueError as exc:

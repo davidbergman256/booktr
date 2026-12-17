@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
+from collections import Counter
 from pathlib import Path
 
 from ..errors import BookTrError
@@ -16,10 +17,23 @@ def _hash(path: Path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def _rtl(c):
+    return unicodedata.bidirectional(c) in ("R", "AL", "AN")
+
+
 def _characters(text):
     # Ignore discretionary hyphens and smart punctuation. Normalize ligatures
     # and superscript digits before comparing printed prose, dates and figures.
-    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+    # PDF text extraction returns Hebrew/Arabic runs in visual order and may
+    # split ligatures in reverse; those letters are compared by _rtl_letters.
+    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold()
+                   if c.isalnum() and not _rtl(c))
+
+
+def _rtl_letters(text):
+    """Right-to-left letters independent of their logical or visual order."""
+    return Counter(c for c in unicodedata.normalize("NFKC", text).casefold()
+                   if c.isalnum() and _rtl(c))
 
 
 def _targets(ids):
@@ -153,7 +167,7 @@ def audit(path, book, final, *, directory=None):
         if key in duplicate or key in note_ids or original.strip().casefold() == "[illustration]":
             continue
         expected.append(NOTE_TOKEN.sub(number, final[key]))
-    pages, figures, captions = [], 0, 0
+    pages, figures, captions, rtl = [], 0, 0, Counter()
     assets = list(_assets(book))
     document = pdfium.PdfDocument(path)
     try:
@@ -167,6 +181,7 @@ def audit(path, book, final, *, directory=None):
                     if number > 0:
                         printed = printed.removesuffix(str(number))
                     pages.append(_characters(printed))
+                    rtl.update(_rtl_letters(printed))
                 finally:
                     text.close()
                 for obj in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE], max_depth=15):
@@ -188,13 +203,15 @@ def audit(path, book, final, *, directory=None):
     if not pages or figures != len(assets):
         raise BookTrError("typeset", "Rendered illustration count differs from the source")
     original = _characters("".join(expected))
-    count = sum(map(len, pages))
+    count = sum(map(len, pages)) + sum(rtl.values())
     if references:
         _check_notes(path, references)
-        notes = _characters("".join(label + final[ident] for ident, label in labels.items()))
+        printed_notes = "".join(label + final[ident] for ident, label in labels.items())
+        notes = _characters(printed_notes)
         matches = _matches_reflow(pages, original, notes)
+        matches = matches and rtl == _rtl_letters("".join(expected) + printed_notes)
     else:
-        matches = "".join(pages) == original
+        matches = "".join(pages) == original and rtl == _rtl_letters("".join(expected))
     if not matches:
         raise BookTrError("typeset", "Rendered PDF text differs from the reviewed manuscript")
     return {"pages": len(pages), "images": figures, "captions": captions, "characters": count,

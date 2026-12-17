@@ -19,7 +19,8 @@ from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, footnote_id,
                        margin_key, note_tokens, without_running_margins)
 
 log = logging.getLogger("booktr.ingest")
-# 11: text-free pages printed as raster tiles/line strips are OCR'd.
+# 11: text-free pages printed as raster tiles/line strips are OCR'd;
+#     tiled rasters jointly covering the page are one scan.
 EXTRACTION_VERSION = 11
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
@@ -398,6 +399,28 @@ def _scan_tiles(assets: list[dict], width: float, height: float) -> list[dict]:
             or (covered >= page_area * .35 and all(any(adjoins(a, b) for b in tiles) for a in tiles))):
         return tiles
     return []
+
+
+def _union_coverage(boxes: list[list[float]], width: float, height: float) -> float:
+    """Fraction of the page covered by the union of (possibly tiled) rasters."""
+    if not width or not height or sum((b[2] - b[0]) * (b[3] - b[1]) for b in boxes) < .85 * width * height:
+        return 0.0  # cheap bound; callers only ask whether coverage exceeds .85
+    xs = sorted({min(max(v, 0), width) for box in boxes for v in (box[0], box[2])})
+    covered = 0.0
+    for left, right in zip(xs, xs[1:]):
+        spans = sorted((box[1], box[3]) for box in boxes if box[0] <= left and box[2] >= right)
+        top = bottom = None
+        for y0, y1 in spans:
+            y0, y1 = max(y0, 0), min(y1, height)
+            if bottom is None or y0 > bottom:
+                if bottom is not None:
+                    covered += (right - left) * (bottom - top)
+                top, bottom = y0, y1
+            else:
+                bottom = max(bottom, y1)
+        if bottom is not None:
+            covered += (right - left) * (bottom - top)
+    return covered / (width * height)
 
 
 def _vector_images(page, page_no: int, directory: Path, first_index: int,
@@ -825,7 +848,15 @@ def run(engine):
                     text_page.close()
                 assets = _extract_images(page, index + 1, job.dir)
                 rasters = list(assets)
-                tiles = [] if text.strip() else _scan_tiles(assets, width, height)
+                if (len(assets) > 1 and not any(a["role"] == "scan_background" for a in assets)
+                        and _union_coverage([a["bbox"] for a in assets], width, height) > .85):
+                    # Print drivers (e.g. Microsoft Print to PDF) split one
+                    # scanned page into many strips or tiles. Together they are
+                    # one page raster that needs OCR, not dozens of pictures.
+                    for asset in assets:
+                        asset["role"] = "scan_background"
+                tiles = ([] if text.strip() or any(a["role"] == "scan_background" for a in assets)
+                         else _scan_tiles(assets, width, height))
                 assets.extend(_vector_images(page, index + 1, job.dir, len(assets) + 1,
                                               [a["bbox"] for a in assets]))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,

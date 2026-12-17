@@ -241,9 +241,13 @@ def test_engine_repairs_missing_cover_and_then_resumes_without_calls(job, config
     from PIL import Image
 
     config.output_dir = str(job.dir)
-    Image.new("RGB", (200, 300), "#2c4a35").save(job.source_pdf, format="PDF")
+    # A scanned body page follows the art-only cover: a file with no
+    # readable text at all is refused rather than "translated".
+    Image.new("RGB", (200, 300), "#2c4a35").save(
+        job.source_pdf, format="PDF", save_all=True, append_images=[Image.new("RGB", (200, 300), "white")])
     api = MockApi()
-    api.ocr_text = '{"blocks":[],"footnotes":[],"figures":[]}'
+    api.ocr_text = ('{"blocks":[{"type":"paragraph","text":"Green Garden"}],"footnotes":[],'
+                    '"figures":[],"decorative_cover":true}')
     Engine(job, api, config).run()
     cover = job.dir / job.read_json("book.json")["cover"]["path"]
     assert cover.is_file()
