@@ -1,0 +1,77 @@
+{
+ "pages": [
+  [
+   {
+    "kind": "title",
+    "text": "Relaxation Dynamics of Weakly Coupled Oscillator Chains"
+   },
+   {
+    "kind": "center",
+    "text": "J. R. Whitcombe and E. Fréchet"
+   },
+   {
+    "kind": "center",
+    "text": "Department of Physics, University of Leeds"
+   },
+   {
+    "kind": "heading",
+    "text": "Abstract"
+   },
+   {
+    "kind": "para",
+    "text": "We study the relaxation of a chain of weakly coupled anharmonic oscillators towards thermal equilibrium. Using a simple kinetic description, we show that the decay rate scales with the square of the coupling constant α and is insensitive to the boundary conditions for sufficiently long chains."
+   },
+   {
+    "kind": "heading",
+    "text": "1. Introduction"
+   },
+   {
+    "kind": "para",
+    "text": "The question of how an isolated mechanical system reaches equilibrium is as old as statistical mechanics itself. Fermi, Pasta and Ulam found that a nonlinear chain could return almost exactly to its initial state, a result that surprised its authors and inspired several decades of numerical experiments."
+   },
+   {
+    "kind": "para",
+    "text": "In this note we revisit the problem with modest computational means. Our aim is not to settle the debate but to offer a clear picture of the first stage of relaxation, in which energy flows from a few long waves to the short waves of the chain."
+   }
+  ],
+  [
+   {
+    "kind": "heading",
+    "text": "2. The model"
+   },
+   {
+    "kind": "para",
+    "text": "We consider N identical particles of unit mass joined by springs with a quartic correction of strength β. The ends of the chain are either fixed or periodic, and the initial energy is placed in the lowest normal mode only."
+   },
+   {
+    "kind": "para",
+    "text": "The equations of motion are integrated with a symplectic scheme of fourth order. The time step is chosen so that the total energy is conserved to one part in a million over the longest runs, which extend to several million periods of the fundamental mode."
+   },
+   {
+    "kind": "para",
+    "text": "To measure the approach to equilibrium we follow the spectral entropy of the mode energies. This quantity is close to zero when the energy sits in a single mode and reaches its maximum when the energy is shared evenly, as in the classical picture of Schrödinger."
+   }
+  ],
+  [
+   {
+    "kind": "heading",
+    "text": "3. Results and discussion"
+   },
+   {
+    "kind": "para",
+    "text": "For small coupling the entropy remains nearly constant for a long time and then rises rapidly. The waiting time grows as an inverse power of the energy density, with an exponent γ that agrees with simple resonance arguments within our numerical accuracy."
+   },
+   {
+    "kind": "para",
+    "text": "These findings support the view that the chain does relax, but on time scales that can exceed any practical simulation. We thank the computing staff of our department for their patient help and the referee for several useful remarks on the first draft."
+   }
+  ]
+ ],
+ "native_pages": [
+  1,
+  2
+ ],
+ "undecodable_pages": [
+  3
+ ]
+}

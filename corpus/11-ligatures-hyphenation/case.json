@@ -1,0 +1,2 @@
+{"pdf": "v_u2010.pdf", "truth": "v_u2010.json", "harness_args": ["--mock", "normal"], "slow": false, "timeout": 300,
+ "note": "7-page pocket chapter, ligatures as U+FB00-FB04, every hyphen glyph mapped to U+2010, words split at every page turn, compounds split before capitals, folio 28pt (5.8%) above the bottom edge. Regenerate: toolsvenv/bin/python make_pdf.py u2010 v_u2010.pdf. Variants with the same oracle (check.py picks v_X.json from the report's pdf name): v_ascii.pdf (U+002D), v_shy.pdf (line-end U+00AD), v_shyall.pdf (all hyphens U+00AD)."}

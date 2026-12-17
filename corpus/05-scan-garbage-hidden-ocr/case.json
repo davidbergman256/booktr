@@ -1,0 +1,4 @@
+{"pdf": "keeper-letter-searchable-scan.pdf",
+ "harness_args": ["--mock", "normal"],
+ "slow": false, "timeout": 300,
+ "note": "Readable 150dpi book-page scans placed fit-to-page on Letter (51% coverage) with an invisible Tr3 OCR layer that is ~97% garbage and misaligned (DPI bug) into the bottom-left margin. Regenerate: gen.py fit-heavy OUT. Other variants: v-full.pdf (full-page image, passes), v-fit.pdf (milder garbage, mock validation refusal), v-strips(-heavy).pdf (4 horizontal JPEG strips + garbage layer: native path, 20 strip 'illustrations', validation refusal)."}

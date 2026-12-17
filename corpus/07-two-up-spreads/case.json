@@ -1,0 +1,2 @@
+{"pdf": "v_native.pdf", "truth": "v_native.truth.json", "harness_args": ["--mock", "normal"], "slow": false, "timeout": 300,
+ "note": "Two A5 book pages per landscape PDF page (2-up export), shared baseline grid, folio + running header on both halves, gutter shadow as axial shading. Regenerate: toolsvenv/bin/python gen.py native v_native.pdf. Variants: v_rastershadow.pdf (shadow as alpha PNG strip; same failure), v_native11.pdf (FOLIO_SIZE=11; gets past false footnotes, shows interleaving + strips), v_scan.pdf / v_scanocr.pdf (scanned spreads, OCR path; pass with mock)."}

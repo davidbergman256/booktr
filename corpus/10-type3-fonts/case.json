@@ -1,0 +1,2 @@
+{"pdf": "type3-dvips-preprint.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "notes": "Pages 1-2: dvips/ps2pdf Type3 bitmap fonts (standard glyph names, Tf 1, FontMatrix [1 0 0 -1 0 0], flipped CTM) -> pdfplumber size 0.24pt -> one paragraph per line. Page 3: opaque glyph names -> (cid:N) garbage accepted as text, never OCR'd. Standalone variants: v_std.pdf (passes extraction), v_flip.pdf, v_opaque.pdf (false success with garbage)."}

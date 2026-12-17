@@ -1,0 +1,1 @@
+{"pdf": "tiled_per_line.pdf", "harness_args": ["--mock", "normal", "--ocr-truth", "truth.json"], "slow": false, "timeout": 300}

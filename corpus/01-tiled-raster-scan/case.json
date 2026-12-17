@@ -1,0 +1,1 @@
+{"pdf": "tiled-grid.pdf", "harness_args": ["--mock", "normal", "--ocr-truth", "ocr-truth.json"], "slow": false, "timeout": 300}

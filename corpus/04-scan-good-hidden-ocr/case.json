@@ -1,0 +1,4 @@
+{"pdf": "pocket-paperback-searchable-scan.pdf",
+ "harness_args": ["--mock", "normal", "--ocr-truth", "ocr_truth.json"],
+ "slow": false, "timeout": 300,
+ "note": "Pocket paperback (4.25x6.875in) scanned at actual size onto a Letter page (NAPS2-style), JPEG raster covers 31% of the page, invisible Tr 3 OCR text aligned over it. Variants work/full.pdf (OCRmyPDF full page) and work/a5.pdf (A5 centred, 51%) pass at baseline. Regenerate with gen.py small|full|a5 OUT."}

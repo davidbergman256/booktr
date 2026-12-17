@@ -1,0 +1,1 @@
+{"pdf": "keepers-log-scan.pdf", "harness_args": ["--mock", "normal"], "slow": false, "timeout": 300}
