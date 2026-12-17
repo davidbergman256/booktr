@@ -29,7 +29,8 @@ log = logging.getLogger("booktr.ingest")
 #     clipped away, off the page, white on paper, sub-point) is not read.
 # 14: pages whose text is nearly all invisible over page-sized rasters are
 #     OCR'd from the image even when the hidden layer is off the picture.
-EXTRACTION_VERSION = 14
+# 15: every image page of a PDF without any text layer is OCR'd as a scan.
+EXTRACTION_VERSION = 15
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -319,6 +320,22 @@ def _render_png(page) -> bytes:
         bitmap.close()
 
 
+def _has_text_layer(pdf) -> bool:
+    """Whether any page has extractable text; stops at the first one."""
+    for index in range(len(pdf)):
+        page = pdf[index]
+        try:
+            text_page = page.get_textpage()
+            try:
+                if (text_page.get_text_bounded() or "").strip():
+                    return True
+            finally:
+                text_page.close()
+        finally:
+            page.close()
+    return False
+
+
 def _save_crop(page, bbox: list[float], destination: Path) -> None:
     left, top, right, bottom = bbox
     width, height = page.get_size()
@@ -455,6 +472,13 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
         coverage = (bbox[2] - bbox[0]) * (bbox[3] - bbox[1]) / (width * height)
         assets.append({"id": ident, "path": relative, "source_page": page_no,
                        "bbox": bbox, "role": "scan_background" if coverage > .85 else "illustration"})
+        try:
+            # Transient hint for run(): 1-bit scans and image masks (CCITT,
+            # JBIG2) are printed text in a PDF without a text layer.
+            if obj.get_metadata().bits_per_pixel == 1:
+                assets[-1]["bilevel"] = True
+        except Exception:
+            pass
     return assets
 
 
@@ -964,6 +988,9 @@ def run(engine):
             pdf = pdfium.PdfDocument(data)
             layout_pdf = pdfplumber.open(io.BytesIO(data))
         repeated_margins = _running_margins(pdf)
+        # Without any text layer the PDF is a scan and OCR is the only source
+        # of its text, however little of a page its rasters cover.
+        scanned_document = not _has_text_layer(pdf)
         oc_states = ocg_states(layout_pdf)
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
@@ -999,6 +1026,7 @@ def run(engine):
                 finally:
                     text_page.close()
                 assets = _extract_images(page, index + 1, job.dir)
+                bilevel = {asset["id"] for asset in assets if asset.pop("bilevel", False)}
                 rasters = list(assets)
                 if (len(assets) > 1 and not any(a["role"] == "scan_background" for a in assets)
                         and _union_coverage([a["bbox"] for a in assets], width, height) > .85):
@@ -1050,6 +1078,16 @@ def run(engine):
                     for asset in assets:
                         if ((asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
                                 >= width * height * .35):
+                            asset["role"] = "scan_background"
+                if scanned_document and assets and not full_scan:
+                    # Sparse scanned pages (title, copyright line, dedication)
+                    # arrive as small masks trimmed to their ink by JBIG2/CCITT
+                    # and MRC compressors. Bilevel rasters and line-shaped
+                    # strips are printed text; other pictures stay artwork.
+                    large_partial_scan = True
+                    for asset in rasters:
+                        box = asset["bbox"]
+                        if asset["id"] in bilevel or box[2] - box[0] >= 3 * (box[3] - box[1]):
                             asset["role"] = "scan_background"
                 if not (assets or annotations[index]):
                     simple = _simple_text(page, text, width, height, index + 1, repeated_margins,
