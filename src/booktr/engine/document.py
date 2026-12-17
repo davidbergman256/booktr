@@ -43,7 +43,12 @@ def without_overprints(chars: list[dict]) -> list[dict]:
     baseline, so a copy counts as overprint only when it overlaps most of
     the glyph on the baseline, or sits on a slightly lower or higher
     baseline (a shadow) within one advance. The topmost copy is kept.
+    Whole-run copies at a larger constant offset (hard shadows, echoes) are
+    dropped first by _shadow_runs.
     """
+    shadows = _shadow_runs(chars)
+    if shadows:
+        chars = [char for n, char in enumerate(chars) if n not in shadows]
     kept: list[dict] = []
     cells: dict[tuple, list[int]] = {}
     for char in reversed(chars):
@@ -76,6 +81,63 @@ def without_overprints(chars: list[dict]) -> list[dict]:
         kept.append(char)
     kept.reverse()
     return kept
+
+
+def _shadow_runs(chars: list[dict]) -> set[int]:
+    """Indices of glyphs in runs drawn again later at one constant offset.
+
+    Office "Offset" shadows, Canva "Echo" and similar effects draw a whole
+    run (a heading, each line of a box) once more, a few points right
+    and/or down, behind the real text. Per glyph such a copy can look like
+    a separate letter ("Spriing") or a separate line. A run here is a
+    stretch of the content stream in one font, colour and size along one
+    baseline. An earlier run with the same letters as a later run, every
+    glyph displaced by the same vector of at most 0.6 em, is its shadow;
+    the topmost (last drawn) copy is kept. Real text repeated on the next
+    line sits at least a line's leading away, and repeated words on one
+    line a word's width plus a space.
+    """
+    runs: list[list[int]] = []
+    spaces: dict[int, list[int]] = {}  # word spaces inside each run go with it
+    for n, char in enumerate(chars):
+        text = char.get("text")
+        if not text or not text.strip():
+            if runs and text == " " and n - runs[-1][-1] <= 3:
+                spaces.setdefault(len(runs) - 1, []).append(n)
+            continue  # spaces neither start nor break a run
+        if runs:
+            last = chars[runs[-1][-1]]
+            size = max(float(char.get("size") or 0), 1.0)
+            if (n - runs[-1][-1] <= 3
+                    and abs(float(char.get("size") or 0) - float(last.get("size") or 0)) < .01
+                    and abs(float(char["bottom"]) - float(last["bottom"])) < .05 * size
+                    and float(char["x0"]) >= float(last["x0"]) - .1 * size
+                    and all(char.get(k) == last.get(k) for k in ("fontname", "non_stroking_color", "stroking_color"))):
+                runs[-1].append(n)
+                continue
+        runs.append([n])
+    by_text: dict[tuple, list[tuple[int, list[int]]]] = {}
+    dropped: set[int] = set()
+    for index, run in enumerate(runs):
+        if sum(chars[n]["text"].isalnum() for n in run) < 2:
+            continue
+        size = max(float(chars[run[0]].get("size") or 0), 1.0)
+        key = (round(size * 2), "".join(chars[n]["text"] for n in run))
+        for earlier_index, earlier in by_text.get(key, ()):
+            if earlier[0] in dropped:
+                continue
+            first, copy = chars[run[0]], chars[earlier[0]]
+            dx = float(first["x0"]) - float(copy["x0"])
+            dy = float(first["bottom"]) - float(copy["bottom"])
+            if math.hypot(dx, dy) > .6 * size:
+                continue
+            tolerance = max(.15, .02 * size)
+            if all(abs(float(chars[a]["x0"]) - float(chars[b]["x0"]) - dx) <= tolerance
+                   for a, b in zip(run, earlier)):
+                dropped.update(earlier)
+                dropped.update(n for n in spaces.get(earlier_index, ()) if earlier[0] < n < earlier[-1])
+        by_text.setdefault(key, []).append((index, run))
+    return dropped
 
 
 def _lines(chars: list[dict], *, ltr_base: bool = False) -> list[dict]:

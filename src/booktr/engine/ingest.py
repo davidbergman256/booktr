@@ -142,7 +142,10 @@ log = logging.getLogger("booktr.ingest")
 #     are dropped, and such covers are not reprinted as illustrations.
 # 51: a native running head beside a folio that counts on with the pages
 #     around it (the current chapter title of a long book) is dropped.
-EXTRACTION_VERSION = 51
+# 52: a shadow/echo copy of a native text run (the same letters drawn again
+#     behind it, shifted by one small vector) is read once, and a plain
+#     call-out box behind live prose is not reprinted as an illustration.
+EXTRACTION_VERSION = 52
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -1402,19 +1405,22 @@ def _scan_tiles(assets: list[dict], width: float, height: float) -> list[dict]:
     return []
 
 
-def _text_panel(asset: dict, blocks: list[dict]) -> bool:
+def _text_panel(asset: dict, blocks: list[dict], page=None) -> bool:
     """A drawn shape that is only the background of the page's live text.
 
     Word covers, back-cover blurbs and tinted boxes put their prose on a
     filled shape. A crop of it would print the English text again as a
     picture beside its translation. Require nearly all of the page's text on
     the shape, including a sentence, so a chart with labels stays artwork.
+    A call-out box (a plain filled or framed box drawn round a minority of
+    the page's prose, nothing else drawn in it) is a panel as well.
     """
     x0, y0, x1, y1 = asset["bbox"]
     inside = [b for b in blocks if x0 < (b["bbox"][0] + b["bbox"][2]) / 2 < x1
               and y0 < (b["bbox"][1] + b["bbox"][3]) / 2 < y1]
     held = sum(len(b["text"]) for b in inside)
-    return (held >= 40 and held >= .9 * sum(len(b["text"]) for b in blocks)
+    return (held >= 40 and (held >= .9 * sum(len(b["text"]) for b in blocks)
+                            or (page is not None and _bare_box(page, asset["bbox"])))
             and any(len(b["text"].split()) >= 6 and re.search(r"[.!?\u2026][\"'\u201d\u2019)]?$", b["text"])
                     for b in inside if b["type"] == "paragraph"))
 
@@ -1472,6 +1478,24 @@ def _table_grid(page, bbox: list[float], chars: list[dict]) -> bool:
             boxes += 1
             empty += not holds(box)
     return empty * 10 <= boxes
+
+
+def _bare_box(page, bbox: list[float]) -> bool:
+    """Whether every drawing in bbox is a simple shape spanning all of it:
+    the fill or frame of a box (rounded corners allowed), no chart, rule or
+    ornament inside."""
+    import pypdfium2.raw as raw
+
+    shapes = 0
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
+        box = _display_box(page, *_object_bounds(obj))
+        if not (bbox[0] - 1 <= box[0] and bbox[1] - 1 <= box[1] and box[2] <= bbox[2] + 1 and box[3] <= bbox[3] + 1):
+            continue
+        if (obj.type != raw.FPDF_PAGEOBJ_PATH or raw.FPDFPath_CountSegments(obj.raw) > 24
+                or box[2] - box[0] < .9 * (bbox[2] - bbox[0]) or box[3] - box[1] < .9 * (bbox[3] - bbox[1])):
+            return False
+        shapes += 1
+    return shapes > 0
 
 
 def _curved_art(page, bbox: list[float], limit: int = 24) -> bool:
@@ -2967,7 +2991,7 @@ def run(engine):
                                             pending_labels=None if narration_only else set(pending_labels))
                     # Cell rules and row shading are not an illustration either.
                     for asset in [a for a in assets if a not in rasters and (
-                            ("spread_gutter" not in layout and _text_panel(a, layout["blocks"])
+                            ("spread_gutter" not in layout and _text_panel(a, layout["blocks"], page)
                              and not _curved_art(page, a["bbox"])) or _table_grid(page, a["bbox"], chars))]:
                         assets.remove(asset)
                         (job.dir / asset["path"]).unlink(missing_ok=True)
