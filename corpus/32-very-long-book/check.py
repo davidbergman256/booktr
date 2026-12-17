@@ -86,7 +86,7 @@ def main() -> int:
     keys = {norm(ch["title"]) for ch in truth["chapters"]} | {norm(truth["author"])}
     units = [norm(u) for u in raw.split("CZ:")[1:]]
     leaks = [u for u in units if (m := re.fullmatch(r"(\d*)(\D+?)(\d*)", u))
-             and m[2] in keys and (m[1] or m[3])]
+             and m[2] in keys and bool(m[1]) != bool(m[3])]
     if leaks:
         reasons.append(f"{len(leaks)} running heads (chapter title/author + folio) printed as book text, "
                        f"e.g. {leaks[:5]}")

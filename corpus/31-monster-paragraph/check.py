@@ -101,7 +101,10 @@ for pno, page in enumerate(doc):
     rows.sort(key=lambda r: r[0])
     page_lines = []
     for y, chars in rows:
-        chars.sort(key=lambda ch: ch["bbox"][0])
+        # Stable sort on x rounded to 0.1pt: a ligature's zero-width second
+        # component ("fi" -> 'f','i') shares the next glyph's x0 up to float
+        # noise and must keep the text order PyMuPDF gives it.
+        chars.sort(key=lambda ch: round(ch["bbox"][0], 1))
         visible = [ch for ch in chars if ch["c"].strip()]
         if not visible:
             continue

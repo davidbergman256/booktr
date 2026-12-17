@@ -10,7 +10,9 @@ Realistic e-book/print-ready layout as produced by Word/InDesign exports:
   - justified body text that flows across pages (paragraphs split at page ends),
     dialogue with curly quotes, em dashes, italic ship names, scene breaks "* * *"
 
-Usage: make_pdf.py OUT.pdf TRUTH.json.gz [--chapters 64] [--words 5200] [--seed 32]
+Usage: make_pdf.py OUT.pdf TRUTH.json.gz [--chapters 64] [--words 5200] [--seed 32] [--recto-book-title]
+  the_salt_road.pdf  = default (recto heads = chapter title; the committed case)
+  runs/var_b.pdf     = --recto-book-title (control: every running head constant)
 The truth file lists, per chapter, the heading and every body paragraph in order.
 """
 from __future__ import annotations
@@ -34,6 +36,7 @@ W, H = 5.5 * inch, 8.5 * inch
 INNER, OUTER, TOP, BOTTOM = 0.8 * inch, 0.65 * inch, 0.8 * inch, 0.75 * inch
 SIZE, LEAD = 10.5, 13.6
 TITLE = "The Salt Road"
+RECTO_BOOK_TITLE = False  # variant b: constant book title in recto heads
 AUTHOR = "Margaret Ashby"
 
 NAMES = ["Mara", "Tobias", "Captain Osei", "Elin", "Old Harrow", "Jonah", "Mrs. Calloway", "Ruth", "Ansel",
@@ -164,8 +167,8 @@ class Book:
             elif self.page % 2 == 0:  # verso: folio left, author centred
                 c.drawString(OUTER, H - TOP + 26, str(self.page))
                 c.drawCentredString(W / 2, H - TOP + 26, AUTHOR.upper())
-            else:  # recto: chapter title centred, folio right
-                c.drawCentredString(W / 2, H - TOP + 26, self.running)
+            else:  # recto: chapter title (or constant book title) centred, folio right
+                c.drawCentredString(W / 2, H - TOP + 26, TITLE.upper() if RECTO_BOOK_TITLE else self.running)
                 c.drawRightString(W - OUTER, H - TOP + 26, str(self.page))
         c.showPage()
         self.page += 1
@@ -346,5 +349,8 @@ if __name__ == "__main__":
     ap.add_argument("--chapters", type=int, default=64)
     ap.add_argument("--words", type=int, default=5200)
     ap.add_argument("--seed", type=int, default=32)
+    ap.add_argument("--recto-book-title", action="store_true",
+                    help="variant b: recto heads print the book title instead of the chapter title")
     a = ap.parse_args()
+    RECTO_BOOK_TITLE = a.recto_book_title
     make(a.out, a.truth, a.chapters, a.words, a.seed)
