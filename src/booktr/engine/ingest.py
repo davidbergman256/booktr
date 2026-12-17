@@ -24,6 +24,10 @@ log = logging.getLogger("booktr.ingest")
 EXTRACTION_VERSION = 11
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
+# A scan whose MediaBox is in pixels (lost TIFF DPI) would otherwise render as
+# a >150 MP raster: tens of MB per vision request, which the API downsamples
+# anyway or rejects. Bound the long side independently of PDF units.
+MAX_RENDER_SIDE = 2400
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
 Return one JSON object:
 {"blocks":[{"type":"paragraph|heading", "text":"verbatim text", "bbox":[left,top,right,bottom]}],
@@ -209,13 +213,31 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
 
 
 def _render_png(page) -> bytes:
-    bitmap = page.render(scale=RENDER_SCALE)
+    width, height = page.get_size()
+    scale = min(RENDER_SCALE, MAX_RENDER_SIDE / max(width, height, 1))
+    bitmap = page.render(scale=scale)
     try:
         buf = io.BytesIO()
         bitmap.to_pil().save(buf, format="PNG")
         return buf.getvalue()
     finally:
         bitmap.close()
+
+
+def _has_text_layer(pdf) -> bool:
+    """Whether any page has extractable text; stops at the first one."""
+    for index in range(len(pdf)):
+        page = pdf[index]
+        try:
+            text_page = page.get_textpage()
+            try:
+                if (text_page.get_text_bounded() or "").strip():
+                    return True
+            finally:
+                text_page.close()
+        finally:
+            page.close()
+    return False
 
 
 def _save_crop(page, bbox: list[float], destination: Path) -> None:
@@ -842,6 +864,10 @@ def run(engine):
     body_needs_ocr = False
     try:
         repeated_margins = _running_margins(pdf)
+        # Without any text layer the PDF is a scan. Its sparse pages (title,
+        # copyright line, dedication) are printed text in small trimmed image
+        # masks, not illustrations, so their coverage must not skip OCR.
+        scanned_document = not _has_text_layer(pdf)
         annotations = _note_annotations(layout_pdf)
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
@@ -853,7 +879,11 @@ def run(engine):
                     cached = job.load_chunk("ingest", key)
                 except (OSError, ValueError, TypeError):
                     cached = None
-                if _page_valid(cached, job.dir, index + 1):
+                if _page_valid(cached, job.dir, index + 1) and not (
+                        # Earlier releases kept a sparse scanned page as an
+                        # untranslated picture. Extract it again with OCR.
+                        scanned_document and cached["images"] and not cached.get("ocr_image")
+                        and not cached["blocks"] and not cached["footnotes"]):
                     if narration_only and index == 0 and not cached["blocks"] and cached["images"] and cached.get("cover"):
                         # Reconsider a skipped first page if resumed body pages
                         # prove the document is a scan rather than a native book.
@@ -891,6 +921,9 @@ def run(engine):
                                               [a["bbox"] for a in assets]))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
                             "width": width, "height": height, "images": assets, "cover": None}
+                if scanned_document and assets:
+                    for asset in assets:
+                        asset["role"] = "scan_background"
                 full_scan = any(asset.get("role") == "scan_background" for asset in assets)
                 if index == 0 and assets and (not text.strip() or full_scan):
                     cover_path = "assets/cover.png"
