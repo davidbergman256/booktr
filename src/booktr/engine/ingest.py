@@ -41,7 +41,9 @@ log = logging.getLogger("booktr.ingest")
 #     is mostly undecodable ((cid:N), control characters) are OCR'd.
 # 20: native Hebrew/Arabic lines are read in reading order, /ActualText
 #     clusters replace their glyphs and bidi controls are dropped.
-EXTRACTION_VERSION = 20
+# 21: glyph clusters inside marked content with /ActualText (Word and
+#     LibreOffice stacked Greek/Latin diacritics) are read as that text.
+EXTRACTION_VERSION = 21
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1

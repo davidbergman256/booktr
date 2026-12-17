@@ -21,18 +21,38 @@ def _rtl(c):
     return unicodedata.bidirectional(c) in ("R", "AL", "AN")
 
 
+def _single_clusters(text):
+    """Collapse a mark cluster with no precomposed form repeated after itself.
+
+    A letter with marks that has no precomposed glyph ("ō̆", Greek with a
+    scansion mark) is printed by Typst as a base glyph plus mark glyphs, and
+    both the base's /ActualText and the mark's ToUnicode carry the whole
+    cluster, so PDF text extraction reads "ō̆ō̆" for one printed "ō̆". Applied to
+    the manuscript and the printed text alike, so nothing real is hidden.
+    """
+    clusters = []
+    for c in unicodedata.normalize("NFD", text):
+        if clusters and unicodedata.combining(c):
+            clusters[-1] += c
+        else:
+            clusters.append(c)
+    return "".join(c for i, c in enumerate(clusters)
+                   if not (i and len(c) > 1 and c == clusters[i-1]
+                           and len(unicodedata.normalize("NFC", c)) > 1))
+
+
 def _characters(text):
     # Ignore discretionary hyphens and smart punctuation. Normalize ligatures
     # and superscript digits before comparing printed prose, dates and figures.
     # PDF text extraction returns Hebrew/Arabic runs in visual order and may
     # split ligatures in reverse; those letters are compared by _rtl_letters.
-    return "".join(c for c in unicodedata.normalize("NFKC", text).casefold()
+    return "".join(c for c in unicodedata.normalize("NFKC", _single_clusters(text)).casefold()
                    if c.isalnum() and not _rtl(c))
 
 
 def _rtl_letters(text):
     """Right-to-left letters independent of their logical or visual order."""
-    return Counter(c for c in unicodedata.normalize("NFKC", text).casefold()
+    return Counter(c for c in unicodedata.normalize("NFKC", _single_clusters(text)).casefold()
                    if c.isalnum() and _rtl(c))
 
 

@@ -78,6 +78,55 @@ def _bbox(points, ctm) -> tuple[float, float, float, float] | None:
     return min(xs), min(ys), max(xs), max(ys)
 
 
+def _actual_text(value) -> str | None:
+    """Decode a marked-content /ActualText string (UTF-16 or PDFDocEncoding)."""
+    from pdfplumber.utils import decode_text
+
+    value = _resolve(value)
+    if isinstance(value, bytes) and value.startswith(b"\xef\xbb\xbf"):
+        return value[3:].decode("utf-8", "replace")
+    if isinstance(value, (bytes, str)):
+        return decode_text(value)
+    return None
+
+
+def _apply_actual_text(objs: list, start: int, text: str) -> None:
+    """Print a glyph cluster's /ActualText instead of its glyph codes.
+
+    Word and LibreOffice draw a letter with stacked diacritics (polytonic
+    Greek, Latin scansion) as a base glyph plus separate mark glyphs inside
+    ``/Span <</ActualText (...)>> BDC ... EMC``. Their own ToUnicode codes are
+    meaningless (stray "`", "a", "d"); viewers copy the ActualText. Merge the
+    span's glyphs into one character carrying that text, but only when they sit
+    on one baseline, so a paragraph-wide span never becomes a single "glyph".
+    """
+    from pdfminer.layout import LTChar
+
+    chars = [obj for obj in objs[start:] if isinstance(obj, LTChar)]
+    if not chars or not text.strip() or "".join(c.get_text() for c in chars) == text:
+        return
+    a, b, c, d = chars[0].matrix[:4]
+    norm = (a * a + b * b) ** .5
+    size = max(float(getattr(ch, "size", 0) or 0) for ch in chars)
+    if not norm or not size:
+        return
+    offsets = []
+    for ch in chars:
+        if any(abs(x - y) > .01 * norm for x, y in zip(ch.matrix[:4], (a, b, c, d))):
+            return  # mixed directions or sizes: not one cluster
+        e, f = ch.matrix[4:]
+        offsets.append((a * f - b * e) / norm)  # distance of the origin across the baseline
+    if max(offsets) - min(offsets) > .3 * size:
+        return
+    first = chars[0]
+    first._text = text
+    first.set_bbox((min(ch.x0 for ch in chars), min(ch.y0 for ch in chars),
+                    max(ch.x1 for ch in chars), max(ch.y1 for ch in chars)))
+    first.adv = sum(getattr(ch, "adv", 0) or 0 for ch in chars)
+    drop = {id(ch) for ch in chars[1:]}
+    objs[start:] = [obj for obj in objs[start:] if id(obj) not in drop]
+
+
 def _visible_layout(pl_page, states: dict[int, bool] | None):
     """Interpret the page like pdfplumber, omitting off layers and clipped-out glyphs."""
     from pdfminer.pdfinterp import PDFPageInterpreter
@@ -132,6 +181,7 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
             self.clip = self.inherited_clip
             self.clips = []
             self.marks: list[bool] = []
+            self.spans: list[tuple | None] = []
 
         def render_contents(self, resources, streams, ctm=None):
             previous, self.device.interpreter = self.device.interpreter, self
@@ -183,19 +233,31 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
 
         def do_BMC(self, tag):
             self.marks.append(False)
+            self.spans.append(None)
             super().do_BMC(tag)
 
         def do_BDC(self, tag, props):
             hidden = False
+            ref = self.properties.get(props.name) if isinstance(props, PSLiteral) else props
             if states and isinstance(tag, PSLiteral) and tag.name == "OC":
-                ref = self.properties.get(props.name) if isinstance(props, PSLiteral) else props
                 hidden = _hidden_group(ref, states)
             self.marks.append(hidden)
+            span = None
+            properties = _resolve(ref)
+            if isinstance(properties, dict) and "ActualText" in properties:
+                text = _actual_text(properties["ActualText"])
+                if text is not None:
+                    item = self.device.cur_item
+                    span = (item, len(item._objs), text)
+            self.spans.append(span)
             super().do_BDC(tag, props)
 
         def do_EMC(self):
             if self.marks:
                 self.marks.pop()
+            span = self.spans.pop() if self.spans else None
+            if span is not None and span[0] is self.device.cur_item:
+                _apply_actual_text(span[0]._objs, span[1], span[2])
             super().do_EMC()
 
         def do_Do(self, xobjid):
