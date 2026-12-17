@@ -108,8 +108,8 @@ def test_cyclic_link_actions_are_ignored_not_a_damaged_pdf(tmp_path):
     links = annotations[0]
     assert len(links) == 2
     assert all(link["data"].get("Subtype").name == "Link" for link in links)
-    # The cyclic action is dropped; the link rectangle stays.
-    assert "A" not in links[0]["data"] and links[0]["x0"] == pytest.approx(72)
+    # The cyclic action chain is not followed; the link rectangle stays.
+    assert "Next" not in links[0]["data"].get("A", {}) and links[0]["x0"] == pytest.approx(72)
     assert not any("note_id" in link or "footnote_id" in link for link in links)
 
 

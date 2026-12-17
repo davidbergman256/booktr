@@ -403,48 +403,87 @@ def _running_margins(pdf) -> set[str]:
 
 
 def _page_annots(page) -> list[dict]:
-    """Read a page's annotations, tolerating broken navigation metadata.
+    """Read a page's annotations without following their reference graph.
 
-    pdfplumber resolves every annotation recursively. A link whose action
-    chain (/A /Next) or destination loops back on itself, or points into the
-    outline tree (/Parent, /Prev, /Next), recurses until Python gives up, and
-    a viewer-readable book would be refused as damaged. Such annotation
-    values are navigation only: drop the entries that cannot be resolved and
-    keep the rest of the annotation (rectangle, subtype, contents).
+    pdfplumber's Page.annots resolves every annotation recursively, with no
+    visited set and no memo. Comment threads, popups, form fields and links
+    point at each other (/Parent, /Popup, /IRT, /Kids, /P, action /Next,
+    destinations into the outline tree): a loop recurses until Python gives
+    up, and a reply thread whose entries are reached twice (by /IRT and by
+    the popup's /Parent) grows exponentially, so ingest hangs while memory
+    runs out. Only the shallow values callers use are kept (rectangle,
+    subtype, text, flags, destination, the action's URI and destination),
+    each resolved a bounded number of steps; pdfplumber then parses those
+    into the usual positioned dictionaries.
     """
-    from pdfminer.pdftypes import resolve1
+    from pdfminer.pdftypes import PDFObjRef
+    from pdfminer.psparser import PSLiteral
     from pdfplumber.utils.exceptions import MalformedPDFException
-    from pdfplumber.utils.pdfinternals import resolve_all
 
-    try:
-        return [dict(a) for a in page.annots]
-    except (MalformedPDFException, RecursionError):
-        pass
-    original = page.page_obj.annots
+    def shallow(value):
+        for _ in range(8):  # a chain of bare references may itself loop
+            if not isinstance(value, PDFObjRef):
+                return value
+            try:
+                value = value.resolve()
+            except (MalformedPDFException, RecursionError, KeyError, TypeError, ValueError):
+                return None
+        return None if isinstance(value, PDFObjRef) else value
+
+    def scalar(value):
+        value = shallow(value)
+        return value if isinstance(value, (bytes, str, int, float, PSLiteral)) else None
+
+    def text(value):
+        value = shallow(value)
+        return value if isinstance(value, (bytes, str)) else None
+
+    def destination(value):
+        """An explicit destination: a page reference followed by a fit name and numbers."""
+        value = shallow(value)
+        if isinstance(value, (bytes, str, PSLiteral)):
+            return value  # a named destination
+        if not isinstance(value, list) or len(value) > 8:
+            return None
+        resolved = []
+        for item in value:
+            if isinstance(item, PDFObjRef):
+                target = shallow(item)
+                if isinstance(target, dict):
+                    if getattr(shallow(target.get("Type")), "name", None) != "Page":
+                        return None  # an outline item or other non-page target
+                    resolved.append(item)  # keep the page reference, as pdfplumber does
+                    continue
+                item = target
+            if item is not None and not isinstance(item, (int, float, PSLiteral)):
+                return None
+            resolved.append(item)
+        return resolved
+
     cleaned = []
-    try:
-        items = resolve1(original) or []
-    except (MalformedPDFException, RecursionError):
-        return []
+    items = shallow(page.page_obj.annots)
     for item in items if isinstance(items, list) else []:
-        try:
-            annotation = resolve1(item)
-        except (MalformedPDFException, RecursionError):
-            continue
+        annotation = shallow(item)
         if not isinstance(annotation, dict):
             continue
-        is_annot = getattr(resolve1(annotation.get("Type")), "name", None) == "Annot"
-        kept = {}
-        for key, value in annotation.items():
-            if key == "Parent" and is_annot:
-                kept[key] = value  # pdfplumber leaves it unresolved as well
-                continue
-            try:
-                kept[key] = resolve_all(value)
-            except (MalformedPDFException, RecursionError):
-                continue  # broken link target or action chain
-        if "Rect" in kept:
-            cleaned.append(kept)
+        rect = shallow(annotation.get("Rect"))
+        rect = [shallow(v) for v in rect] if isinstance(rect, list) else []
+        if len(rect) != 4 or not all(isinstance(v, (int, float)) for v in rect):
+            continue
+        kept = {"Rect": rect}
+        for key in ("Type", "Subtype", "Contents", "T", "NM", "F"):
+            value = (scalar if key in ("Type", "Subtype", "F") else text)(annotation.get(key))
+            if value is not None:
+                kept[key] = value
+        if "Dest" in annotation:
+            kept["Dest"] = destination(annotation["Dest"])
+        action = shallow(annotation.get("A"))
+        if isinstance(action, dict):
+            kept["A"] = {key: value for key, value in (
+                ("S", scalar(action.get("S"))), ("URI", text(action.get("URI"))),
+                ("D", destination(action.get("D")))) if value is not None}
+        cleaned.append(kept)
+    original = page.page_obj.annots
     page.page_obj.annots = cleaned
     try:
         return [dict(a) for a in page.annots]
