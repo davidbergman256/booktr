@@ -19,7 +19,7 @@ from pathlib import Path
 
 from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
-from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _join_lines, _lines, extract_layout,
+from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _SPACING_ACCENTS, _join_lines, _lines, extract_layout,
                        extract_oriented_layout, footnote_id, margin_key, note_tokens, spread_gutter, text_orientation,
                        to_text_frame, undecodable_share, vertical_writing, without_running_margins)
 from .decrypt import CRYPT_FILTER, decrypted_copy
@@ -177,7 +177,11 @@ log = logging.getLogger("booktr.ingest")
 #     word (Windows-1251, or Windows-1253 for "Greek" fonts), Greek typed
 #     in Word's Symbol font is read through the Symbol encoding, and pages
 #     left with undecodable legacy words are read by OCR.
-EXTRACTION_VERSION = 63
+# 64: TeX spacing accents on the baseline ("Erd˝os") send a page to the glyph
+#     parser, which composes them; a small-type line wrapped mid-sentence
+#     ("48 (1941), ...") is no footnote; hanging-indent references in
+#     smaller type than the prose keep each entry one paragraph.
+EXTRACTION_VERSION = 64
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2549,6 +2553,10 @@ def _with_decorated_initials(page, chars: list[dict], assets: list[dict], direct
     return chars
 
 
+_ACCENTS_CLASS = "[" + re.escape("".join(_SPACING_ACCENTS)) + "]"
+_ACCENT_BESIDE_LETTER = re.compile(rf"(?<=[^\W\d_]){_ACCENTS_CLASS}|{_ACCENTS_CLASS}(?=[^\W\d_])")
+
+
 def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False, page_leadings=()):
     """Use PDFium's existing text runs on uncomplicated, single-column pages.
 
@@ -2566,6 +2574,11 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
         return None
     if has_legacy_words(text):
         return None  # legacy Cyr/Greek quotation: decoded per font and word
+    if _ACCENT_BESIDE_LETTER.search(text):
+        # TeX's \accent (OT1) draws a spacing accent kerned back over its
+        # letter on the same baseline; PDFium reads "Erd˝os", "Tur´an". The
+        # glyph parser composes accent and letter by position.
+        return None
     if narration_only and re.search(r"[\x02\u00ad]|- *(?:\r|\n)|(?:\r|\n)\s*[–—-]", text):
         # PDFium can collapse both a repeated Czech compound hyphen and
         # automatic hyphenation to U+0002. Read actual glyphs in those cases.

@@ -1230,6 +1230,27 @@ def _original_note_start(line: dict, definition: dict | None, raised_labels: set
     return None
 
 
+def _continues_sentence_above(lines: list[dict], n: int, note_lines: set[int], separator: float) -> bool:
+    """The line carries on a sentence of small type that the line above left open.
+
+    A wrapped bibliography or caption line can start with a number ("48
+    (1941), 436-452." under "... Fizikai Lapok"). A note starts its own
+    sentence: after the separator rule, the body text or an earlier note,
+    never mid-sentence in the same block of small type.
+    """
+    line = lines[n]
+    above = [(m, other) for m, other in enumerate(lines[:n])
+             if other.get("column") == line.get("column") and other["chars"]
+             and 0 < line["baseline"] - other["baseline"] <= line["size"] * 1.6
+             and other["x0"] < line["x1"] and other["x1"] > line["x0"]]
+    if not above:
+        return False
+    m, previous = max(above, key=lambda item: item[1]["baseline"])
+    if m in note_lines or abs(previous["size"] - line["size"]) > .5 or previous["bottom"] < separator < line["top"]:
+        return False
+    return not re.search(r"[.!?:;][\"')\]\u2019\u201d]*$", _line_text(previous).rstrip())
+
+
 _UNDECODABLE = re.compile(r"\(cid:\d+\)|[\x00-\x08\x0b\x0c\x0e-\x1f\ufffd]")
 
 
@@ -2602,6 +2623,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     if body_chars:
         body_size = _prose_size([line for line in lines if line["bottom"] < separator_of[line.get("column")]],
                                 Counter(round(float(c["size"]), 1) for c in body_chars))
+    # Raised markers of the body text, numeric ones included.
+    body_marks = {label for line in lines if line["bottom"] < reference_bottom for _, label in _raised_runs(line)}
     footnotes: list[dict] = []
     note_lines: set[int] = set()
     current = None
@@ -2615,6 +2638,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         in_region = line["top"] > height * .58 or line["top"] > separator
         match = (_original_note_start(line, definitions.get(n), raised_labels)
                  if n in definitions or (in_region and (small or line["top"] > separator)) else None)
+        if (match and n not in definitions and match[0] not in body_marks
+                and _continues_sentence_above(lines, n, note_lines, separator)):
+            match = None  # "48 (1941), 436–452." wrapped from a reference entry
         if match:
             ident = (definitions[n]["footnote_id"] if n in definitions
                      else footnote_id(page, note_offset + len(footnotes) + 1))
@@ -2709,8 +2735,15 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # less than an ordinary text frame (a title page holds only short lines).
     frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
     hanging = _hanging_indents(body, body_size, leading)
+    # A bibliography or glossary set in smaller type below the prose:
+    # body index -> the edge its entries start at.
+    small_hanging = {}
+    for size in sorted({round(line["size"], 1) for line, _ in body if line["size"] <= body_size * .9}):
+        for column, edge in _hanging_indents(body, size, leading).items():
+            small_hanging.update((n, edge) for n, (line, _) in enumerate(body)
+                                 if line.get("column") == column and abs(line["size"] - size) < size * .10)
     insets = {n: inset for n, inset in _inset_blocks(body, margins, right_edges, body_size, leading).items()
-              if body[n][0].get("column") not in hanging}
+              if body[n][0].get("column") not in hanging and n not in small_hanging}
     table_rows = _table_rows(body)
     furniture, more, continued_cue = _page_furniture(body)
     furniture |= _guide_words(body, height, body_size)
@@ -2810,9 +2843,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             # previous line's midpoint, and that of an indented block quote
             # its left edge; neither is a first-line indent.
             indented = False
-        if column in hanging:
+        if column in hanging or n in small_hanging:
             # An entry starts at the column edge; its wrapped lines are indented.
-            indented = line["x0"] < hanging[column] + body_size * .65
+            indented = line["x0"] < hanging.get(column, small_hanging.get(n)) + body_size * .65
         resized = previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01
         # On two-column pages a full-width caption or footer interrupts the
         # columns without ending the paragraph that flows around it.
@@ -2859,7 +2892,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 or n in table_rows or (n - 1 in table_rows and not text[:1].islower())
                 # A line that ended although the next word would have fitted
                 # (in a hanging layout only the column edge starts an entry).
-                or (n in hard_breaks and column not in hanging) or line.get("restart"))
+                or (n in hard_breaks and column not in hanging and n not in small_hanging) or line.get("restart"))
         if new:
             if not heading:
                 if not blocks:
