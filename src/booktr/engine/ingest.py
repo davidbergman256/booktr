@@ -6,6 +6,7 @@ a long scanned book never accumulates every rendered page in memory.
 from __future__ import annotations
 
 import ctypes
+import functools
 import hashlib
 import io
 import json
@@ -124,7 +125,11 @@ log = logging.getLogger("booktr.ingest")
 # 46: native pages set in three columns are read column by column; entries
 #     set with a hanging indent (glossary, dictionary, index) are blocks of
 #     their own; dictionary guide words in the running head are dropped.
-EXTRACTION_VERSION = 46
+# 47: text fields a viewer fills from their value (no appearance stream,
+#     /NeedAppearances, or a value kept only in XFA datasets) are read with
+#     every character of that value; printed frames around form fields are
+#     not illustrations.
+EXTRACTION_VERSION = 47
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -418,18 +423,138 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
     return annotations
 
 
-def _flatten_text_annotations(pdfium, source, annotations: dict[int, list[dict]]):
+# Form field flags (PDF 32000-1, tables 226 and 228).
+_FIELD_MULTILINE, _FIELD_PASSWORD, _FIELD_FILE_SELECT = 1 << 12, 1 << 13, 1 << 20
+
+
+def _xfa_values(pdf) -> list[tuple[list[tuple[str, int]], str]]:
+    """Leaf values of a form's XFA datasets: (path of (name, occurrence), text).
+
+    Static XFA forms (LiveCycle, XFA data-merge tools) may keep a filled answer
+    only in the datasets packet, with the AcroForm field's /V left empty;
+    Adobe Reader still prints it in the field.
+    """
+    import xml.etree.ElementTree as ElementTree
+
+    import pypdfium2.raw as raw
+
+    def local(tag) -> str:
+        return str(tag).rsplit("}", 1)[-1]
+
+    values: list[tuple[list[tuple[str, int]], str]] = []
+
+    def walk(element, path):
+        seen: Counter = Counter()
+        for child in element:
+            if not isinstance(child.tag, str):
+                continue
+            name = local(child.tag)
+            step = path + [(name, seen[name])]
+            seen[name] += 1
+            if len(child):
+                walk(child, step)
+            elif (child.text or "").strip():
+                values.append((step, child.text))
+
+    for n in range(raw.FPDF_GetXFAPacketCount(pdf.raw)):
+        size = ctypes.c_ulong()
+        if not raw.FPDF_GetXFAPacketContent(pdf.raw, n, None, 0, ctypes.byref(size)) or not size.value:
+            continue
+        buffer = ctypes.create_string_buffer(size.value)
+        raw.FPDF_GetXFAPacketContent(pdf.raw, n, buffer, size.value, ctypes.byref(size))
+        try:
+            root = ElementTree.fromstring(buffer.raw[:size.value])
+            for element in root.iter():
+                if isinstance(element.tag, str) and local(element.tag) == "data":
+                    walk(element, [])
+                    break
+        except (ElementTree.ParseError, RecursionError):
+            continue  # a split packet (preamble) or broken XML holds no values
+    return values
+
+
+def _xfa_value(values: list[tuple[list[tuple[str, int]], str]], field_name: str) -> str:
+    """The datasets value bound by name to an AcroForm field ("form1[0].#subform[0].q1[0]")."""
+    parts = []
+    for part in field_name.split("."):
+        match = re.fullmatch(r"(.*?)(?:\[(\d+)\])?", part)
+        if match and match[1] and not match[1].startswith("#"):
+            parts.append((match[1], int(match[2]) if match[2] else None))
+    if not parts:
+        return ""
+    for path, text in values:
+        name, occurrence = path[-1]
+        if name != parts[-1][0] or parts[-1][1] not in (None, occurrence):
+            continue
+        ancestors = iter(path[:-1])  # named enclosing subforms, in order
+        if all(any(step[0] == part[0] and part[1] in (None, step[1]) for step in ancestors)
+               for part in parts[:-1]):
+            return text
+    return ""
+
+
+def _typst_string(text: str) -> str:
+    out = []
+    for char in text:
+        if char in '\\"':
+            out.append("\\" + char)
+        elif char == "\n":
+            out.append("\\n")
+        elif ord(char) < 32 or 0x7f <= ord(char) < 0xa0:
+            out.append(" ")
+        else:
+            out.append(char)
+    return '"' + "".join(out) + '"'
+
+
+def _field_text_pages(pages: list[tuple[float, float, list[dict]]]) -> bytes:
+    """A PDF page per entry with each field value typeset inside its rectangle.
+
+    Entries are (width, height, fields), each field {"box": (left, top, width,
+    height) from the page's top left, "size", "multiline", "text"}. The text
+    is set in Typst's bundled fonts with font fallback, so every character of
+    the value is printed and extractable (PDFium's regenerated appearances
+    drop characters its substitute font lacks, e.g. polytonic Greek).
+    """
+    import typst
+
+    source = ["#set text(hyphenate: false, fill: black)",
+              "#let field(x, y, w, h, size, multi, body) = place(top + left, dx: x, dy: y, context {",
+              "  let inner(s) = block(width: w, inset: (x: 2pt, y: 1pt), text(size: s, body))",
+              "  let s = size",
+              "  while s > 3pt and measure(inner(s)).height > h { s -= 0.5pt }",
+              "  box(width: w, height: h, align(if multi { top } else { horizon }, inner(s)))",
+              "})"]
+    for n, (width, height, fields) in enumerate(pages):
+        if n:
+            source.append("#pagebreak()")
+        source.append(f"#set page(width: {width:.3f}pt, height: {height:.3f}pt, margin: 0pt)")
+        source.append("#[]")
+        for field in fields:
+            x, y, w, h = field["box"]
+            source.append(f"#field({x:.3f}pt, {y:.3f}pt, {w:.3f}pt, {h:.3f}pt, {field['size']:.2f}pt, "
+                          f"{'true' if field['multiline'] else 'false'}, {_typst_string(field['text'])})")
+    return typst.compile("\n".join(source).encode("utf-8"))
+
+
+def _flatten_text_annotations(pdfium, source, annotations: dict[int, list[dict]], need_appearances: bool = False):
     """Make visible annotation and form-field prose part of the page content.
 
     Acrobat Reader keeps typewriter/FreeText notes and filled form fields
     outside the content stream, so text extraction and plain renders miss
     them although the reader sees them on the page. Returns a flattened copy
     of the PDF and, per page, the displayed boxes of those text annotations
-    (their borders are not artwork), or None when no page has any.
+    (their borders and printed frames are not artwork), or None when no page
+    has any.
     Review markup (sticky notes, stamps, highlights, links) is left out of
     the copy; note links are still resolved from the original document.
+    Text fields whose appearance a viewer builds from the value (no appearance
+    stream, /NeedAppearances, or a value kept only in XFA datasets) show that
+    value, typeset with every character, instead of PDFium's regeneration.
     """
     import pypdfium2.raw as raw
+
+    from .attachments import _wide_string
 
     def subtype(annotation):
         value = (annotation.get("data") or {}).get("Subtype")
@@ -440,44 +565,131 @@ def _flatten_text_annotations(pdfium, source, annotations: dict[int, list[dict]]
     if not pages:
         return None
     text_fields = (raw.FPDF_FORMFIELD_TEXTFIELD, raw.FPDF_FORMFIELD_COMBOBOX, raw.FPDF_FORMFIELD_LISTBOX)
-    pdf = pdfium.PdfDocument(source if isinstance(source, bytes) else str(source))
+    document = source if isinstance(source, bytes) else str(source)
+    pdf = pdfium.PdfDocument(document)
     try:
-        if pdf.get_formtype() != raw.FORMTYPE_NONE:
+        has_form = pdf.get_formtype() != raw.FORMTYPE_NONE
+        # Which widgets come with their own appearance: PDFium writes the ones
+        # it generates into the annotation, so look before the form loads.
+        appearances: dict[int, list[bool]] = {}
+        if has_form:
+            probe = pdfium.PdfDocument(document)
+            try:
+                for index in pages:
+                    page = probe[index]
+                    try:
+                        appearances[index] = []
+                        for n in range(raw.FPDFPage_GetAnnotCount(page.raw)):
+                            annot = raw.FPDFPage_GetAnnot(page.raw, n)
+                            try:
+                                appearances[index].append(
+                                    raw.FPDFAnnot_GetAP(annot, raw.FPDF_ANNOT_APPEARANCEMODE_NORMAL, None, 0) > 2)
+                            finally:
+                                raw.FPDFPage_CloseAnnot(annot)
+                    finally:
+                        page.close()
+            finally:
+                probe.close()
             # Generates missing field appearances; field types need the form.
             pdf.init_forms()
         form = pdf.formenv.raw if pdf.formenv else None
+        xfa = _xfa_values(pdf) if form else []
         boxes: dict[int, list[list[float]]] = {}
+        plans: dict[int, tuple[list[bool], list[int], list[dict]]] = {}
         for index in pages:
             page = pdf[index]
             try:
-                keep = []
+                left, bottom, right, top = page.get_mediabox()
+                keep, typed, fields = [], [], []
                 for n in range(raw.FPDFPage_GetAnnotCount(page.raw)):
                     annot = raw.FPDFPage_GetAnnot(page.raw, n)
+                    value, field_flags, size = "", 0, ctypes.c_float(0)
                     try:
                         kind = raw.FPDFAnnot_GetSubtype(annot)
                         flags = raw.FPDFAnnot_GetFlags(annot)
                         rect = raw.FS_RECTF()
                         located = raw.FPDFAnnot_GetRect(annot, rect)
-                        text = (kind == raw.FPDF_ANNOT_FREETEXT or kind == raw.FPDF_ANNOT_WIDGET and form
-                                and raw.FPDFAnnot_GetFormFieldType(form, annot) in text_fields)
+                        field_type = (raw.FPDFAnnot_GetFormFieldType(form, annot)
+                                      if kind == raw.FPDF_ANNOT_WIDGET and form else None)
+                        text = kind == raw.FPDF_ANNOT_FREETEXT or field_type in text_fields
+                        field_flags = raw.FPDFAnnot_GetFormFieldFlags(form, annot) if field_type else 0
+                        if (field_type == raw.FPDF_FORMFIELD_TEXTFIELD and located
+                                and not field_flags & (_FIELD_PASSWORD | _FIELD_FILE_SELECT)):
+                            value = _wide_string(functools.partial(raw.FPDFAnnot_GetFormFieldValue, form), annot)
+                            from_xfa = not value.strip() and xfa
+                            if from_xfa:
+                                value = _xfa_value(xfa, _wide_string(
+                                    functools.partial(raw.FPDFAnnot_GetFormFieldName, form), annot))
+                            own = appearances.get(index, [])
+                            generated = need_appearances or n >= len(own) or not own[n]
+                            if not value.strip() or not (from_xfa or generated):
+                                value = ""
+                            if value and not raw.FPDFAnnot_GetFontSize(form, annot, ctypes.byref(size)):
+                                size.value = 0
                     finally:
                         raw.FPDFPage_CloseAnnot(annot)
                     hidden = flags & (raw.FPDF_ANNOT_FLAG_HIDDEN | raw.FPDF_ANNOT_FLAG_INVISIBLE
                                       | raw.FPDF_ANNOT_FLAG_NOVIEW)
                     keep.append(bool(text and not hidden))
                     if keep[-1] and located:
-                        left, bottom, right, top = _display_box(page, rect.left, rect.bottom, rect.right, rect.top)
-                        boxes.setdefault(index, []).append([min(left, right) - 1.5, min(bottom, top) - 1.5,
-                                                            max(left, right) + 1.5, max(bottom, top) + 1.5])
-                if not any(keep):
-                    continue
-                for n in reversed(range(len(keep))):
-                    if not keep[n]:
-                        raw.FPDFPage_RemoveAnnot(page.raw, n)
-                if raw.FPDFPage_Flatten(page.raw, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_FAIL:
-                    raise BookTrError("bad_pdf", f"Cannot read annotations on source page {index + 1}")
+                        x0, y0, x1, y1 = _display_box(page, rect.left, rect.bottom, rect.right, rect.top)
+                        # A printed frame around a field (stroke outside an
+                        # inset widget) is form furniture, not a drawing.
+                        boxes.setdefault(index, []).append([min(x0, x1) - 3, min(y0, y1) - 3,
+                                                            max(x0, x1) + 3, max(y0, y1) + 3])
+                    if keep[-1] and value:
+                        value = value.replace("\r\n", "\n").replace("\r", "\n")
+                        multiline = bool(field_flags & _FIELD_MULTILINE)
+                        if not multiline:
+                            value = " ".join(value.split())
+                        typed.append(n)
+                        fields.append({"box": (min(rect.left, rect.right) - left, top - max(rect.top, rect.bottom),
+                                               abs(rect.right - rect.left), abs(rect.top - rect.bottom)),
+                                       "size": size.value if 0 < size.value < 72 else 12.0,
+                                       "multiline": multiline, "text": value})
+                if any(keep):
+                    plans[index] = (keep, typed, fields)
             finally:
                 page.close()
+        stamped: dict[int, int] = {}
+        typed_pages = [index for index in plans if plans[index][1]]
+        overlay = None
+        if typed_pages:
+            sizes = []
+            for index in typed_pages:
+                page = pdf[index]
+                try:
+                    left, bottom, right, top = page.get_mediabox()
+                finally:
+                    page.close()
+                sizes.append((right - left, top - bottom, plans[index][2]))
+            try:
+                overlay = pdfium.PdfDocument(_field_text_pages(sizes))
+                stamped = {index: n for n, index in enumerate(typed_pages)}
+            except Exception as exc:  # noqa: BLE001 - PDFium's own appearances still show the fields
+                log.warning("Form field values could not be typeset (%s); using PDFium appearances",
+                            type(exc).__name__)
+        try:
+            for index, (keep, typed, _fields) in plans.items():
+                page = pdf[index]
+                try:
+                    replaced = set(typed) if index in stamped else set()
+                    for n in reversed(range(len(keep))):
+                        if not keep[n] or n in replaced:
+                            raw.FPDFPage_RemoveAnnot(page.raw, n)
+                    if replaced:
+                        left, bottom, _right, _top = page.get_mediabox()
+                        stamp = overlay.page_as_xobject(stamped[index], pdf).as_pageobject()
+                        stamp.transform(pdfium.PdfMatrix().translate(left, bottom))
+                        page.insert_obj(stamp)
+                        page.gen_content()
+                    if raw.FPDFPage_Flatten(page.raw, raw.FLAT_NORMALDISPLAY) == raw.FLATTEN_FAIL:
+                        raise BookTrError("bad_pdf", f"Cannot read annotations on source page {index + 1}")
+                finally:
+                    page.close()
+        finally:
+            if overlay is not None:
+                overlay.close()
         if not boxes:
             return None
         buffer = io.BytesIO()
@@ -485,6 +697,17 @@ def _flatten_text_annotations(pdfium, source, annotations: dict[int, list[dict]]
         return buffer.getvalue(), boxes
     finally:
         pdf.close()
+
+
+def _needs_appearances(layout_pdf) -> bool:
+    """Whether the AcroForm asks viewers to rebuild field appearances from their values."""
+    from pdfminer.pdftypes import resolve1
+
+    try:
+        form = resolve1(layout_pdf.doc.catalog.get("AcroForm"))
+        return isinstance(form, dict) and resolve1(form.get("NeedAppearances")) is True
+    except Exception:  # noqa: BLE001 - a damaged AcroForm only loses this hint
+        return False
 
 
 def _has_text_annotations(page) -> bool:
@@ -2352,7 +2575,7 @@ def run(engine):
     try:
         annotations = _note_annotations(layout_pdf)
         annotation_boxes: dict[int, list[list[float]]] = {}
-        flattened = _flatten_text_annotations(pdfium, source, annotations)
+        flattened = _flatten_text_annotations(pdfium, source, annotations, _needs_appearances(layout_pdf))
         if flattened:
             # Read, render and crop the page as displayed, with annotation and
             # form-field prose; note links stay resolved from the original.
