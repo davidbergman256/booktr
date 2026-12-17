@@ -50,6 +50,79 @@ def _lines(chars: list[dict]) -> list[dict]:
     return sorted(lines, key=lambda line: (line["top"], line["x0"]))
 
 
+def _column_gutter(lines: list[dict], width: float, body_size: float) -> tuple[float, float] | None:
+    """Return the x-range of a two-column gutter, or None for single-column pages.
+
+    Justified columns often share one baseline grid, so a baseline line can
+    contain both columns. A gutter is a central vertical strip that most
+    lines do not touch, with column text reaching it from both sides.
+    """
+    rows = [[(c["x0"], c["x1"]) for c in line["chars"] if c["text"].strip()] for line in lines]
+    rows = [row for row in rows if row]
+    if len(rows) < 8 or width <= 0:
+        return None
+    strip = max(6.0, body_size * .8)
+    best = None
+    x = width * .3
+    while x + strip <= width * .7:
+        crossing = sum(any(a < x + strip and b > x for a, b in row) for row in rows)
+        if best is None or crossing < best[0] or (
+                crossing == best[0] and abs(x + strip / 2 - width / 2) < abs(best[1] + strip / 2 - width / 2)):
+            best = (crossing, x)
+        x += 1
+    crossing, x = best
+    left = [row for row in rows if not any(a < x + strip and b > x for a, b in row)
+            and any(b <= x for a, b in row)]
+    right = [row for row in rows if not any(a < x + strip and b > x for a, b in row)
+             and any(a >= x + strip for a, b in row)]
+    if len(left) < 4 or len(right) < 4 or crossing > min(len(left), len(right)) * .5:
+        return None
+    # Both columns must actually fill their measure: a list of short labels
+    # beside values (a table, a contents page) is not running column text.
+    left_x0 = statistics.median(min(a for a, b in row if b <= x) for row in left)
+    left_x1 = statistics.median(max(b for a, b in row if b <= x) for row in left)
+    right_x0 = statistics.median(min(a for a, b in row if a >= x + strip) for row in right)
+    right_x1 = statistics.median(max(b for a, b in row if a >= x + strip) for row in right)
+    if left_x1 < x - (x - left_x0) * .3 or right_x0 > x + strip + (right_x1 - x - strip) * .3:
+        return None
+    return x, x + strip
+
+
+def _column_lines(chars: list[dict], width: float,
+                  body_size: float) -> tuple[list[dict], tuple[float, float] | None]:
+    """Build lines in reading order, column by column on two-column pages.
+
+    Full-width lines (title, abstract, spanning captions) divide the page into
+    bands; within each band the left column is read before the right one.
+    """
+    lines = _lines(chars)
+    gutter = _column_gutter(lines, width, body_size)
+    if gutter is None:
+        return lines, None
+    spanning, left, right = [], [], []
+    for line in lines:
+        if any(c["text"].strip() and c["x0"] < gutter[1] and c["x1"] > gutter[0] for c in line["chars"]):
+            spanning.extend(line["chars"])
+            continue
+        middle = (gutter[0] + gutter[1]) / 2
+        for char in line["chars"]:
+            (left if (char["x0"] + char["x1"]) / 2 < middle else right).append(char)
+    ordered = []
+    for column, group in ((None, spanning), (0, left), (1, right)):
+        for line in _lines(group):
+            line["column"] = column
+            ordered.append(line)
+    tops = sorted(line["top"] for line in ordered if line["column"] is None)
+
+    def order(line):
+        if line["column"] is None:
+            return (tops.index(line["top"]), 2, line["top"], line["x0"])
+        band = sum(top < line["top"] for top in tops)
+        return (band, line["column"], line["top"], line["x0"])
+
+    return sorted(ordered, key=order), gutter
+
+
 def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
     parts: list[str] = []
     chars = line["chars"]
@@ -155,7 +228,9 @@ def _original_note_start(line: dict, definition: dict | None, raised_labels: set
 
 
 def margin_key(text: str) -> str:
-    return re.sub(r"\d+", "#", re.sub(r"\s+", " ", text.strip())).casefold()
+    key = re.sub(r"\d+", "#", re.sub(r"\s+", " ", text.strip())).casefold()
+    # Facing pages print the folio at alternating ends of the same header.
+    return re.sub(r"^# (?=.*\D)|(?<=\D) #$", "", key)
 
 
 def without_running_margins(chars: list[dict], height: float,
@@ -190,7 +265,18 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     if not sizes:
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     body_size = sizes.most_common(1)[0][0]
-    lines = _lines(chars)
+    lines, gutter = _column_lines(chars, width, body_size)
+    middle = (gutter[0] + gutter[1]) / 2 if gutter else None
+    # Rules are (y, x0, x1); plain y values span the page. On two-column
+    # pages a column's note rule must not turn the other column into notes.
+    rules = [(float(r), float("-inf"), float("inf")) if isinstance(r, (int, float))
+             else (float(r[0]), float(r[1]), float(r[2])) for r in separators or []]
+
+    def column_rules(column):
+        if middle is None or column is None:
+            return [y for y, _, _ in rules]
+        return [y for y, x0, x1 in rules if (x0 < middle if column == 0 else x1 > middle)]
+
     if typst_text:
         # Typst can map both literal and discretionary hyphens to the same
         # glyph (U+00AD or ASCII "-", depending on which appeared first).
@@ -219,28 +305,37 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             best = min(candidates, key=lambda n: (not _line_text(lines[n]).startswith(label),
                        abs(lines[n]["top"] + lines[n]["bottom"] - center)))
             definitions[best] = annotation
-    first_definition = min((lines[n]["top"] for n in definitions), default=height)
-    reference_bottom = min(separators or [height * .58])
+    reference_bottom = min([y for y, _, _ in rules] or [height * .58])
     raised_labels = {label for line in lines if line["bottom"] < reference_bottom
                      for _, label in _raised_runs(line) if re.fullmatch(r"[A-Za-z]{1,8}", label)}
-    candidates = [y for y in (separators or []) if y < first_definition and first_definition - y < 35]
-    separator = max(candidates) if candidates else min((y for y in (separators or []) if y > height * .45), default=height)
-    if not definitions:
-        for y in sorted(separators or []):
-            following = next((line for line in lines if line["top"] > y), None)
-            if following and following["top"] - y < 25 and _original_note_start(following, None, raised_labels):
-                separator = y
-                break
-    continuation_region = False
-    if previous_note and separators:
-        for y in sorted(separators):
-            following = next((line for line in lines if line["top"] > y), None)
-            if (following and following["top"] - y < 25 and
-                    abs(following["size"] - previous_note.get("font_size", 0)) < 1.5):
-                separator = min(separator, y)
-                continuation_region = True
-                break
-    body_chars = [c for line in lines if line["bottom"] < separator for c in line["chars"]]
+    separator_of: dict = {}
+    continuation_of: dict = {}
+    for column in sorted({line.get("column") for line in lines}, key=lambda c: -1 if c is None else c):
+        members = [n for n, line in enumerate(lines) if line.get("column") == column]
+        member_set = set(members)
+        column_separators = column_rules(column)
+        first_definition = min((lines[n]["top"] for n in definitions if n in member_set), default=height)
+        candidates = [y for y in column_separators if y < first_definition and first_definition - y < 35]
+        separator = max(candidates) if candidates else min((y for y in column_separators if y > height * .45),
+                                                           default=height)
+        if not member_set.intersection(definitions):
+            for y in sorted(column_separators):
+                following = next((lines[n] for n in members if lines[n]["top"] > y), None)
+                if following and following["top"] - y < 25 and _original_note_start(following, None, raised_labels):
+                    separator = y
+                    break
+        continuation_region = False
+        if previous_note and column_separators:
+            for y in sorted(column_separators):
+                following = next((lines[n] for n in members if lines[n]["top"] > y), None)
+                if (following and following["top"] - y < 25 and
+                        abs(following["size"] - previous_note.get("font_size", 0)) < 1.5):
+                    separator = min(separator, y)
+                    continuation_region = True
+                    break
+        separator_of[column] = separator
+        continuation_of[column] = continuation_region
+    body_chars = [c for line in lines if line["bottom"] < separator_of[line.get("column")] for c in line["chars"]]
     if body_chars:
         body_size = Counter(round(float(c["size"]), 1) for c in body_chars).most_common(1)[0][0]
     footnotes: list[dict] = []
@@ -250,6 +345,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     active_continuation = None
     for n, line in enumerate(lines):
         text = _line_text(line)
+        separator = separator_of[line.get("column")]
+        continuation_region = continuation_of[line.get("column")]
         small = line["size"] < body_size * .92
         in_region = line["top"] > height * .58 or line["top"] > separator
         match = (_original_note_start(line, definitions.get(n), raised_labels)
@@ -318,31 +415,79 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                              and line["x0"] < .35 * width)
         if body_starts:
             left_margin = body_starts[(len(body_starts) - 1) // 4]
+    margins = {None: left_margin}
+    right_edges = {}
+    if gutter:
+        # Each column has its own margin. Full-width bands (abstract, a
+        # centered title) use their lower quartile, ignoring centered lines.
+        for column in (None, 0, 1):
+            starts = sorted(line["x0"] for line, _ in body if line.get("column") == column)
+            if starts:
+                margins[column] = (starts[(len(starts) - 1) // 4] if column is None
+                                   else statistics.median(starts))
+                right_edges[column] = statistics.median(line["x1"] for line, _ in body
+                                                        if line.get("column") == column)
     blocks: list[dict] = []
     previous = None
+    current = None
+    frozen: set[int] = set()  # blocks whose bbox stays on their first column
+    column_line = column_block = None  # last line of column text and its block
     for line, text in body:
         # Only isolated page numbers in the outer margin are safe to drop.
         if re.fullmatch(r"\d{1,4}", text) and (line["top"] < height * .045 or line["bottom"] > height * .95):
             continue
         heading = line["size"] >= body_size * 1.24 and len(text) < 150
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2
-        indented = line["x0"] > left_margin + body_size * .65
-        new = (not blocks or heading or blocks[-1]["type"] == "heading"
-               or gap > leading * 1.4 or (indented and gap >= leading * .8)
-               # Caption and body may be separated by only one line of leading.
-               or (previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01))
+        column = line.get("column")
+        indented = line["x0"] > margins.get(column, left_margin) + body_size * .65
+        resized = previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01
+        # On two-column pages a full-width caption or footer interrupts the
+        # columns without ending the paragraph that flows around it.
+        floating = (gutter is not None and column is None and not heading
+                    and abs(line["size"] - body_size) >= body_size * .10 - .01)
+        resumes = column is not None and previous is not None and column_line is not None and (
+            (previous.get("column") is None and len(blocks) > column_block + 1
+             and all(block.get("float") for block in blocks[column_block + 1:]))
+            or previous.get("column") not in (None, column))
+        if resumes:
+            # Continue at the top of the next column, or below the float,
+            # unless the line is indented or the previous column ended short.
+            ended = column_line["x1"] < right_edges.get(column_line["column"], column_line["x1"]) - body_size * 2.5
+            new = (heading or blocks[column_block]["type"] == "heading" or indented or ended
+                   or abs(line["size"] - column_line["size"]) >= body_size * .10 - .01)
+            if not new:
+                current = column_block
+                frozen.add(current)
+        else:
+            # A wrapped title continues the previous heading line.
+            title_line = (heading and previous and blocks and blocks[current]["type"] == "heading"
+                          and column == previous.get("column")
+                          and abs(line["size"] - previous["size"]) < line["size"] * .05
+                          and 0 < gap <= line["size"] * 1.5)
+            new = not title_line and (
+                not blocks or heading or blocks[current]["type"] == "heading"
+                or gap > leading * 1.4 or (indented and gap >= leading * .8)
+                # Caption and body may be separated by only one line of leading.
+                or resized)
         if new:
             blocks.append({"type": "heading" if heading else "paragraph", "text": text,
                            "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
+            if floating:
+                blocks[-1]["float"] = True
+            current = len(blocks) - 1
         else:
+            block = blocks[current]
             if (typst_text and text.startswith("—")
                     and not previous["chars"][-1]["text"].isspace()):
-                blocks[-1]["text"] += text
+                block["text"] += text
             else:
-                blocks[-1]["text"] = _join_lines([blocks[-1]["text"], text], typst_text=typst_text)
-            blocks[-1]["bbox"][2] = max(blocks[-1]["bbox"][2], line["x1"])
-            blocks[-1]["bbox"][3] = line["bottom"]
+                block["text"] = _join_lines([block["text"], text], typst_text=typst_text)
+            if current not in frozen:
+                block["bbox"][2] = max(block["bbox"][2], line["x1"])
+                block["bbox"][3] = line["bottom"]
         previous = line
+        if column is not None:
+            column_line, column_block = line, current
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
     anchored = set(note_tokens(text))
     semantic_definitions = {annotation["footnote_id"] for annotation in annotations or [] if annotation.get("footnote_id")}
