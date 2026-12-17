@@ -1705,6 +1705,40 @@ def _from_text_frame(box: list[float], quarter: int, width: float, height: float
     return box
 
 
+def _opaque_boxes(rules: list[dict]) -> list[dict]:
+    return [rule for rule in rules if rule.get("opaque_box")]
+
+
+def _with_boxed_ends(body: list[tuple[dict, str]], boxes: list[dict]) -> list[tuple[dict, str]]:
+    """Count a black box at the start or end of a line as part of the line.
+
+    Applying a redaction removes the words and paints a box where they were:
+    a line that starts after one is no indented paragraph opening, a line that
+    ends at one did not end short.
+    """
+    if not boxes:
+        return body
+    result = []
+    for line, text in body:
+        x0, x1, size = line["x0"], line["x1"], line["size"]
+        height = max(line["bottom"] - line["top"], size * .5)
+        beside = [box for box in boxes
+                  if min(box["bottom"], line["bottom"]) - max(box["top"], line["top"]) >= height * .6
+                  and box["bottom"] - box["top"] <= max(height, size) * 2]
+        grown = True
+        while grown:
+            grown = False
+            for box in beside:
+                if box["x0"] < x0 - 1 and x0 - size * .8 <= box["x1"] <= x0 + size * .3:
+                    x0, grown = box["x0"], True
+                elif box["x1"] > x1 + 1 and x1 - size * .3 <= box["x0"] <= x1 + size * .8:
+                    x1, grown = box["x1"], True
+        if (x0, x1) != (line["x0"], line["x1"]):
+            line = {**line, "x0": x0, "x1": x1, "boxed": True}
+        result.append((line, text))
+    return result
+
+
 def note_separators(rules: list[dict], width: float) -> list[tuple]:
     """Short horizontal rules as (y, x0, x1); the x-range tells which column a note rule serves.
 
@@ -1751,18 +1785,18 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
         groups.setdefault(text_orientation(char), []).append(char)
     if set(groups) <= {0}:
         return extract_layout(repair_type3_sizes(chars), width, height, page, note_separators(rules, width),
-                              annotations, previous_note, **options)
+                              annotations, previous_note, boxes=_opaque_boxes(rules), **options)
     visible = {q: sum(bool(c.get("text", "").strip()) for c in group) for q, group in groups.items()}
     dominant = max(groups, key=lambda q: (visible[q], q == 0))
     merged: dict | None = None
     for quarter in sorted(groups, key=lambda q: (q != dominant, q)):
         w, h = (height, width) if quarter % 2 else (width, height)
         main = quarter == dominant
+        framed = to_text_frame(rules, quarter, width, height)
         layout = extract_layout(repair_type3_sizes(to_text_frame(groups[quarter], quarter, width, height)),
-                                w, h, page,
-                                note_separators(to_text_frame(rules, quarter, width, height), w),
+                                w, h, page, note_separators(framed, w),
                                 to_text_frame(annotations or [], quarter, width, height) if main else None,
-                                previous_note if main else None, **options)
+                                previous_note if main else None, boxes=_opaque_boxes(framed), **options)
         for block in layout["blocks"]:
             block["bbox"] = _from_text_frame(block["bbox"], quarter, width, height)
         if merged is None:
@@ -2515,12 +2549,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    previous_note: dict | None = None, *, narration_only=False,
                    typst_text=False, note_offset=0, spread_part=False,
                    pending_labels: set[str] | None = None,
-                   page_leadings: list | tuple = ()) -> dict:
+                   page_leadings: list | tuple = (), boxes: list[dict] | None = None) -> dict:
     """Recover paragraphs and local footnotes from digital PDF characters.
 
     ``page_leadings`` holds the ``leading`` ([body size, leading]) that
     earlier pages of the document reported, for pages too uniform to show
-    their own line spacing.
+    their own line spacing. ``boxes`` are opaque dark rectangles on the page
+    (applied redactions), see ``_with_boxed_ends``.
 
     PDF has no semantic footnote objects. Detection uses small bottom-region
     type, note labels and raised body references; all raw geometry remains in
@@ -2690,7 +2725,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                         char["note_id"] = annotation["note_id"]
     body = [(line, _line_text(line, labels, refs=pending_labels is not None))
             for n, line in enumerate(lines) if n not in note_lines]
-    body = _display_equations(body, body_size, labels, pending_labels is not None)
+    body = _with_boxed_ends(_display_equations(body, body_size, labels, pending_labels is not None), boxes or [])
     mirrored = gutter is None and _right_to_left_page(body)
     if mirrored:
         # Hebrew/Arabic paragraphs start with an indent at the RIGHT edge and
@@ -2826,6 +2861,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         # Chinese and Japanese indent with ideographic spaces (U+3000), which
         # PDFs draw as glyphs with a box at the margin: measure the ink.
         start = min((c["x0"] for c in line["chars"] if c["text"].strip()), default=line["x0"])
+        if line.get("boxed"):
+            start = min(start, line["x0"])
         indented = start > line.get("measure", (margins.get(column, left_margin),))[0] + body_size * .65
         inset = insets.get(n)
         # A block quote is its own block; inside it a line continues the

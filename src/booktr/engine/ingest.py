@@ -186,7 +186,10 @@ log = logging.getLogger("booktr.ingest")
 #     definition of each object wins, as MuPDF/Acrobat do) instead of PDFium
 #     trusting stale offsets (blank pages), and objects of a crashed
 #     incremental save after the last startxref are read as viewers show them.
-EXTRACTION_VERSION = 65
+# 66: a black box at the start or end of a native text line (an applied
+#     redaction) counts as part of the line, so a sentence wrapping through
+#     a redacted name is not split at a false first-line indent.
+EXTRACTION_VERSION = 66
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2206,6 +2209,34 @@ def _thin_rules(pl_page) -> list[dict]:
     return rules
 
 
+def _dark_boxes(pl_page) -> list[dict]:
+    """Opaque dark filled rectangles (an applied redaction's black box).
+
+    They go with the rules to the layout, which counts a box at the start or
+    end of a text line as part of the line: it stands where words were.
+    """
+    boxes = []
+    for shape in [*pl_page.rects, *pl_page.curves]:
+        color = shape.get("non_stroking_color")
+        if (not shape.get("fill") or shape["x1"] - shape["x0"] < 2 or shape["bottom"] - shape["top"] < 2
+                or not isinstance(color, (tuple, list)) or len(color) not in (1, 3, 4)
+                or not all(isinstance(v, (int, float)) for v in color)):
+            continue
+        if len(color) == 4:
+            light = sum((1 - c) * (1 - color[3]) for c in color[:3]) / 3
+        else:
+            light = sum(color) / len(color)
+        if light >= .35:
+            continue
+        if "pts" in shape and shape.get("object_type") == "curve":
+            corners = {(round(x, 1), round(y, 1)) for x, y in shape["pts"]}
+            if len(corners) != 4 or len({x for x, _ in corners}) != 2 or len({y for _, y in corners}) != 2:
+                continue
+        boxes.append({"x0": shape["x0"], "x1": shape["x1"], "top": shape["top"], "bottom": shape["bottom"],
+                      "opaque_box": True})
+    return boxes
+
+
 def _print_refs(text: str) -> str:
     """Put unlinked raised markers back as the printed text they were."""
     return REF_TOKEN.sub(lambda m: m[1], text)
@@ -3325,7 +3356,7 @@ def run(engine):
                             width, height)
                         for asset in grown:
                             _save_crop(page, asset["bbox"], job.dir / asset["path"])
-                    layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page), assets, width, height,
+                    layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page) + _dark_boxes(pl_page), assets, width, height,
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
                                             pending_labels=None if narration_only else set(pending_labels),
