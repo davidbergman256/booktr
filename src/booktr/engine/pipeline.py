@@ -104,10 +104,12 @@ def run(engine):
         for p in chunk["paragraphs"]:
             ident = p.get("source_id", p["id"])
             text = parts[key]["draft"][p["id"]]
-            drafted[ident].append(text)
-            reviewed[ident].append(parts[key]["patches"].get(p["id"], text))
-    draft = {key: " ".join(values) for key, values in drafted.items()}
-    patches = {key: " ".join(values) for key, values in reviewed.items() if values != drafted[key]}
+            # A long stanza split for translation rejoins at its line break.
+            joiner = p.get("joiner", " ") if drafted[ident] else ""
+            drafted[ident].append(joiner + text)
+            reviewed[ident].append(joiner + parts[key]["patches"].get(p["id"], text))
+    draft = {key: "".join(values) for key, values in drafted.items()}
+    patches = {key: "".join(values) for key, values in reviewed.items() if values != drafted[key]}
     try:
         validate_text_map(source, draft)
         validate_text_map(source, patches, partial=True)

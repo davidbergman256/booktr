@@ -79,7 +79,8 @@ def _split_long(paragraph, limit):
                     end = min(options, key=lambda i: abs(i-target))
                     break
         part += 1
-        yield {"id": f"{key}-s{part:03d}", "source_id": key,
+        joiner = "\n" if start and "\n" in text[words[start-1].end():words[start].start()] else " "
+        yield {"id": f"{key}-s{part:03d}", "source_id": key, "joiner": joiner,
                "text": text[words[start].start():words[end-1].end()]}
         start = end
 
@@ -141,10 +142,18 @@ def chunk_context(chunk: dict, synopses: dict, book: dict) -> str:
     return _format_context(chunk, book, summaries)
 
 
+# Only chunks with verse get the note, so prose prompts (and their paid
+# checkpoints) stay byte-identical.
+VERSE_NOTE = ("LINE BREAKS: an entry containing line breaks (\\n) is verse or a list. Keep it\n"
+              "line for line: exactly as many lines, each break where it is; never reflow it into prose.\n")
+
+
 def _format_context(chunk, book, summaries):
+    verse = any("\n" in p["text"] for p in chunk["paragraphs"])
     return (
         f"SOURCE LANGUAGE: {book.get('source_lang', 'unknown')}\n"
         f"ENTRY TYPE: {chunk.get('kind', 'prose')}\n"
+        + (VERSE_NOTE if verse else "") +
         f"CHAPTER CONTEXT:\n{summaries or '(not available)'}\n\n"
         f"NEIGHBORING SOURCE BEFORE (do not translate):\n{chunk.get('context_before', '')}\n\n"
         f"NEIGHBORING SOURCE AFTER (do not translate):\n{chunk.get('context_after', '')}\n\n"

@@ -184,8 +184,11 @@ class Engine:
         # layer (scans under a stamp, screenshots of prose) to OCR.
         # Version 40 only changes native line grouping (hard line ends,
         # dual dialogue, screenplay pagination, revision marks).
+        # Version 41 only keeps native verse line breaks (segmentation, which
+        # always reruns, also stops taking lower-case roman numerals for
+        # chapters); the OCR of an all-scan book stays valid.
         if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
-                                         28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40) and any(
+                                         28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
                 for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
                             30, 31, 32, 33, 34, 35, 36, 37, 38, 39)):

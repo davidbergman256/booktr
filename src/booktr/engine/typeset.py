@@ -99,6 +99,36 @@ def _page_starting_chapters(book: dict, illustrated: set[str]) -> set[str]:
             or chapters[n - 1]["id"] in illustrated}
 
 
+# A verse line starting like Typst list/enum/term markup stays text.
+_LINE_MARKUP = re.compile(r"^(?:[-+/]|\d+[.)])(?=\s|$)")
+
+
+def _verse(lines: list[str], indents: list, centred: bool) -> str:
+    """A stanza: each line its own printed line, never justified or reflowed.
+
+    Every line is a paragraph of its own so that a line too long for the
+    page wraps with a hanging indent; the paragraph spacing equals the line
+    spacing and the stanza is set off by a blank line's worth of space.
+    """
+    if len(indents) != len(lines):
+        indents = [0] * len(lines)
+    out = []
+    for line, indent in zip(lines, indents):
+        line = _LINE_MARKUP.sub(lambda m: m[0][:-1] + "\\" + m[0][-1], line)
+        indent = max(0.0, min(12.0, float(indent or 0)))
+        if indent and not centred:
+            out.append(f"#par(hanging-indent: {indent + 1.5:g}em)[#h({indent:g}em);{line}]")
+        else:
+            out.append(line)
+    body = "\n\n".join(out)
+    if centred:
+        body = f"#align(center)[{body}]"
+    breakable = "true" if len(lines) > 6 else "false"
+    return (f"#block(width: 100%, above: 1.4em, below: 1.4em, breakable: {breakable})"
+            "[#set par(justify: false, first-line-indent: 0pt, hanging-indent: 1.5em, spacing: 0.58em)\n"
+            f"{body}]")
+
+
 def render_typ(book: dict, final: dict, preamble: str) -> str:
     parts = [preamble, ""]
     notes = {note["id"]: note for note in book.get("footnotes", [])}
@@ -199,6 +229,13 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                  '\n#v(1.25em)\n#line(length: 14%, stroke: 0.7pt)]]')
     parts.append("#counter(page).update(1)")
     for ch in book["chapters"]:
+        # A poem's title and section number ("i") stay with its first lines.
+        sticky: dict[str, int] = {}  # paragraph -> how many lines it leads
+        for p, q in reversed(list(zip(ch["paragraphs"], ch["paragraphs"][1:]))):
+            if not p.get("verse") and "\n" not in p["text"] and len(p["text"]) <= 80:
+                depth = 1 if q.get("verse") else sticky.get(q["id"], 2) + 1
+                if depth <= 2:
+                    sticky[p["id"]] = depth
         if ch.get("heading"):
             ident = f"{ch['id']}-h000"
             place("before_heading", ident)
@@ -214,12 +251,18 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                 text = final[ident]
                 if strip_orphans and "]" in sources[ident] and "[" not in text:
                     text = re.sub(r"(?<!\S)\](?!\S)\s*", "", text).strip()
-                if text:
+                if text and p.get("verse"):
+                    lines = [line.strip() for line in text.split("\n") if line.strip()]
+                    parts.append(_verse([content(line) for line in lines], p["verse"], bool(p.get("centred"))))
+                    parts.append("")
+                elif text:
                     body = content(text)
                     if strip_orphans:
                         # Plain-text editions often mark italics with paired
                         # underscores. Only convert balanced textual spans.
                         body = re.sub(r"(?<!\w)\\_([^_\n#\[\]]{1,120}?)\\_(?!\w)", r"#emph[\1]", body)
+                    if ident in sticky:
+                        body = f"#block(sticky: true)[{body}]"
                     parts.append(body)
                     parts.append("")
             place("after_paragraph", ident)

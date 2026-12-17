@@ -106,7 +106,10 @@ log = logging.getLogger("booktr.ingest")
 #     read one speech after the other; screenplay pagination ((MORE),
 #     CONTINUED, "N.", NAME (CONT'D) after (MORE)) and margin revision
 #     asterisks are dropped.
-EXTRACTION_VERSION = 40
+# 41: verse (short ragged lines broken where the next word would have fitted)
+#     keeps its line breaks and indents as a "verse" block; lower-case roman
+#     numerals are no chapter headings.
+EXTRACTION_VERSION = 41
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1763,6 +1766,7 @@ def _native_layout(chars, rules, images, width, height, page_no, annotations, pr
             continue
         previous, first = merged["blocks"][-1:], layout["blocks"][:1]
         if (previous and first and previous[0]["type"] == first[0]["type"] == "paragraph"
+                and not previous[0].get("verse") and not first[0].get("verse")
                 and not any(image["bbox"][1] < first[0]["bbox"][1] - height
                             if (image["bbox"][0] + image["bbox"][2]) / 2 >= gutter
                             else image["bbox"][1] > previous[0]["bbox"][3] for image in images)

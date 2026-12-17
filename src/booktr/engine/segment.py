@@ -20,9 +20,10 @@ LANG_SYSTEM = "[LANG] Identify the language of the text. Reply with a two-letter
 _CHAPTER_WORDS = (
     "chapter|kapitola|kapitel|chapitre|capitolo|cap[ií]tulo|глава|rozdzia[łl]|fejezet|hoofdstuk"
 )
+# Roman numerals count in capitals only: a lower-case "i" / "ii" numbers the
+# parts of a poem or a list, it never opens a chapter.
 _CHAPTER_RE = re.compile(
-    rf"^(?:##\s+.+|(?:{_CHAPTER_WORDS})\b[\s\.:]*\w*.{{0,60}}|[IVXLC]+\.?|\d{{1,3}}\.?)$",
-    re.IGNORECASE,
+    rf"^(?:##\s+.+|(?i:{_CHAPTER_WORDS})\b[\s\.:]*\w*.{{0,60}}|[IVXLC]+\.?|\d{{1,3}}\.?)$",
 )
 
 
@@ -353,7 +354,9 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 continue
             if resumed and first_in_page and block.get("continued"):
                 continue  # "NAME (CONT'D)" repeats the speaker of the speech it resumes
-            if block.get("type") == "heading" or looks_like_heading(para):
+            verse = block.get("verse")
+            # A verse line in capitals ("NOTHING ELSE TO DECLARE") is no heading.
+            if block.get("type") == "heading" or (not verse and looks_like_heading(para)):
                 new_chapter(para)
                 current["source_page"] = page_no
                 current["bbox"] = block.get("bbox")
@@ -383,7 +386,9 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                        or para[:1].isupper() and re.search(
                            r"\b(?:(?:Mr|Mrs|Ms|Dr|Prof|St|Mme)\.|the|of|from|into|at|with|by|to|in|and|for)$",
                            previous))
+            # Verse continues only verse, line by line; prose only prose.
             if (first_in_page and previous and carries
+                    and bool(verse) == bool(current["paragraphs"][target].get("verse"))
                     and id(current["paragraphs"][target]) not in floats
                     and current["paragraphs"][target]["source_pages"][-1] == page_no - 1
                     and (floated or not any(a.get("source_page") == page_no and a.get("role") != "scan_background"
@@ -391,7 +396,11 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                                             for a in images))):
                 # odstavec rozříznutý koncem stránky — pokračování malým písmenem
                 carried = current["paragraphs"][target]
-                carried["text"] = join_wrapped(previous, para)
+                if verse:
+                    carried["text"] = previous + "\n" + para
+                    carried["verse"] = [*carried["verse"], *verse]
+                else:
+                    carried["text"] = join_wrapped(previous, para)
                 carried["source_pages"].append(page_no)
                 # Past a leading figure caption, this page's part sits below the
                 # figure; only the caption may claim the picture's position.
@@ -401,6 +410,10 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 current["paragraphs"].append({"id": "", "text": para,
                     "source_page": page_no, "source_pages": [page_no], "bbox": block.get("bbox"),
                     "source_bboxes": {str(page_no): block.get("bbox")}})
+                if verse and len(verse) == len(para.split("\n")):
+                    current["paragraphs"][-1]["verse"] = list(verse)
+                    if block.get("centred"):
+                        current["paragraphs"][-1]["centred"] = True
             first_in_page = False
 
     # Part/section headings may introduce another heading without intervening prose.

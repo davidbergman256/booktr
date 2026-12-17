@@ -1321,6 +1321,167 @@ def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> 
     return breaks
 
 
+_SENTENCE_END = re.compile("[.!?\u2026][\"'\u201d\u2019\u00bb)\\]]*$")
+_LINE_END_MARK = re.compile("[,;:.!?\u2026\u2013\u2014][\"'\u201d\u2019\u00bb)\\]]*$")
+
+
+def _first_word_width(line: dict) -> float:
+    start = end = previous = None
+    for char in line["chars"]:
+        if not char["text"].strip():
+            if start is not None:
+                break
+            continue
+        if start is None and len(char["text"]) > 1:
+            # A whole text run (PDFium's fast path): its first word's share.
+            return (char["x1"] - char["x0"]) * len(char["text"].split()[0]) / len(char["text"])
+        if previous is not None and char["x0"] - previous["x1"] > line["size"] * .2:
+            break
+        start = char["x0"] if start is None else min(start, char["x0"])
+        end = char["x1"] if end is None else max(end, char["x1"])
+        previous = char
+    return end - start if start is not None else 0.0
+
+
+def _verse_lines(body: list[tuple[dict, str]], body_size: float, leading: float,
+                 skip: set[int]) -> dict[int, tuple[int, float, bool]]:
+    """Body lines set as verse: line breaks that are part of the text.
+
+    Prose breaks a line only because the next word did not fit. A stanza (or
+    a list, a centred dedication) breaks short ragged lines although the
+    next word would have fitted, often after a comma or mid-sentence, and
+    most lines of metrical verse end at a comma or stop. Runs of such lines
+    between stanza gaps are verse. Only printed lines prove how much room a
+    line had: the stanza's own longest line, or, once the page holds a
+    poem, the page's longest line (the frame of a narrow ragged column or of
+    text beside a picture is otherwise unknown). A run without such a break
+    (one-sentence lines, a one-line stanza) is verse when its lines start
+    where the lines of a neighbouring stanza do. Returns body index ->
+    (run, indent in em from the poem's left edge, centred).
+    """
+    eligible = [n for n, (line, text) in enumerate(body)
+                if n not in skip and line.get("column") is None and not is_folio(text) and not line.get("display")
+                and abs(line["size"] - body_size) < body_size * .10 and re.search(r"[^\W\d_]", text)]
+    if not eligible:
+        return {}
+    right = max(body[n][0]["x1"] for n in eligible)
+    runs: list[list[int]] = []
+    for n in eligible:
+        line = body[n][0]
+        if runs and runs[-1][-1] == n - 1:
+            gap = line["baseline"] - body[n - 1][0]["baseline"]
+            if 0 < gap <= leading * 1.4 and abs(line["size"] - body[n - 1][0]["size"]) < body_size * .10:
+                runs[-1].append(n)
+                continue
+        runs.append([n])
+    centred = []
+    for run in runs:
+        mids = [(body[n][0]["x0"] + body[n][0]["x1"]) / 2 for n in run]
+        starts = [body[n][0]["x0"] for n in run]
+        centred.append(len(run) >= 2 and max(mids) - min(mids) < body_size * .5
+                       and max(starts) - min(starts) > body_size)
+
+    def reach(r):
+        return max(body[n][0]["x1"] for n in runs[r])
+
+    def shaped(r):
+        """Ragged lines (justified ones beside a picture are prose), and no
+        centred body-size heading ("CHAPTER ONE" / "The Storm")."""
+        lines = [body[n][0] for n in runs[r]]
+        flush = sum(1 for line in lines[:-1] if line["x1"] >= reach(r) - 1)
+        if not (centred[r] or flush < 2 or flush * 2 < len(lines) - 1):
+            return False
+        return not (centred[r] and any(_HEADING_LABEL.fullmatch(text) or text.upper() == text
+                                       for text in (body[n][1].strip() for n in runs[r])))
+
+    def judge(r, room_to=0.0):
+        """'verse', 'candidate' (verse only beside a stanza) or None.
+
+        room_to: the right end of printed lines elsewhere on a page that
+        holds a poem, which proves that much room on each line.
+        """
+        run = runs[r]
+        if len(run) == 1 or not shaped(r):
+            return None  # a one-line stanza is judged beside its neighbours only
+        lines = [body[n][0] for n in run]
+        texts = [NOTE_TOKEN.sub("", REF_TOKEN.sub("", body[n][1])).strip() for n in run]
+        widest = max(line["x1"] - line["x0"] for line in lines)
+        longest = max(reach(r), room_to)
+        sound = marked = unexplained = 0
+        strong = False
+        for i in range(len(run) - 1):
+            line, following = lines[i], lines[i + 1]
+            room = line["size"] * .25 + _first_word_width(following) + body_size * .25
+            if centred[r]:
+                fits = line["x1"] - line["x0"] + room < widest
+            else:
+                fits = line["x1"] + room < longest
+            fits = fits and not ends_wrapped(texts[i])
+            mark = bool(_LINE_END_MARK.search(texts[i]))
+            sound += fits
+            # A stop before a capital also ends short prose paragraphs.
+            marked += mark and (not _SENTENCE_END.search(texts[i]) or texts[i + 1][:1].islower())
+            unexplained += not (fits or mark)
+            strong = strong or (fits and (not _SENTENCE_END.search(texts[i]) or texts[i + 1][:1].islower()))
+        breaks = len(run) - 1
+        if not unexplained and (sound * 2 >= breaks or room_to):
+            # Two flush-left lines alone prove little: only beside a stanza.
+            return "verse" if (strong or room_to) and (breaks > 1 or centred[r]) else "candidate"
+        # Metrical verse with lines of similar length: half the lines end at
+        # a comma or semicolon (prose lines rarely do) and some break
+        # demonstrably early.
+        if breaks >= 3 and sound and marked * 2 >= breaks and unexplained * 4 <= breaks:
+            return "verse"
+        return None
+
+    status = [judge(r) for r in range(len(runs))]
+    if "verse" in status:
+        status = [old if old == "verse" else judge(r, right) or old for r, old in enumerate(status)]
+
+    def aligned(r, s):
+        """Every line of run r starts where a line of run s starts."""
+        starts = [body[n][0]["x0"] for n in runs[s]]
+        return all(any(abs(body[n][0]["x0"] - x) < 1 for x in starts) for n in runs[r])
+
+    changed = True
+    while changed:
+        changed = False
+        for r, run in enumerate(runs):
+            if status[r] == "verse" or centred[r]:
+                continue
+            for s in (r - 1, r + 1):
+                if not (0 <= s < len(runs) and status[s] == "verse" and not centred[s]
+                        and (runs[s][0] == run[-1] + 1 or run[0] == runs[s][-1] + 1) and aligned(r, s)):
+                    continue
+                # Another stanza of the poem: one-sentence lines that break
+                # early, lines sharing the neighbour's indents, or a one-line
+                # stanza well short of the page's longest line.
+                if (status[r] == "candidate" or len({round(body[n][0]["x0"]) for n in run}) >= 2 and shaped(r)
+                        or len(run) == 1 and reach(r) <= max(reach(s) + body_size, right - body_size * 3)):
+                    status[r] = "verse"
+                    changed = True
+                    break
+    result: dict[int, tuple[int, float, bool]] = {}
+    r = 0
+    while r < len(runs):
+        if status[r] != "verse":
+            r += 1
+            continue
+        # A poem: stanzas that follow one another with nothing in between.
+        group = [r]
+        while (group[-1] + 1 < len(runs) and status[group[-1] + 1] == "verse"
+               and runs[group[-1] + 1][0] == runs[group[-1]][-1] + 1):
+            group.append(group[-1] + 1)
+        flush_left = [g for g in group if not centred[g]]
+        base = min(min(body[n][0]["x0"] for n in runs[g]) for g in flush_left) if flush_left else 0
+        for g in group:
+            for n in runs[g]:
+                indent = 0.0 if centred[g] else min(12.0, round((body[n][0]["x0"] - base) / body_size * 2) / 2)
+                result[n] = (g, indent, centred[g])
+        r = group[-1] + 1
+    return result
+
+
 def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
     """A body-size number alone above or below all text in the outer tenth.
 
@@ -1763,6 +1924,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     table_rows = _table_rows(body)
     furniture, more, continued_cue = _page_furniture(body)
     hard_breaks = _hard_breaks(body, leading, width)
+    # Screenplay pagination and dual dialogue read side by side are no verse.
+    verse = ({} if narration_only or gutter is not None
+             else _verse_lines(body, body_size, leading,
+                               table_rows | furniture | {n for n, (line, _) in enumerate(body) if "restart" in line}))
+    verse_runs: dict[int, int] = {}  # block index -> verse run
     blocks: list[dict] = []
     previous = previous_text = None
     previous_inset = None
@@ -1785,6 +1951,24 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         if (is_folio(text) and n == len(body) - 1
                 and line["top"] > height * .85 and line["size"] <= body_size * 1.05
                 and (not n or line["top"] - body[n - 1][0]["bottom"] > leading * 1.2)):
+            continue
+        if n in verse:
+            # A verse line stays a line of its own within its stanza.
+            run, indent, centre = verse[n]
+            if blocks and verse_runs.get(current) == run:
+                block = blocks[current]
+                block["text"] += "\n" + text.strip()
+                block["verse"].append(indent)
+                block["bbox"] = [min(block["bbox"][0], line["x0"]), block["bbox"][1],
+                                 max(block["bbox"][2], line["x1"]), line["bottom"]]
+            else:
+                blocks.append({"type": "paragraph", "text": text.strip(), "verse": [indent],
+                               "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
+                if centre:
+                    blocks[-1]["centred"] = True
+                current = len(blocks) - 1
+                verse_runs[current] = run
+            previous, previous_text, previous_inset = line, text, insets.get(n)
             continue
         heading = line["size"] >= body_size * 1.24 and len(text) < 150
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2
@@ -1839,7 +2023,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                                    and _wrapped_title(previous, line, frame)))
                           and not blocks[current]["text"].rstrip().endswith((".", "!", "?")))
             new = not title_line and (
-                not blocks or heading or blocks[current]["type"] == "heading"
+                not blocks or heading or blocks[current]["type"] == "heading" or current in verse_runs
                 or gap > leading * 1.4 or (indented and gap >= leading * .8)
                 # Caption and body may be separated by only one line of leading.
                 or resized or boundary or line.get("display") or previous.get("display")
