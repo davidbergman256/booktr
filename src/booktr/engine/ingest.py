@@ -39,8 +39,9 @@ log = logging.getLogger("booktr.ingest")
 #   parallel texts, RTL, CJK, backwards lines), decoded (ActualText, symbol,
 #   legacy, CID and Type3 fonts, ligatures, accents) and grouped (verse,
 #   tables, maths, quotes, sidebars, dialogue, redactions, page turns).
-# - furniture and notes: running heads and folios, note rules, labels and
-#   endnote links.
+# - furniture and notes: running heads and folios (a bold or foot-folioed
+#   top number stays a heading), note rules (a table rule continues no
+#   finished note), labels and endnote links.
 # - pictures: page backgrounds, panels, plates, diagram labels, initials,
 #   gutter strips and cell grids; rotated and CropBox-offset pages.
 # - files: FreeText and form-field text, XFA shells, damaged or cut-off

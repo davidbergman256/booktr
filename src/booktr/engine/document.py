@@ -2331,8 +2331,26 @@ def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading
     if line["size"] > body_size * 1.1:
         return False
     if line["top"] < height * .1 and n == 0:
-        return len(body) == 1 or body[1][0]["baseline"] - line["baseline"] > 1.5 * leading
+        if len(body) > 1 and body[1][0]["baseline"] - line["baseline"] <= 1.5 * leading:
+            return False
+        # A bold number at the head of a page is a heading (a year in a
+        # diary, a chapter number), and so is any top number on a page whose
+        # foot already carries the folio.
+        if any(is_folio(text) and other["bottom"] > height * .9 for other, text in body[1:]):
+            return False
+        fonts = Counter(_font_family(c) for other, _ in body for c in other["chars"] if c["text"].strip())
+        if fonts and _HEAVY_FONT.search(fonts.most_common(1)[0][0]):
+            return True  # a bold body face says nothing about the number
+        return not any(_HEAVY_FONT.search(_font_family(c)) for c in line["chars"] if c["text"].strip())
     return False
+
+
+_HEAVY_FONT = re.compile(r"bold|black|heavy|demi(?!light)", re.IGNORECASE)
+
+
+def _font_family(char: dict) -> str:
+    """The font name without its subset tag ("ABCDEF+Garamond-Bold")."""
+    return str(char.get("fontname") or "").split("+", 1)[-1]
 
 
 def spread_gutter(chars: list[dict], width: float, height: float) -> float | None:
@@ -2670,19 +2688,29 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                     separator = y
                     break
         continuation_region = False
+        unfinished = previous_note is not None and not re.search(
+            r"[.!?][”\"\u2019)\]]?$", previous_note.get("text", "").rstrip())
         # Word's text-wide continuation rule sits low on the page, above the
         # rest of a note that broke off mid-sentence.
         wide_rules = [y for y in set(column_rules(column, continued=True)) - set(column_separators)
-                      if y > height * .5 and previous_note
-                      and not re.search(r"[.!?][”\"\u2019)\]]?$", previous_note.get("text", "").rstrip())]
+                      if y > height * .5 and unfinished]
         if previous_note and (column_separators or wide_rules):
             for y in sorted({*column_separators, *wide_rules}):
                 following = next((lines[n] for n in members if lines[n]["top"] > y), None)
-                if (following and following["top"] - y < 25 and
+                if not (following and following["top"] - y < 25 and
                         abs(following["size"] - previous_note.get("font_size", 0)) < 1.5):
-                    separator = min(separator, y)
-                    continuation_region = True
-                    break
+                    continue
+                # Text set like the text above the rule (a table's rows under
+                # its header rule, the body after a section rule) goes on a
+                # note only if the note broke off mid-sentence.
+                above = Counter(round(float(c["size"]), 1) for n in members if lines[n]["bottom"] <= y
+                                for c in lines[n]["chars"] if c.get("text", "").strip())
+                if (not unfinished and above
+                        and abs(following["size"] - above.most_common(1)[0][0]) < .5):
+                    continue
+                separator = min(separator, y)
+                continuation_region = True
+                break
         separator_of[column] = separator
         continuation_of[column] = continuation_region
     body_chars = [c for line in lines if line["bottom"] < separator_of[line.get("column")] for c in line["chars"]]
