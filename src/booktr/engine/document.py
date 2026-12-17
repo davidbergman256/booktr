@@ -78,8 +78,12 @@ def without_overprints(chars: list[dict]) -> list[dict]:
     return kept
 
 
-def _lines(chars: list[dict]) -> list[dict]:
-    """Group baselines before small superscripts, preserving positioned markers."""
+def _lines(chars: list[dict], *, ltr_base: bool = False) -> list[dict]:
+    """Group baselines before small superscripts, preserving positioned markers.
+
+    ltr_base: the text was laid out with a left-to-right paragraph direction
+    (BookTr's own Czech output), so no line is read as a right-to-left line.
+    """
     lines: list[dict] = []
     # Glyphs sharing an x0 (zero-advance joiners and marks) keep their
     # content-stream order, so emoji ZWJ sequences stay intact.
@@ -112,7 +116,7 @@ def _lines(chars: list[dict]) -> list[dict]:
         _rebase_big_operators(line)
     lines = _with_drop_caps(sorted(lines, key=lambda line: (line["top"], line["x0"])))
     for line in lines:
-        logical = reading_order(line["chars"], line["size"], _tracking(line))
+        logical = reading_order(line["chars"], line["size"], _tracking(line), ltr_base=ltr_base)
         if logical is not line["chars"]:
             line["chars"], line["logical"] = logical, True
     return lines
@@ -447,7 +451,8 @@ def _marks_of(char: dict) -> str:
     return ""
 
 
-def reading_order(chars: list[dict], size: float, tracking: float = 0.0) -> list[dict]:
+def reading_order(chars: list[dict], size: float, tracking: float = 0.0, *,
+                  ltr_base: bool = False) -> list[dict]:
     """Put one printed line of Hebrew/Arabic glyphs back into reading order.
 
     PDF glyphs of right-to-left script are stored as displayed, left to
@@ -461,6 +466,8 @@ def reading_order(chars: list[dict], size: float, tracking: float = 0.0) -> list
     are. Word gaps become explicit spaces first, because neighbours in
     reading order are no longer neighbours on the page. Lines without
     right-to-left letters are returned unchanged (the same list).
+    With ltr_base the paragraph direction is known to be left to right
+    (a Czech book quoting Hebrew), so only the right-to-left runs reverse.
     """
     kinds = [_bidi_kind(c["text"]) for c in chars]
     if "R" not in kinds:
@@ -503,7 +510,7 @@ def reading_order(chars: list[dict], size: float, tracking: float = 0.0) -> list
             atoms.append([n])
     kind = [kinds[atom[0]] for atom in atoms]
     letters = Counter(kinds)
-    if letters["R"] > letters["L"]:
+    if letters["R"] > letters["L"] and not ltr_base:
         # Right-to-left line: Latin words and numbers are left-to-right
         # islands; everything else reads from the right edge.
         segments, n = [], 0
@@ -1787,6 +1794,20 @@ def _linear_display(main: dict, members: list[dict], labels: dict | None, refs: 
     return line, plain_text(text)
 
 
+def _right_to_left_page(body: list[tuple[dict, str]]) -> bool:
+    """True when the page's text is mostly Hebrew/Arabic letters."""
+    kinds = Counter(_bidi_kind(c) for _, text in body for c in text)
+    return kinds["R"] > kinds["L"]
+
+
+def _mirror_line(line: dict, width: float) -> dict:
+    """The line as seen in a mirror: x measured from the right page edge."""
+    def flip(item):
+        return {**item, "x0": width - item["x1"], "x1": width - item["x0"]}
+
+    return {**flip(line), "chars": [flip(c) for c in line["chars"]]}
+
+
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float | tuple[float, float, float]] | None = None,
                    annotations: list[dict] | None = None,
@@ -1952,6 +1973,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     body = [(line, _line_text(line, labels, refs=pending_labels is not None))
             for n, line in enumerate(lines) if n not in note_lines]
     body = _display_equations(body, body_size, labels, pending_labels is not None)
+    mirrored = gutter is None and _right_to_left_page(body)
+    if mirrored:
+        # Hebrew/Arabic paragraphs start with an indent at the RIGHT edge and
+        # end with a short line whose free space is on the LEFT. Judge
+        # indents, short last lines and insets on the page seen in a mirror
+        # (lines are already in reading order); block boxes are mirrored back.
+        body = [(_mirror_line(line, width), text) for line, text in body]
     gaps = [b[0]["baseline"] - a[0]["baseline"] for a, b in zip(body, body[1:])
             if 0 < b[0]["baseline"] - a[0]["baseline"] < body_size * 2]
     # Paragraph gaps can outnumber wrapped lines on dialogue-heavy pages.
@@ -2132,6 +2160,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         previous, previous_text, previous_inset = line, text, inset
         if column is not None:
             column_line, column_block = line, current
+    if mirrored:
+        for block in blocks:
+            x0, top, x1, bottom = block["bbox"]
+            block["bbox"] = [width - x1, top, width - x0, bottom]
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
     anchored = set(note_tokens(text))
     semantic_definitions = {annotation["footnote_id"] for annotation in annotations or [] if annotation.get("footnote_id")}

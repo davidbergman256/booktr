@@ -118,7 +118,10 @@ log = logging.getLogger("booktr.ingest")
 #     and flush-left lines after a short line start paragraphs, "第 N 页"
 #     folios dropped, paragraphs carried across page turns, CJK line joins
 #     next to curly quotes or run-in Latin words without a space.
-EXTRACTION_VERSION = 44
+# 45: native Hebrew/Arabic pages: /ActualText clusters (unmapped vowel-point
+#     glyphs) no longer judged undecodable, zero-advance points kept with
+#     their span, paragraph breaks judged in a mirror on RTL pages.
+EXTRACTION_VERSION = 45
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1946,6 +1949,7 @@ def with_actual_text(page, chars: list[dict]) -> list[dict]:
     import pypdfium2.raw as raw
 
     spans: dict[int, list] = {}
+    origins: list[tuple[float, float, int]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT], max_depth=15):
         found = _actual_text(obj)
         if found:
@@ -1954,19 +1958,43 @@ def with_actual_text(page, chars: list[dict]) -> list[dict]:
             span = spans.setdefault(key, [text, box])
             span[1] = [min(span[1][0], box[0]), min(span[1][1], box[1]),
                        max(span[1][2], box[2]), max(span[1][3], box[3])]
+            matrix, container = obj.get_matrix(), obj.container
+            x, y = matrix.e, matrix.f
+            while container is not None:
+                x, y = container.get_matrix().on_point(x, y)
+                container = container.container
+            origins.append((*_display_box(page, x, y, x, y)[:2], key))
+    # A zero-advance vowel point has no width of its own; its ink may sit
+    # beside its origin, over the next letter. When the point starts a span's
+    # text object, that span owns it, whatever its ink box covers.
+    owner = {}
+    for char in chars:
+        if char["x1"] - char["x0"] < .01:
+            for x, y, key in origins:
+                if abs(char["x0"] - x) < .05 and char["top"] - 1 <= y <= char["bottom"] + 1:
+                    owner[id(char)] = key
+                    break
     replaced: dict[int, dict] = {}
     dropped: set[int] = set()
-    for text, (x0, top, x1, bottom) in spans.values():
-        inside = [c for c in chars if x0 - .5 <= (c["x0"] + c["x1"]) / 2 <= x1 + .5
-                  and c["top"] < bottom and c["bottom"] > top and id(c) not in dropped]
+    for key, (text, (x0, top, x1, bottom)) in spans.items():
+        inside = [c for c in chars if id(c) not in dropped and (
+            owner.get(id(c)) == key or id(c) not in owner and x0 - .5 <= (c["x0"] + c["x1"]) / 2 <= x1 + .5
+            and c["top"] < bottom and c["bottom"] > top)]
         if not inside or (max(c["bottom"] for c in inside) - min(c["bottom"] for c in inside)
                           > .5 * min(float(c["size"]) for c in inside)):
             continue  # a span across a line break keeps its glyphs on their lines
         first = min(inside, key=lambda c: c["x0"])
+        left, right = min(c["x0"] for c in inside), max(c["x1"] for c in inside)
+        if all(c["x1"] - c["x0"] < .01 for c in inside):
+            # Typst gives a vowel point its own span repeating the whole
+            # cluster, beside the letter's span. Only zero-advance mark
+            # glyphs here: stay a mark where the span's ink sits, so
+            # document.reading_order adds its points to that letter instead
+            # of printing the letter twice.
+            left = right = (x0 + x1) / 2
         # The span holds logical text: a mirrored bracket glyph is already
         # the character the author typed.
-        replaced[id(first)] = {**first, "text": text, "x0": min(c["x0"] for c in inside),
-                               "x1": max(c["x1"] for c in inside), "actual_text": True}
+        replaced[id(first)] = {**first, "text": text, "x0": left, "x1": right, "actual_text": True}
         dropped.update(id(c) for c in inside)
     result = []
     for char in chars:
@@ -2535,8 +2563,13 @@ def run(engine):
                 # but is not the printed text. Read the rendered page instead.
                 # Opaque Type3/subset glyph names without ToUnicode decode to
                 # "(cid:N)" or control characters in every extractor.
+                # Glyphs inside an /ActualText span (LibreOffice draws each
+                # Hebrew vowel point as its own unmapped glyph) are decoded by
+                # the span, exactly as the native extraction below reads them.
                 undecodable = not full_scan and not large_partial_scan and (
-                    bool(text.strip()) and undecodable_share(layout_pdf.pages[index].chars) >= UNDECODABLE_SHARE
+                    bool(text.strip()) and undecodable_share(
+                        with_actual_text(page, layout_pdf.pages[index].chars) if has_rtl(text)
+                        else layout_pdf.pages[index].chars) >= UNDECODABLE_SHARE
                     or _undecodable_text_layer(layout_pdf.pages[index], text))
                 if undecodable:
                     log.info("Source page %d has an undecodable text layer; using OCR", index + 1)

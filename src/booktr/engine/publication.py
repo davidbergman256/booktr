@@ -179,7 +179,9 @@ def _reading_text(path, page, index):
 
     with pdfplumber.open(path, pages=[index + 1]) as pdf:
         chars = with_actual_text(page, pdf.pages[0].chars)
-    return "\n".join(_line_text(line) for line in _lines(chars))
+    # BookTr typesets Czech (lang "cs"): every paragraph has a left-to-right
+    # base direction, even a line that is mostly a Hebrew quotation.
+    return "\n".join(_line_text(line) for line in _lines(chars, ltr_base=True))
 
 
 def audit(path, book, final, *, directory=None):
