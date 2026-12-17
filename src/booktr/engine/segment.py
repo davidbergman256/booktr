@@ -103,6 +103,8 @@ def _place_images(chapters, images, cover):
             continue
         box = image.get("bbox")
         local = units.get(page, [])
+        # A paragraph carried past a leading figure has no position here.
+        local = [unit for unit in local if unit[2]] or local
         before = [unit for unit in local if box and unit[2] and unit[2][3] <= box[1] + 2]
         after = [unit for unit in local if box and unit[2] and unit[2][1] >= box[3] - 2]
         if before:
@@ -245,6 +247,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
     notes_by_id: dict[str, dict] = {}
     cover = None
     warnings: list[str] = []
+    floats: set[int] = set()  # id() of full-width captions/footers on column pages
 
     def new_chapter(heading: str):
         nonlocal current
@@ -290,6 +293,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             page_no = page_index
             blocks = [{"type": "paragraph", "text": p} for p in split_paragraphs(page)]
         first_in_page = True
+        floated = False
         for block in blocks:
             if block.get("type") not in ("paragraph", "heading"):
                 continue
@@ -306,7 +310,19 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 new_chapter("")  # text před první kapitolou
                 current["heading"] = ""
             para = para.lstrip("# ").strip()  # zamítnutý ## nadpis je běžný odstavec
-            previous = current["paragraphs"][-1]["text"] if current["paragraphs"] else ""
+            if block.get("float") and current["paragraphs"]:
+                # A column page's full-width caption or footer does not end the
+                # paragraph flowing around it; it stays after that paragraph.
+                current["paragraphs"].append({"id": "", "text": para,
+                    "source_page": page_no, "source_pages": [page_no], "bbox": block.get("bbox"),
+                    "source_bboxes": {str(page_no): block.get("bbox")}})
+                floats.add(id(current["paragraphs"][-1]))
+                floated = True
+                continue
+            target = len(current["paragraphs"]) - 1
+            while target > 0 and id(current["paragraphs"][target]) in floats:
+                target -= 1
+            previous = current["paragraphs"][target]["text"] if current["paragraphs"] else ""
             # Page turns often fall before a capitalized name (even between
             # "Mr." and its surname). Do not join across a plate or caption.
             carries = (previous.endswith("\u00ad")
@@ -315,17 +331,21 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                            r"\b(?:(?:Mr|Mrs|Ms|Dr|Prof|St|Mme)\.|the|of|from|into|at|with|by|to|in|and|for)$",
                            previous))
             if (first_in_page and previous and carries
-                    and current["paragraphs"][-1]["source_pages"][-1] == page_no - 1
-                    and not any(a.get("source_page") == page_no and a.get("role") != "scan_background"
-                                and (a.get("bbox") or [0, 0])[1] < (block.get("bbox") or [0, 0])[1]
-                                for a in images)):
+                    and id(current["paragraphs"][target]) not in floats
+                    and current["paragraphs"][target]["source_pages"][-1] == page_no - 1
+                    and (floated or not any(a.get("source_page") == page_no and a.get("role") != "scan_background"
+                                            and (a.get("bbox") or [0, 0])[1] < (block.get("bbox") or [0, 0])[1]
+                                            for a in images))):
                 # odstavec rozříznutý koncem stránky — pokračování malým písmenem
-                current["paragraphs"][-1]["text"] = (
+                carried = current["paragraphs"][target]
+                carried["text"] = (
                     previous[:-1] + para if previous.endswith("\u00ad") else previous + " " + para
                 )
-                current["paragraphs"][-1]["source_pages"].append(page_no)
-                if block.get("bbox"):
-                    current["paragraphs"][-1]["source_bboxes"][str(page_no)] = block["bbox"]
+                carried["source_pages"].append(page_no)
+                # Past a leading figure caption, this page's part sits below the
+                # figure; only the caption may claim the picture's position.
+                if block.get("bbox") and not floated:
+                    carried["source_bboxes"][str(page_no)] = block["bbox"]
             else:
                 current["paragraphs"].append({"id": "", "text": para,
                     "source_page": page_no, "source_pages": [page_no], "bbox": block.get("bbox"),

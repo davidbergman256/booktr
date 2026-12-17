@@ -32,7 +32,9 @@ log = logging.getLogger("booktr.ingest")
 # 15: every image page of a PDF without any text layer is OCR'd as a scan.
 # 16: two-up landscape sheets are read one book page at a time; gutter
 #     shading strips are not exported as illustrations.
-EXTRACTION_VERSION = 16
+# 17: two-column pages are read column by column; wrapped titles, column
+#     footnotes and alternating running headers are recognised.
+EXTRACTION_VERSION = 17
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
