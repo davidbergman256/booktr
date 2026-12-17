@@ -295,6 +295,11 @@ class App(ctk.CTk):
             if description:
                 self.label(self.frame, description, wraplength=700, anchor='w',
                            justify='left').pack(fill='x', pady=(0, 6))
+        if notice := self.job_warnings():
+            # Shown here in full: nothing else carries them to the reader
+            # (e.g. a cut-off download and the advice to download it again).
+            self.label(self.frame, notice, wraplength=700, anchor='w',
+                       justify='left').pack(fill='x', pady=(0, 6))
         self.label(self.frame, f'Uloženo do: {self.output_path.parent}', muted=True,
                    wraplength=730, anchor='w', justify='left').pack(fill='x', pady=(0, 28))
         if is_audio:
@@ -317,11 +322,22 @@ class App(ctk.CTk):
                         secondary=True).pack(side='left')
             self.label(audio_row, voice_label(self.config_obj), muted=True).pack(side='left', padx=16)
         self.button(self.frame, 'Další kniha', self.show_start, secondary=True).pack(anchor='w', pady=14)
-        if self.current_job and self.current_job.exists('warnings.json'):
-            warnings = self.current_job.read_json('warnings.json')
-            if warnings:
-                self.label(self.frame, 'Některá místa vyžadují kontrolu. Podrobnosti jsou u uložené knihy.',
-                           muted=True, wraplength=730, anchor='w').pack(fill='x', pady=12)
+
+    def job_warnings(self, limit=6):
+        """The job's reader-facing Czech warnings, one per line, for the finished screen."""
+        try:
+            if not self.current_job or not self.current_job.exists('warnings.json'):
+                return ''
+            warnings = [str(w).strip() for w in self.current_job.read_json('warnings.json') or []]
+        except (OSError, ValueError, TypeError):
+            return ''
+        warnings = [w for w in warnings if w]
+        if not warnings:
+            return ''
+        lines = warnings[:limit]
+        if len(warnings) > limit:
+            lines.append(f'… a další upozornění ({len(warnings) - limit}).')
+        return 'Upozornění:\n' + '\n'.join(lines)
 
     def open_player(self, path):
         """Play exactly this file, independently of credentials and the current voice."""
