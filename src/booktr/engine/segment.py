@@ -4,8 +4,10 @@ ID odstavců (chNN-pMMM) jsou páteří celé pipeline — po této fázi se už
 """
 from __future__ import annotations
 
+import html
 import logging
 import re
+import unicodedata
 from collections import Counter, defaultdict
 
 from ..errors import BookTrError
@@ -138,6 +140,100 @@ def _place_images(chapters, images, cover):
             if (len(local) == 1 and plate_counts[page] == 1
                     and box[2] - box[0] > image.get("page_width", 540) * .3):
                 image["standalone"] = True
+
+
+_TITLE_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
+_TITLE_INVISIBLE = re.compile(r"[\u00ad\u200b\u200e\u200f\u202a-\u202e\u2060\u2066-\u2069\ufeff]")
+# File names and metadata titles that producers and scanners invent; they say
+# nothing about the book ("Microsoft Word - Document1", "scan0001", "download (3)").
+_UNTITLED = r"untitled|unbenannt|sans\s+titre|senza\s+titolo|sin\s+t[ií]tulo|bez\s+n[aá]zvu|nov[yý]|new|blank"
+_PLACEHOLDER_TITLE = re.compile(
+    r"(?:microsoft\s+(?:office\s+)?(?:word|powerpoint|excel|publisher)\s*-.*"
+    rf"|(?:(?:{_UNTITLED})[\s_\-]*)?(?:document|dokument|documento|scan(?:ned)?(?:\s*document)?|img|image|"
+    r"download|file|doc|pdf|print|output|presentation|powerpoint\s+presentation|layout|book|title)"
+    r"[\s_\-]*[\d_\-\s()]*(?:\.(?:docx?|odt|rtf|pptx?|pdf|tiff?|jpe?g|png))?"
+    rf"|(?:{_UNTITLED})[\s_\-]*[\d_\-\s()]*"
+    r"|[\da-f]{16,}|\d[\d_\-.\s]{5,})",
+    re.IGNORECASE)
+
+
+def clean_title(text) -> str:
+    """Single-line title without control, bidi-override or zero-width characters."""
+    text = unicodedata.normalize("NFC", str(text or ""))
+    return " ".join(_TITLE_INVISIBLE.sub("", _TITLE_BREAKS.sub(" ", text)).split())
+
+
+def placeholder_title(text: str) -> bool:
+    return not re.search(r"\w", text) or bool(_PLACEHOLDER_TITLE.fullmatch(text.strip()))
+
+
+def _usable_title(text) -> str:
+    text = clean_title(text)
+    if not text or "\ufffd" in text or len(text) > 150 or placeholder_title(text):
+        return ""
+    return text
+
+
+def _metadata_titles(path):
+    """Info /Title and XMP dc:title, decoded leniently; damaged metadata yields nothing."""
+    from pdfminer.pdfdocument import PDFDocument
+    from pdfminer.pdfparser import PDFParser
+    from pdfminer.pdftypes import resolve1
+    from pdfminer.utils import decode_text
+
+    titles = []
+    try:
+        with open(path, "rb") as stream:
+            document = PDFDocument(PDFParser(stream))
+            for info in reversed(document.info):
+                value = resolve1(info.get("Title"))
+                if isinstance(value, bytes):
+                    titles.append(decode_text(value))
+            metadata = resolve1(document.catalog.get("Metadata"))
+            xmp = metadata.get_data()[:1_000_000].decode("utf-8", "replace") if hasattr(metadata, "get_data") else ""
+    except Exception:  # noqa: BLE001 - metadata is optional decoration
+        return titles
+    match = re.search(r"<dc:title\b[^>]*>(.*?)</dc:title>", xmp, re.DOTALL)
+    if match:
+        items = re.findall(r"<rdf:li\b([^>]*)>(.*?)</rdf:li>", match[1], re.DOTALL)
+        items.sort(key=lambda item: "x-default" not in item[0])
+        titles.extend(html.unescape(re.sub(r"<[^>]*>", "", value)) for _, value in items[:1])
+    return titles
+
+
+def _printed_titles(pages) -> list[str]:
+    """Lines of a title leaf (page 1 with at most three short blocks), largest first."""
+    first = pages[0] if pages and isinstance(pages[0], dict) else None
+    if not first or first.get("cover") or first.get("footnotes"):
+        return []
+    blocks = [b for b in first.get("blocks") or [] if b.get("type") in ("paragraph", "heading")
+              and b.get("text", "").strip()]
+    if not 1 <= len(blocks) <= 3 or any(len(b["text"]) > 100 or "[[FN:" in b["text"]
+                                        or _CHAPTER_RE.match(b["text"].strip()) for b in blocks):
+        return []  # not a title leaf (a chapter opening or prose)
+    blocks.sort(key=lambda b: (b.get("bbox") or [0, 0, 0, 0])[1] - (b.get("bbox") or [0, 0, 0, 0])[3])
+    return [title for b in blocks if (title := _usable_title(b["text"].strip()))]
+
+
+def book_title(job, pages) -> str:
+    """Book title: the file name unless it is producer boilerplate.
+
+    Then prefer the title printed on page 1 (so the title page folds it) that the
+    PDF's title metadata confirms, the largest such line, the metadata title, or
+    the file name without its producer prefix.
+    """
+    stem = clean_title(job.title)
+    if stem and not placeholder_title(stem):
+        return stem
+    printed = _printed_titles(pages)
+    metadata = [t for t in map(_usable_title, _metadata_titles(job.source_pdf)) if t]
+    def key(text):
+        return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+    confirmed = [t for t in printed if key(t) in {key(m) for m in metadata}]
+    stripped = re.sub(r"^microsoft\s+\w+(?:\s+\w+)?\s*-\s*|\.\w{2,4}$", "", stem, flags=re.I)
+    candidates = [*confirmed, *printed, *metadata, _usable_title(stripped)]
+    return next((t for t in candidates if t), stem or job.title)
 
 
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
@@ -345,7 +441,7 @@ def run(engine):
 
     lang = _source_language(engine, pages)
 
-    book = build_book(pages, title=job.title, source_lang=lang)
+    book = build_book(pages, title=book_title(job, pages), source_lang=lang)
     if not any(ch["heading"] or ch["paragraphs"] for ch in book["chapters"]) and not book["footnotes"]:
         # Only the file name would be translated. Never report that as a
         # finished Czech book (e.g. a scan whose pages yielded no text).

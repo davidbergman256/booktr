@@ -175,7 +175,7 @@ class Engine:
                     or not recorded.get("translation")):
                 return False
             old = job.read_json("book.json")
-            if not old.get("cover") or old.get("images") or old.get("title") != job.title:
+            if not old.get("cover") or old.get("images"):
                 return False
             with job.source_pdf.open("rb") as stream:
                 if hashlib.file_digest(stream, "sha1").hexdigest() != job.dir.name:
@@ -184,8 +184,11 @@ class Engine:
             if (not pages or not pages[0].get("blocks") or any(p.get("ocr_image") for p in pages)
                     or not ingest.artifacts_valid(job)):
                 return False
+            # Books segmented before boilerplate file names were replaced keep their title.
+            if old.get("title") not in (job.title, segment.book_title(job, pages)):
+                return False
             pages[0]["cover"] = None
-            book = segment.build_book(pages, job.title, old["source_lang"])
+            book = segment.build_book(pages, old["title"], old["source_lang"])
             if (source_entries(book) != source_entries(old) or not self._reviewed_maps_valid(book)
                     or not job.exists("stylesheet.md") or not job.exists("synopses.json")):
                 return False
