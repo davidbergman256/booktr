@@ -57,7 +57,10 @@ log = logging.getLogger("booktr.ingest")
 #     page-sized picture under prose (paper texture, picture-book art), a
 #     plate with its caption beside it, a map with live labels; washed-out
 #     pictures under prose (Word watermarks) are not reproduced.
-EXTRACTION_VERSION = 26
+# 27: PDFs with damaged cross-reference data (wrong offsets, broken startxref,
+#     unreferenced incremental updates) are read from PDFium's repaired copy,
+#     page for page as viewers show them.
+EXTRACTION_VERSION = 27
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -406,6 +409,40 @@ def _render_png(page) -> bytes:
         return buf.getvalue()
     finally:
         bitmap.close()
+
+
+_OBJECT_HEADER = re.compile(rb"\s*(\d+)\s+\d+\s+obj\b")
+
+
+def _xref_damaged(layout_pdf, path, pages: int) -> bool:
+    """Whether pdfminer reads a different document than PDFium and viewers show.
+
+    Viewers silently rebuild a damaged cross-reference table: offsets shifted
+    by an in-place metadata edit, a startxref missing an appended incremental
+    update, a truncated tail without trailer. pdfminer either trusts the wrong
+    offsets (pages read as empty) or rebuilds the table keeping the first
+    definition of each object (pages of the original revision), whereas the
+    PDF specification and PDFium keep the last one.
+    """
+    from pdfminer.pdfdocument import PDFXRefFallback
+
+    xrefs = layout_pdf.doc.xrefs
+    if any(isinstance(xref, PDFXRefFallback) for xref in xrefs):
+        return True
+    with open(path, "rb") as stream:
+        for xref in xrefs:
+            for objid in xref.get_objids():
+                try:
+                    container, position, _ = xref.get_pos(objid)
+                except Exception:  # noqa: BLE001 - an unreadable entry is damage
+                    return True
+                if container is not None:
+                    continue  # inside an object stream, located by its own entry
+                stream.seek(position)
+                match = _OBJECT_HEADER.match(stream.read(64))
+                if not match or int(match[1]) != objid:
+                    return True
+    return len(layout_pdf.pages) != pages
 
 
 def _has_text_layer(pdf) -> bool:
@@ -1487,20 +1524,37 @@ def run(engine):
         source = job.source_pdf
         decrypted = _without_security(pdf)
         if decrypted is not None:
+            # PDFium's decrypted copy also has a freshly written
+            # cross-reference table, so damaged xref data is repaired too.
             pdf.close()
             pdf = None
             pdf = pdfium.PdfDocument(decrypted)
             source = decrypted
         layout_pdf = pdfplumber.open(io.BytesIO(source) if isinstance(source, bytes) else source)
+        if not isinstance(source, bytes) and _xref_damaged(layout_pdf, source, len(pdf)):
+            # Read the document as viewers repair and show it: PDFium's copy
+            # has a fresh cross-reference table that pdfminer reads alike.
+            log.warning("Source PDF has damaged cross-reference data; reading the repaired copy")
+            layout_pdf.close()
+            buffer = io.BytesIO()
+            pdf.save(buffer)
+            pdf.close()
+            pdf = None
+            source = buffer.getvalue()
+            pdf = pdfium.PdfDocument(source)
+            layout_pdf = pdfplumber.open(io.BytesIO(source))
     except Exception as exc:
         if pdf is not None:
             pdf.close()
         raise _open_error(exc) from exc
     total = len(pdf)
-    if not total:
+    if not total or len(layout_pdf.pages) != total:
         pdf.close()
         layout_pdf.close()
-        raise BookTrError("bad_pdf", "PDF has no pages", permanent=True)
+        # Both readers must see the same pages, or text would land on the
+        # wrong page or be lost without a trace.
+        detail = "PDF has no pages" if not total else "PDF page tree differs between readers"
+        raise BookTrError("bad_pdf", detail, permanent=True)
     (job.dir / "assets").mkdir(exist_ok=True)
     (job.dir / "ocr-pages").mkdir(exist_ok=True)
     items: list[tuple[str, object]] = []
