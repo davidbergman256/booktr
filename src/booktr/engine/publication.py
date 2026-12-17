@@ -29,10 +29,18 @@ def _single_clusters(text):
     both the base's /ActualText and the mark's ToUnicode carry the whole
     cluster, so PDF text extraction reads "ō̆ō̆" for one printed "ō̆". Applied to
     the manuscript and the printed text alike, so nothing real is hidden.
+
+    Indic syllables (Devanagari "प्रा", "क्षे") behave the same way: Typst's
+    subset ToUnicode maps a conjunct or vowel-sign glyph reused later to the
+    whole syllable it first printed, so extraction reads "प्राप्रा". A syllable
+    is a letter with its vowel signs and marks (spacing ones included) and any
+    consonant joined to it by a virama.
     """
     clusters = []
     for c in unicodedata.normalize("NFD", text):
-        if clusters and unicodedata.combining(c):
+        if clusters and (unicodedata.category(c).startswith("M") or c in "\u200c\u200d"
+                         or (unicodedata.combining(clusters[-1][-1]) == 9
+                             and unicodedata.category(c) == "Lo")):
             clusters[-1] += c
         else:
             clusters.append(c)
