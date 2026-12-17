@@ -62,7 +62,10 @@ log = logging.getLogger("booktr.ingest")
 #     page for page as viewers show them.
 # 28: lowercase roman folios (front matter), "- 7 -" and "Page 7 of 120" page
 #     numbers in the outer margin are dropped like arabic folios.
-EXTRACTION_VERSION = 28
+# 29: live text over a drawn shape (Word cover/blurb panel) is read natively,
+#     not OCR'd, and the shape is not exported as a picture; centred wrapped
+#     lines (captions, dedications) stay one paragraph.
+EXTRACTION_VERSION = 29
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -831,6 +834,42 @@ def _scan_tiles(assets: list[dict], width: float, height: float) -> list[dict]:
             or (covered >= page_area * .35 and all(any(adjoins(a, b) for b in tiles) for a in tiles))):
         return tiles
     return []
+
+
+def _text_panel(asset: dict, blocks: list[dict]) -> bool:
+    """A drawn shape that is only the background of the page's live text.
+
+    Word covers, back-cover blurbs and tinted boxes put their prose on a
+    filled shape. A crop of it would print the English text again as a
+    picture beside its translation. Require nearly all of the page's text on
+    the shape, including a sentence, so a chart with labels stays artwork.
+    """
+    x0, y0, x1, y1 = asset["bbox"]
+    inside = [b for b in blocks if x0 < (b["bbox"][0] + b["bbox"][2]) / 2 < x1
+              and y0 < (b["bbox"][1] + b["bbox"][3]) / 2 < y1]
+    held = sum(len(b["text"]) for b in inside)
+    return (held >= 40 and held >= .9 * sum(len(b["text"]) for b in blocks)
+            and any(len(b["text"].split()) >= 6 and re.search(r"[.!?\u2026][\"'\u201d\u2019)]?$", b["text"])
+                    for b in inside if b["type"] == "paragraph"))
+
+
+def _curved_art(page, bbox: list[float], limit: int = 24) -> bool:
+    """Whether drawings in bbox hold many curves: lettering converted to
+    outlines or an ornament, not just the panel's rectangles and rules."""
+    import pypdfium2.raw as raw
+
+    curves = 0
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH], max_depth=15):
+        box = _display_box(page, *_object_bounds(obj))
+        if not (bbox[0] - 1 <= box[0] and bbox[1] - 1 <= box[1] and box[2] <= bbox[2] + 1 and box[3] <= bbox[3] + 1):
+            continue
+        for n in range(raw.FPDFPath_CountSegments(obj.raw)):
+            segment = raw.FPDFPath_GetPathSegment(obj.raw, n)
+            if raw.FPDFPathSegment_GetType(segment) == raw.FPDF_SEGMENT_BEZIERTO:
+                curves += 1
+                if curves >= limit:
+                    return True
+    return False
 
 
 def _union_coverage(boxes: list[list[float]], width: float, height: float) -> float:
@@ -1758,9 +1797,12 @@ def run(engine):
                         x0, y0, x1, y1 = asset["bbox"]
                         return any(x0 < c["x0"] < x1 and y0 < (c["top"] + c["bottom"]) / 2 < y1
                                    and c["text"].strip() for c in chars)
+                    # Only a raster can be a scan under live text. A drawn
+                    # shape behind it (a Word cover panel, a tinted blurb
+                    # box) is not, unless no body text is visible at all.
                     large_partial_scan = any(
                         (a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1])
-                        >= width * height * .35 and covers_text(a) for a in assets if a["id"] not in settled
+                        >= width * height * .35 and covers_text(a) for a in rasters if a["id"] not in settled
                     ) or not any(height * .085 < c["top"] < height * .94 and c["text"].strip()
                                  for c in chars)
                 if not full_scan and not large_partial_scan and text.strip():
@@ -1856,6 +1898,11 @@ def run(engine):
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
                                             pending_labels=None if narration_only else set(pending_labels))
+                    if "spread_gutter" not in layout:
+                        for asset in [a for a in assets if a not in rasters and _text_panel(a, layout["blocks"])
+                                      and not _curved_art(page, a["bbox"])]:
+                            assets.remove(asset)
+                            (job.dir / asset["path"]).unlink(missing_ok=True)
                     # A mis-mapped 8-bit font (legacy code page other than the
                     # repaired Windows-1251) prints readable text over a text
                     # layer of Western letters. Read the rendered page instead.

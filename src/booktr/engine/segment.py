@@ -62,7 +62,9 @@ def looks_like_heading(paragraph: str) -> bool:
     # krátký řádek celý velkými písmeny (bez interpunkce na konci, ani před uvozovkou)
     core = p.strip(_QUOTES + " ")
     letters = [c for c in p if c.isalpha()]
-    if 2 <= len(letters) and len(p) <= 40 and all(c.isupper() for c in letters) and not core.endswith((".", ",", "!", "?", ":", ";")):
+    # Číselný řádek s krátkou zkratkou (ISBN 978-…, EAN, US $16.99) nadpisem není.
+    if (2 <= len(letters) and len(p) <= 40 and len(letters) >= sum(c.isdigit() for c in p)
+            and all(c.isupper() for c in letters) and not core.endswith((".", ",", "!", "?", ":", ";"))):
         return True
     return False
 

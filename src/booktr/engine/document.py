@@ -1148,7 +1148,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # less than an ordinary text frame (a title page holds only short lines).
     frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
     blocks: list[dict] = []
-    previous = None
+    previous = previous_text = None
     opens_indented, indented_starts = None, 0
     current = None
     frozen: set[int] = set()  # blocks whose bbox stays on their first column
@@ -1169,6 +1169,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2
         column = line.get("column")
         indented = line["x0"] > margins.get(column, left_margin) + body_size * .65
+        if (indented and previous and previous_text and text[:1].isalpha() and text[:1].islower()
+                and not previous_text.rstrip().endswith((".", "!", "?", ":", ";"))
+                and abs(line["size"] - previous["size"]) < body_size * .10
+                and abs(line["x0"] + line["x1"] - previous["x0"] - previous["x1"]) < body_size):
+            # The wrapped line of a centred caption or dedication shares the
+            # previous line's midpoint; it is not a first-line indent.
+            indented = False
         resized = previous and abs(line["size"] - previous["size"]) >= body_size * .10 - .01
         # On two-column pages a full-width caption or footer interrupts the
         # columns without ending the paragraph that flows around it.
@@ -1227,7 +1234,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             if current not in frozen:
                 block["bbox"][2] = max(block["bbox"][2], line["x1"])
                 block["bbox"][3] = line["bottom"]
-        previous = line
+        previous, previous_text = line, text
         if column is not None:
             column_line, column_block = line, current
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
