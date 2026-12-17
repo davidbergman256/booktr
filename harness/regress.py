@@ -42,6 +42,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("snap")
     ap.add_argument("--all", action="store_true")
+    ap.add_argument("--gate", action="store_true", help="default mode; accepted for clarity")
     ap.add_argument("--only")
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--tag", default="gate")

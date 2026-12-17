@@ -1,0 +1,1 @@
+{"pdf": "ru.pdf", "harness_args": ["--mock", "normal"], "slow": false, "timeout": 300}

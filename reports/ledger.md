@@ -41,3 +41,27 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Behaviour change: new document.without_overprints() runs at the top of extract_layout (so also every oriented group, in the upright frame); keeps the topmost copy and drops a same-text/same-size glyph on the same baseline within 0.6 advance or on a baseline within 0.3 em and one advance; genuine "ll"/"ee" and next-line repeats stay. EXTRACTION_VERSION unchanged.
 - Integrated cleanly on ca61997; pytest 378 passed/24 skipped, smoke OK, case 35 OK, gate 5/5 (01, 02, 04, 06, 33).
 - Harness note: regress.py's docstring advertises --gate but argparse rejects it; gate is the default, run without the flag.
+
+## 34-hidden-text-tricks — b97d5d0ac025288a2da495000e456fa901640ac0
+- Root cause: ingest.run fed pdfplumber chars (and the PDFium _simple_text fast path) into layout without visibility checks: pdfminer ignores optional-content state (/OC OFF layers), clip paths, and nothing filtered off-page, sub-point or white-on-paper glyphs, so a hidden German layer was merged into English lines (letter salad, false success) and white SEO keywords/clipped notes/off-page slugs became paragraphs.
+- Files: src/booktr/engine/visibility.py (new), src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_hidden_text.py
+- Behaviour change: visibility.reader_page() re-parses each page dropping glyphs/paths/images in hidden OC groups (BaseState, ON/OFF, OCMD policies, nested/forms), outside rectangular clips, off-page, sub-point, or white with no ink beneath (PDFium render); used for covers_text, narration and main native path; pdfium_text_may_hide() routes such pages off the _simple_text fast path; interpreter failure falls back to normal parse; EXTRACTION_VERSION 12 -> 13 (v9 all-scan migration accepts 13).
+- Integrated cleanly on 58a69a0; pytest 379 passed/24 skipped, smoke OK, case 34 OK, gate 6/6 (01, 02, 04, 06, 33, 35).
+
+## 36-dropcaps-letterspacing — 99b3aa4774449973afa9952b314806b3b6d9b949
+- Root cause: in document.py, (1) _lines groups largest glyphs first, so a drop cap began its own line and its superscript clause (size < 0.85, within the vertical band) swallowed every body glyph inside the cap's tall box, merging body lines 1-3 into one x0-sorted letter salad that was translated and reported as success; (2) _line_text inserted a space at every gap > 0.08 em absolute, so Tc/TJ tracked text ("C H A P T E R  O N E", pull quotes) reached the translator as single letters, and a tracked running header never matched PDFium's margin key so without_running_margins kept it as a chapter on every page.
+- Files: src/booktr/engine/document.py, tests/test_dropcaps_tracking.py
+- Behaviour change: a single-glyph line no longer absorbs glyphs under half its size as superscripts; new _with_drop_caps prefixes a lone letter (>= 2x size, beside >= 2 top-aligned lines) to its first line at body size and re-aligns the beside-lines to the cap's x0; new _tracking(line) (lower-quartile letter gap above the old threshold) raises the word-gap threshold only for tracked lines, so untracked text is unchanged and tracked headers now match margin keys. EXTRACTION_VERSION unchanged.
+- Integrated cleanly on b97d5d0; pytest 382 passed/24 skipped, smoke OK, case 36 OK, gate 7/7 (01, 02, 04, 06, 33, 34, 35).
+
+## 37-already-czech — 25300fbc906014a2137332ec9f2fa9bb78e0b5a7
+- Root cause: validation.suspect_entries flagged unchanged paragraphs as copied English when they shared two _ENGLISH_GRAMMAR words; Czech homographs (to, no, do, by, on) tripped it, and the "<2 distinctive English words" guard only applied when the book language was "unknown". A Czech or Czech/English parallel book sampled as "en" failed with an unfixable 'validation' error.
+- Files: src/booktr/engine/validation.py, tests/test_fast_translation.py
+- Behaviour: paragraphs with <2 distinctive English words and substantial accented prose (>=2 and >=15% non-ASCII words) are no longer flagged regardless of book label; English with names like "Dvořák" and English pasted into translations are still caught.
+- Integrated cleanly on 99b3aa4; pytest 384 passed/24 skipped, smoke OK, case 37 OK, gate 8/8 (01, 02, 04, 06, 33, 34, 35, 36).
+
+## 05-scan-garbage-hidden-ocr — e7553bcfc3c7502819c18f1336d02085c8afbf8a (cherry-pick of 1b4bbf4)
+- Root cause: _hidden_ocr_scans (loop 04) only counted invisible (Tr 3) characters centred over a raster; a DPI-buggy OCR layer shrunk into the bottom-left margin never overlapped the 51%-of-page scan, and covers_text then rejected large_partial_scan (no text over the picture, text in the body band), so the garbage layer was translated as native prose, no OCR ran, the English scan rasters were reprinted as illustrations, and the job reported success.
+- Files: src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_searchable_scans.py
+- Behaviour change: if the aligned-layer rule does not match, a page whose non-space text is >= 90% invisible and whose rasters cover >= 25% of the page gets all rasters as scan_background (OCR'd from the image); pages with visible prose keep their pictures. EXTRACTION_VERSION 13 -> 14 (conflict resolved against 33/34: version comments kept, old-scan migration now accepts current v10-v14 and matches v9-v13 all-scan signatures; matches_old_scan still refuses annotation pages).
+- Integrated with conflict resolution on 25300fb; pytest 386 passed/24 skipped, smoke OK, case 05 OK, gate 9/9 (01, 02, 04, 06, 33, 34, 35, 36, 37).
