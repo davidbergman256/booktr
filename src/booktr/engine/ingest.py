@@ -35,7 +35,8 @@ log = logging.getLogger("booktr.ingest")
 #     shading strips are not exported as illustrations.
 # 17: two-column pages are read column by column; wrapped titles, column
 #     footnotes and alternating running headers are recognised.
-EXTRACTION_VERSION = 17
+# 18: U+2010/soft-hyphen wraps rejoin, ligatures expand, raised folios drop.
+EXTRACTION_VERSION = 18
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.

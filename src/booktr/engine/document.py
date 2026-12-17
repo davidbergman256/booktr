@@ -306,21 +306,53 @@ def _line_text(line: dict, labels: dict[str, str] | None = None) -> str:
         parts.append(char["text"])
         previous = char
         i += 1
-    text = "".join(parts).strip()
+    text = plain_text("".join(parts).strip())
     if labels:
         for label, ident in labels.items():
             text = text.replace(f"[{label}]", f"[[FN:{ident}]]")
     return text
 
 
+# Typographic ligature glyphs (ff fi fl ffi ffl ſt st) are presentation forms;
+# prose for translation, glossary and narration needs the plain letters.
+_LIGATURES = str.maketrans({"\ufb00": "ff", "\ufb01": "fi", "\ufb02": "fl", "\ufb03": "ffi",
+                            "\ufb04": "ffl", "\ufb05": "st", "\ufb06": "st"})
+_WRAP_HYPHENS = ("-", "\u2010")  # ASCII and U+2010 HYPHEN (Quartz/Pages ToUnicode)
+
+
+def plain_text(text: str) -> str:
+    """Expand ligatures; a soft hyphen inside a printed line was a visible hyphen."""
+    return re.sub("\u00ad(?!\\s*$)", "-", text.translate(_LIGATURES))
+
+
+def join_wrapped(text: str, line: str, *, typst_text=False) -> str:
+    """Append the next printed line (or page) of one paragraph.
+
+    A word broken at a line end is rejoined without its hyphen. A compound
+    broken at its own hyphen before a capital ("pre-|Victorian") keeps the
+    hyphen and gets no space.
+    """
+    if not text:
+        return line
+    if not typst_text and text[-1:] in ("\u00ad", *_WRAP_HYPHENS) and text[-2:-1].isalpha() and line[:1].isupper():
+        return text[:-1] + ("-" if text.endswith("\u00ad") else text[-1]) + line
+    # Fraktur double hyphens (U+2E17) rejoin words too; before a capital
+    # they stay a visible compound hyphen.
+    if text.endswith("\u00ad") or (not typst_text and text.endswith((*_WRAP_HYPHENS, "\u2e17"))
+                                    and line[:1].islower()):
+        return text[:-1] + line
+    return text + " " + line
+
+
+def ends_wrapped(text: str) -> bool:
+    """The text stops at a hyphen or soft hyphen right after a letter."""
+    return text.endswith("\u00ad") or (text[-1:] in (*_WRAP_HYPHENS, "\u2e17") and text[-2:-1].isalpha())
+
+
 def _join_lines(lines: list[str], *, typst_text=False) -> str:
     text = ""
     for line in lines:
-        if text.endswith("\u00ad") or (not typst_text and text.endswith(("-", "\u2010", "\u2e17"))
-                                        and line[:1].islower()):
-            text = text[:-1] + line
-        else:
-            text += (" " if text else "") + line
+        text = join_wrapped(text, line, typst_text=typst_text)
     return text
 
 
@@ -713,6 +745,12 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         if re.fullmatch(r"\d{1,4}", text) and (line["top"] < height * .045 or line["bottom"] > height * .95
                                                or (line["size"] <= body_size * 1.1
                                                    and _isolated_folio(body, n, height, leading))):
+            continue
+        # A pocket book's folio can sit higher: the last line on the page,
+        # well clear of the text block, no larger than body type.
+        if (re.fullmatch(r"\d{1,4}", text) and n == len(body) - 1
+                and line["top"] > height * .85 and line["size"] <= body_size * 1.05
+                and (not n or line["top"] - body[n - 1][0]["bottom"] > leading * 1.2)):
             continue
         heading = line["size"] >= body_size * 1.24 and len(text) < 150
         gap = line["baseline"] - previous["baseline"] if previous else leading * 2

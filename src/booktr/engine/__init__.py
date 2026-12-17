@@ -146,8 +146,11 @@ class Engine:
         # Version 16 only changes native two-up landscape sheets.
         # Version 17 only reorders native two-column text, which a scanned
         # book lacks.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17) and any(
-                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10, 11, 12, 13, 14, 15, 16)):
+        # Version 18 rejoins U+2010/soft-hyphen wraps, expands ligatures and
+        # drops raised folios in native text; OCR'd scan pages are unchanged.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18) and any(
+                ingest.matches_old_scan(self, extraction_signature(old))
+                for old in (9, 10, 11, 12, 13, 14, 15, 16, 17)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

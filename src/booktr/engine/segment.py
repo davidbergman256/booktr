@@ -11,7 +11,7 @@ import unicodedata
 from collections import Counter, defaultdict
 
 from ..errors import BookTrError
-from .document import SCHEMA_VERSION
+from .document import SCHEMA_VERSION, ends_wrapped, join_wrapped
 
 log = logging.getLogger("booktr.segment")
 
@@ -269,10 +269,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                     raise BookTrError("bad_pdf", f"Missing original footnote for continuation: {continuation['id']}")
                 previous = note["text"].rstrip()
                 continued = continuation["text"].strip()
-                if previous.endswith("\u00ad") or (previous.endswith("-") and continued[:1].islower()):
-                    note["text"] = previous[:-1] + continued
-                else:
-                    note["text"] = (previous + " " + continued).strip()
+                note["text"] = join_wrapped(previous, continued).strip()
                 source_pages = note.setdefault("source_pages", [note.get("source_page", page_no)])
                 continuation_page = continuation.get("source_page", page_no)
                 if continuation_page not in source_pages:
@@ -325,7 +322,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             previous = current["paragraphs"][target]["text"] if current["paragraphs"] else ""
             # Page turns often fall before a capitalized name (even between
             # "Mr." and its surname). Do not join across a plate or caption.
-            carries = (previous.endswith("\u00ad")
+            carries = (ends_wrapped(previous)
                        or para[:1].islower() and not re.search(r'[.!?:;][”"\u2019]?$', previous)
                        or para[:1].isupper() and re.search(
                            r"\b(?:(?:Mr|Mrs|Ms|Dr|Prof|St|Mme)\.|the|of|from|into|at|with|by|to|in|and|for)$",
@@ -338,9 +335,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                                             for a in images))):
                 # odstavec rozříznutý koncem stránky — pokračování malým písmenem
                 carried = current["paragraphs"][target]
-                carried["text"] = (
-                    previous[:-1] + para if previous.endswith("\u00ad") else previous + " " + para
-                )
+                carried["text"] = join_wrapped(previous, para)
                 carried["source_pages"].append(page_no)
                 # Past a leading figure caption, this page's part sits below the
                 # figure; only the caption may claim the picture's position.
