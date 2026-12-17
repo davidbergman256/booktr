@@ -130,10 +130,13 @@ class Engine:
         # identical; retain that paid work while rebuilding document artifacts.
         # OCR keys are page indexes, so their extraction/model epoch must reset.
         chunk_stages = ["ingest"]
-        # Version 10 changed native image extraction. An all-scan v9 book
-        # has no native illustrations to rebuild. Require the identical PDF,
-        # OCR contract, model and rendered inputs before keeping the OCR.
-        if ingest.EXTRACTION_VERSION == 10 and ingest.matches_old_scan(self, extraction_signature(9)):
+        # Version 10 changed native image extraction; version 11 treats
+        # hidden text layers over pictures as scans. An all-scan v9/v10 book
+        # has neither native illustrations nor a text layer to rebuild.
+        # Require the identical PDF, OCR contract, model and rendered inputs
+        # before keeping the OCR.
+        if ingest.EXTRACTION_VERSION == 11 and any(
+                ingest.matches_old_scan(self, extraction_signature(old)) for old in (9, 10)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

@@ -19,7 +19,7 @@ from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, footnote_id,
                        margin_key, note_tokens, without_running_margins)
 
 log = logging.getLogger("booktr.ingest")
-EXTRACTION_VERSION = 10
+EXTRACTION_VERSION = 11
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -281,6 +281,24 @@ def _original_jpeg(obj, picture):
     except (OSError, ValueError):
         pass
     return None
+
+
+def _hidden_text_layer(page, text_page) -> bool:
+    """Whether nearly all of a page's text is invisible (render mode 3).
+
+    Scanners and OCR tools add such a layer for search. A reader sees only the
+    page picture; the layer may be garbage or misaligned, so it is never prose.
+    """
+    import pypdfium2.raw as raw
+
+    hidden = shown = 0
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_TEXT], max_depth=15):
+        chars = max(0, raw.FPDFTextObj_GetText(obj.raw, text_page.raw, None, 0) // 2 - 1)
+        if raw.FPDFTextObj_GetTextRenderMode(obj.raw) == raw.FPDF_TEXTRENDERMODE_INVISIBLE:
+            hidden += chars
+        else:
+            shown += chars
+    return hidden > 0 and hidden >= .9 * (hidden + shown)
 
 
 def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
@@ -747,9 +765,17 @@ def run(engine):
                 text_page = page.get_textpage()
                 try:
                     text = text_page.get_text_bounded() or ""
+                    hidden_layer = bool(text.strip()) and _hidden_text_layer(page, text_page)
                 finally:
                     text_page.close()
                 assets = _extract_images(page, index + 1, job.dir)
+                if hidden_layer and sum((a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1])
+                                        for a in assets) >= width * height * .25:
+                    # Invisible text over page-sized pictures (one raster, a
+                    # small page on large paper, or tiles) is a searchable
+                    # scan. OCR the visible page; never reprint it as art.
+                    for asset in assets:
+                        asset["role"] = "scan_background"
                 assets.extend(_vector_images(page, index + 1, job.dir, len(assets) + 1,
                                               [a["bbox"] for a in assets]))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
