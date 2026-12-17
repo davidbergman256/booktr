@@ -151,7 +151,10 @@ log = logging.getLogger("booktr.ingest")
 #     footer field over smaller body type) may be up to 1.35x body size.
 # 55: a mirrored (WordArt reflection) copy of a native text run beside its
 #     upright twin is dropped; mirrored text without a twin is kept.
-EXTRACTION_VERSION = 55
+# 56: a decorated (historiated) initial -- a picture or drawing whose
+#     /ActualText or tagged /Alt is the letter -- beside the opening lines of
+#     a paragraph is read as that paragraph's first letter(s), not reprinted.
+EXTRACTION_VERSION = 56
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -2354,6 +2357,169 @@ def with_actual_text(page, chars: list[dict]) -> list[dict]:
     return result
 
 
+def _structure_alt_texts(page) -> dict[int, str]:
+    """Marked-content id -> /Alt (or /ActualText) of the tagged element holding it."""
+    import pypdfium2.raw as raw
+
+    def string(getter, element) -> str:
+        size = getter(element, None, 0)
+        if size <= 2:
+            return ""
+        buffer = ctypes.create_string_buffer(size)
+        getter(element, buffer, size)
+        return buffer.raw[:size].decode("utf-16-le", "replace").rstrip("\x00")
+
+    texts: dict[int, str] = {}
+
+    def walk(element, inherited: str, depth: int) -> None:
+        text = (string(raw.FPDF_StructElement_GetAltText, element)
+                or string(raw.FPDF_StructElement_GetActualText, element) or inherited)
+        if text:
+            for n in range(raw.FPDF_StructElement_GetMarkedContentIdCount(element)):
+                mcid = raw.FPDF_StructElement_GetMarkedContentIdAtIndex(element, n)
+                if mcid >= 0:
+                    texts[mcid] = text
+        if depth < 64:
+            for n in range(raw.FPDF_StructElement_CountChildren(element)):
+                child = raw.FPDF_StructElement_GetChildAtIndex(element, n)
+                if child:
+                    walk(child, text, depth + 1)
+
+    tree = raw.FPDF_StructTree_GetForPage(page.raw)
+    if not tree:
+        return texts
+    try:
+        for n in range(raw.FPDF_StructTree_CountChildren(tree)):
+            element = raw.FPDF_StructTree_GetChildAtIndex(tree, n)
+            if element:
+                walk(element, "", 0)
+    finally:
+        raw.FPDF_StructTree_Close(tree)
+    return texts
+
+
+def _initial_letters(text: str) -> str | None:
+    """The letter(s) a decorated initial stands for: "T", "“T", never a word or label."""
+    text = unicodedata.normalize("NFC", (text or "").strip())
+    if 1 <= len(text) <= 2 and text[-1].isalpha() and not any(c.isspace() or c.isdigit() for c in text):
+        return text
+    return None
+
+
+def _decorated_initials(page) -> list[tuple[str, list[float]]]:
+    """Pictures and drawings that stand for letters: (letters, display box).
+
+    A historiated initial (Gutenberg/library e-books, InDesign, LaTeX
+    lettrine) is artwork of a chapter's first letter; the text layer starts
+    with the rest of the word. The letter is in the picture's /ActualText
+    span or in the /Alt of the tagged /Figure holding it.
+    """
+    import pypdfium2.raw as raw
+
+    groups: dict[tuple, list] = {}
+    for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE, raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING],
+                                max_depth=15):
+        found = _actual_text(obj)
+        if found:
+            key, text = ("span", found[0]), found[1]
+        elif obj.level == 0:  # a form XObject numbers its marked content apart
+            mcid = raw.FPDFPageObj_GetMarkedContentID(obj.raw)
+            if mcid < 0:
+                continue
+            key, text = ("mcid", mcid), None
+        else:
+            continue
+        box = _display_box(page, *_object_bounds(obj))
+        group = groups.setdefault(key, [text, box])
+        group[1] = [min(group[1][0], box[0]), min(group[1][1], box[1]),
+                    max(group[1][2], box[2]), max(group[1][3], box[3])]
+    if not groups:
+        return []
+    alts = _structure_alt_texts(page) if any(kind == "mcid" for kind, _ in groups) else {}
+    initials = []
+    for (kind, ident), (text, box) in groups.items():
+        letters = _initial_letters(alts.get(ident, "") if kind == "mcid" else text)
+        if letters and box[2] > box[0] and box[3] > box[1]:
+            initials.append((letters, box))
+    return initials
+
+
+def _word_counts(pdf) -> Counter:
+    """How often each word (case-folded) occurs in the PDF's text layer."""
+    counts: Counter = Counter()
+    for index in range(len(pdf)):
+        text_page = pdf[index].get_textpage()
+        try:
+            counts.update(re.findall(r"[^\W\d_]+", (text_page.get_text_bounded() or "").casefold()))
+        finally:
+            text_page.close()
+    return counts
+
+
+def _with_decorated_initials(page, chars: list[dict], assets: list[dict], directory: Path,
+                             vocabulary) -> list[dict]:
+    """Read a decorated initial as the first letter(s) of the paragraph beside it.
+
+    Like a glyph drop cap (document._with_drop_caps), the picture sits left
+    of two or more text lines at most half its height, the first of them at
+    its top. Its picture is then text, not an illustration to reprint. A
+    one-letter word ("I", "A") stays a word of its own when the book uses
+    the rest as a word more often than the letters joined.
+    """
+    width, height = page.get_size()
+    for letters, (x0, y0, x1, y1) in _decorated_initials(page):
+        tall, wide = y1 - y0, x1 - x0
+        if not (tall <= height * .3 and wide <= width * .4 and tall <= 3 * wide and wide <= 3 * tall):
+            continue
+        # Assets that are this picture (a raster, or a group of drawings).
+        same = [a for a in assets if a.get("role") == "illustration" and (
+            (a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1]) <= 2 * tall * wide
+            and (min(a["bbox"][2], x1 + 2) - max(a["bbox"][0], x0 - 2))
+            * (min(a["bbox"][3], y1 + 2) - max(a["bbox"][1], y0 - 2))
+            >= .8 * (a["bbox"][2] - a["bbox"][0]) * (a["bbox"][3] - a["bbox"][1]))]
+        if not same:
+            continue  # hidden, covered or decoration: nothing on the page shows it
+        lines: list[list[dict]] = []
+        for char in sorted(chars, key=lambda c: c["x0"]):
+            if (not char.get("text", "").strip() or float(char.get("size") or 0) * 2 > tall
+                    or not y0 <= (char["top"] + char["bottom"]) / 2 <= y1 or char["x0"] < x1 - wide * .2):
+                continue
+            line = next((line for line in lines if abs(line[0]["bottom"] - char["bottom"]) <= 1.8), None)
+            if line is None:
+                lines.append([char])
+            else:
+                line.append(char)
+        reach = x1 + max(tall * .5, 6.0)
+        lines = [line for line in lines if line[0]["x0"] <= reach]
+        if len(lines) < 2:
+            continue
+        first_line = min(lines, key=lambda line: line[0]["top"])
+        if first_line[0]["top"] > y0 + tall * .35:
+            continue
+        first = first_line[0]
+        size = float(first.get("size") or 10)
+        word = ""
+        for previous, char in zip([None] + first_line, first_line):
+            if not char["text"].isalpha() or (previous and char["x0"] - previous["x1"] > size * .15):
+                break
+            word += char["text"]
+        gap = 0.0
+        if len(letters) == 1 and letters.casefold() in ("a", "i", "o") and len(word) > 1:
+            counts = vocabulary()
+            rest, joined = word.casefold(), (letters + word).casefold()
+            if counts.get(rest, 0) - 1 > counts.get(joined, 0):
+                gap = size * .3  # "I had", "A storm": the initial is a word
+        start = float(first["x0"])
+        advance = size * .6 * len(letters)
+        initial = {**first, "text": letters, "x0": start - gap - advance, "x1": start - gap}
+        position = next(n for n, char in enumerate(chars) if char is first)
+        chars = chars[:position] + [initial] + chars[position:]
+        for asset in same:
+            assets.remove(asset)
+            (directory / asset["path"]).unlink(missing_ok=True)
+    return chars
+
+
 def _simple_text(page, text: str, width, height, index, margins, *, narration_only=False):
     """Use PDFium's existing text runs on uncomplicated, single-column pages.
 
@@ -2705,6 +2871,8 @@ def run(engine):
             pdf = pdfium.PdfDocument(data)
             layout_pdf = open_layout_pdf(io.BytesIO(data))
         repeated_margins = _running_margins(pdf)
+        # Read only when a decorated initial may be a one-letter word.
+        vocabulary = functools.cache(lambda: _word_counts(pdf))
         # Without any text layer the PDF is a scan and OCR is the only source
         # of its text, however little of a page its rasters cover.
         scanned_document = not _has_text_layer(pdf)
@@ -2981,6 +3149,13 @@ def run(engine):
                     chars = native_chars if narration_only else without_running_margins(
                         with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
                         height, repeated_margins)
+                    if assets:
+                        # A historiated initial is the paragraph's first letter.
+                        try:
+                            chars = _with_decorated_initials(page, chars, assets, job.dir, vocabulary)
+                        except Exception:  # noqa: BLE001 - a damaged tag tree reads as before
+                            log.warning("Decorated initials unreadable on source page %d", index + 1,
+                                        exc_info=True)
                     if not narration_only:
                         # A diagram's labels stay in its picture, not the prose.
                         # A drawn table grid is no diagram: its cells are text
