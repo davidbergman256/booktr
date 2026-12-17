@@ -1342,8 +1342,39 @@ def is_folio(text: str) -> bool:
     return not re.search(r"(?<![A-Za-z])[IVXLC]+(?![A-Za-z])", text) and bool(re.search(r"\d|[ivxlc]", text))
 
 
+_ROMAN_RE = re.compile(r"(?=[ivxlc])c{0,3}(?:xc|xl|l?x{0,3})(?:ix|iv|v?i{0,3})")
+# A lowercase roman folio at either end of a front-matter running head
+# ("viii   PREFACE", "PREFACE   ix"), letterspaced or not ("x i i").
+_ROMAN_END = re.compile(r"^[ivxlc](?: ?[ivxlc])*(?= \S)|(?<=\S )[ivxlc](?: ?[ivxlc])*$")
+
+
+def folio_number(text: str) -> int | None:
+    """The value of a bare arabic or lowercase roman folio ("12", "xiv", "x i v")."""
+    text = text.strip()
+    if re.fullmatch(r"\d{1,4}", text):
+        return int(text)
+    text = text.replace(" ", "")
+    if not _ROMAN_RE.fullmatch(text):
+        return None
+    values = [{"i": 1, "v": 5, "x": 10, "l": 50, "c": 100}[c] for c in text]
+    return sum(-v if v < w else v for v, w in zip(values, values[1:] + [0]))
+
+
+def head_folio(text: str) -> int | None:
+    """The folio printed at either end of a running head ("12 TITLE", "PREFACE ix")."""
+    text = re.sub(r"\s+", " ", text.strip())
+    match = re.fullmatch(r"(\d{1,4}) (?=\S*[^\W\d])\S.*|\S.*?[^\W\d]\S* (\d{1,4})", text)
+    if match:
+        return int(match[1] or match[2])
+    match = _ROMAN_END.search(text)
+    rest = text[:match.start()] + text[match.end():] if match else ""
+    return folio_number(match[0]) if match and re.search(r"[^\W\d]{2}", rest) else None
+
+
 def margin_key(text: str) -> str:
-    key = re.sub(r"\d+", "#", re.sub(r"\s+", " ", text.strip())).casefold()
+    text = re.sub(r"\s+", " ", text.strip())
+    text = _ROMAN_END.sub(lambda m: "#" if _ROMAN_RE.fullmatch(m[0].replace(" ", "")) else m[0], text)
+    key = re.sub(r"\d+", "#", text).casefold()
     # Facing pages print the folio at alternating ends of the same header.
     return re.sub(r"^# (?=.*\D)|(?<=\D) #$", "", key)
 
@@ -2804,6 +2835,18 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         # to a character short of the edge.
         return right is not None and line["x1"] >= right - body_size
 
+    wrapped_ends: list[tuple] = []  # (column, x1) of lines a paragraph wrapped after
+
+    def ends_full(line):
+        """Whether the page's last line may stop short only for want of room.
+
+        Ragged-right text wraps lines well short of the edge; a last line
+        that stops no shorter than most wrapped lines did may go on overleaf.
+        """
+        right = right_edges.get(line.get("column"), page_right)
+        slack = sorted(right - x1 for column, x1 in wrapped_ends if column == line.get("column")) if right else []
+        return full(line) or len(slack) >= 6 and right - line["x1"] <= slack[int(len(slack) * .9)]
+
     column_sizes = {}  # the type size of each column's text
     for column in {line.get("column") for line, _ in body}:
         counts = Counter(round(float(c["size"]), 1) for line, _ in body if line.get("column") == column
@@ -2947,6 +2990,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 blocks[-1]["continued"] = True
             current = len(blocks) - 1
         else:
+            if not heading and abs(previous["size"] - body_size) < body_size * .1:
+                wrapped_ends.append((previous.get("column"), previous["x1"]))
             block = blocks[current]
             block.pop("continued", None)  # only a cue alone repeats the speaker
             if (typst_text and text.startswith("—")
@@ -2995,7 +3040,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         result["more"] = True  # the last speech goes on overleaf
     if parallel:
         result["parallel"] = True  # two languages side by side, one per column
-    if last_prose is not None and full(last_prose) and blocks and blocks[-1]["type"] == "paragraph":
+    if last_prose is not None and ends_full(last_prose) and blocks and blocks[-1]["type"] == "paragraph":
         # The page stops in a full line: a paragraph or a token may go on.
         result["ends_full"] = True
         result["ends_run"] = " " not in previous_text.strip()

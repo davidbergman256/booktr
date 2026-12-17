@@ -21,7 +21,7 @@ from pathlib import Path
 from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _SPACING_ACCENTS, _join_lines, _lines, extract_layout,
-                       extract_oriented_layout, footnote_id, margin_key, note_tokens, spread_gutter, text_orientation,
+                       extract_oriented_layout, folio_number, footnote_id, head_folio, margin_key, note_tokens, spread_gutter, text_orientation,
                        to_text_frame, undecodable_share, vertical_writing, without_running_margins)
 from .decrypt import CRYPT_FILTER, decrypted_copy
 from .fontsubst import open_layout_pdf
@@ -196,7 +196,11 @@ log = logging.getLogger("booktr.ingest")
 #     short (PDFium's repair dropped them) and flags each damaged page.
 # 69: a short recto running head (the current chapter title) that sits in
 #     the header slot of a recurring verso head is dropped as furniture.
-EXTRACTION_VERSION = 69
+# 70: front-matter running heads with a lowercase roman folio ("viii
+#     PREFACE", letterspaced "x i i") are page furniture like arabic ones,
+#     and a ragged-right page's last line counts as full when it stops no
+#     shorter than the page's wrapped lines (a flush-left next page goes on).
+EXTRACTION_VERSION = 70
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -383,12 +387,13 @@ def _running_margins(pdf) -> set[str]:
                     if region == "footer" and re.match(r"^\s*(?:\d{1,3}|[*†‡§‖¶]+)[.)]?\s*\D", line):
                         continue  # repeated short author notes are still notes
                     seen.add(key)
-                    folio = re.fullmatch(r"\s*(\d{1,4})\s+(?=\S*[^\W\d])\S.*?|\s*\S.*?[^\W\d]\S*\s+(\d{1,4})\s*",
-                                         line)
-                    if folio and len(key) <= 60 and len(key.split()) <= 10:
-                        headed.append((index, int(folio[1] or folio[2]), key))
-                for number in re.findall(r"^\s*(\d{1,4})\s*$", text, re.M):
-                    folios.setdefault(index, set()).add(int(number))
+                    # Front matter is paged in lowercase roman ("viii PREFACE").
+                    folio = head_folio(line)
+                    if folio is not None and len(key) <= 60 and len(key.split()) <= 10:
+                        headed.append((index, folio, key))
+                for line in text.splitlines():
+                    if (number := folio_number(line)) is not None:
+                        folios.setdefault(index, set()).add(number)
             counts.update(seen)
         finally:
             text_page.close()

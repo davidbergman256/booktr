@@ -426,6 +426,24 @@ def _fold_title_leaf(chapters: list[dict], title: str, images: list[dict], cover
     return folded
 
 
+def _flush_right(block: dict, blocks: list[dict]) -> bool:
+    """A body-size capitals line set against the right margin: a signature.
+
+    "ROBERT HALLORAN" closing a preface (or an attribution under a quote) is
+    a line of that section, not a chapter title. Headings are centred or
+    flush left; a chapter label ("CHAPTER IV") stays a heading wherever it is.
+    """
+    text = block.get("text", "").strip()
+    box = block.get("bbox")
+    if block.get("type") != "paragraph" or not box or text.startswith("#") or _CHAPTER_RE.match(text):
+        return False
+    boxes = [b["bbox"] for b in blocks if b.get("bbox") and b.get("type") in ("paragraph", "heading")]
+    left, right = min(b[0] for b in boxes), max(b[2] for b in boxes)
+    if right - left <= (box[2] - box[0]) * 1.5:
+        return False  # nothing wider on the page to measure the line against
+    return box[0] > (left + right) / 2 and box[2] >= right - (right - left) * .1
+
+
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
     """Postaví book.json: kapitoly a odstavce se stabilními ID."""
     chapters: list[dict] = []
@@ -511,7 +529,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             verse = block.get("verse")
             # A verse line in capitals ("NOTHING ELSE TO DECLARE") is no heading.
             # A pull quote or margin note in capitals is no chapter title either.
-            if block.get("type") == "heading" or (not verse and not block.get("aside") and looks_like_heading(para)):
+            if block.get("type") == "heading" or (not verse and not block.get("aside") and looks_like_heading(para)
+                                                  and not _flush_right(block, blocks)):
                 new_chapter(para)
                 current["source_page"] = page_no
                 current["bbox"] = block.get("bbox")
