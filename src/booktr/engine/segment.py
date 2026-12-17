@@ -300,6 +300,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
     cover = None
     warnings: list[str] = []
     floats: set[int] = set()  # id() of full-width captions/footers on column pages
+    more = False  # the previous page's last speech goes on overleaf ("(MORE)")
 
     def new_chapter(heading: str):
         nonlocal current
@@ -343,12 +344,15 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             blocks = [{"type": "paragraph", "text": p} for p in split_paragraphs(page)]
         first_in_page = True
         floated = False
+        resumed, more = more, isinstance(page, dict) and bool(page.get("more"))
         for block in blocks:
             if block.get("type") not in ("paragraph", "heading"):
                 continue
             para = block.get("text", "").strip()
             if not para:
                 continue
+            if resumed and first_in_page and block.get("continued"):
+                continue  # "NAME (CONT'D)" repeats the speaker of the speech it resumes
             if block.get("type") == "heading" or looks_like_heading(para):
                 new_chapter(para)
                 current["source_page"] = page_no

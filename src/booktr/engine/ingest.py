@@ -101,7 +101,12 @@ log = logging.getLogger("booktr.ingest")
 #     a visible licence stamp, a pasted screenshot of paragraphs) on a page
 #     with native text is OCR'd with the native text as hint, not reprinted
 #     as an English picture or dropped as decoration.
-EXTRACTION_VERSION = 39
+# 40: a line that ended although the next word would have fitted ends its
+#     block (character cues, address lines); side-by-side dual dialogue is
+#     read one speech after the other; screenplay pagination ((MORE),
+#     CONTINUED, "N.", NAME (CONT'D) after (MORE)) and margin revision
+#     asterisks are dropped.
+EXTRACTION_VERSION = 40
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1

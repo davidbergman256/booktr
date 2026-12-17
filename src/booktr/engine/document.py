@@ -287,6 +287,100 @@ def _cell_gaps(row: list[tuple[float, float]], x: float, strip: float, body_size
     return False
 
 
+def _margin_marks(lines: list[dict], width: float) -> set[int]:
+    """Revision asterisks set apart in the right margin of a shooting script.
+
+    The mark shares the changed line's baseline, far right of its text; read
+    as part of the line it lands mid-sentence once wrapped lines are joined.
+    Returns the ids of the mark glyphs (and of spaces around them).
+    """
+    marks: set[int] = set()
+    for line in lines:
+        visible = sorted((c for c in line["chars"] if c["text"].strip()), key=lambda c: c["x0"])
+        tail = len(visible)
+        while tail and visible[tail - 1]["text"] == "*":
+            tail -= 1
+        if tail == len(visible) or len(visible) - tail > 2 or visible[tail]["x0"] < width * .8:
+            continue
+        if tail and visible[tail]["x0"] - visible[tail - 1]["x1"] < line["size"] * 3:
+            continue
+        reach = visible[tail - 1]["x1"] if tail else float("-inf")
+        marks.update(id(c) for c in visible[tail:])
+        marks.update(id(c) for c in line["chars"] if c["x0"] >= reach - .1 and not c["text"].strip())
+    return marks
+
+
+def _side_by_side(lines: list[dict]) -> list[dict]:
+    """Read two texts printed side by side on a single-column page whole.
+
+    A screenplay's dual dialogue sets two speeches next to each other under
+    their character cues; read across, the rows interleave both speeches.
+    A run of consecutive lines that opens with two upper-case cues and whose
+    rows hold running text on both sides of one shared clear strip is read
+    as the left text, then the right one. A table (figures, short labels
+    beside their values) does not fill both sides with words.
+    """
+    def parts(line):
+        """Visible glyph runs of a line, split at gaps of two ems or more."""
+        runs: list[list[dict]] = []
+        for char in sorted((c for c in line["chars"] if c["text"].strip()), key=lambda c: c["x0"]):
+            if runs and char["x0"] - max(c["x1"] for c in runs[-1]) < line["size"] * 2:
+                runs[-1].append(char)
+            else:
+                runs.append([char])
+        return runs
+
+    def words(line, chars):
+        return len(_line_text({**line, "chars": chars}).split())
+
+    result: list[dict] = []
+    n = 0
+    while n < len(lines):
+        first = parts(lines[n])
+        texts = [_line_text({**lines[n], "chars": run}) for run in first]
+        if not (len(first) == 2 and all(re.fullmatch(r"[A-Z][A-Z0-9 .'’()\-]{0,40}", t) for t in texts)):
+            result.append(lines[n])
+            n += 1
+            continue
+        strip = [max(c["x1"] for c in first[0]), min(c["x0"] for c in first[1])]
+        rows, end = [first], n + 1
+        while end < len(lines):
+            line, previous = lines[end], lines[end - 1]
+            if not 0 < line["baseline"] - previous["baseline"] <= line["size"] * 1.6:
+                break
+            runs = parts(line)
+            if len(runs) == 2:
+                low, high = max(strip[0], max(c["x1"] for c in runs[0])), min(strip[1], min(c["x0"] for c in runs[1]))
+                if high - low < line["size"]:
+                    break
+                strip = [low, high]
+            elif not (len(runs) == 1 and len(rows) >= 3
+                      and (max(c["x1"] for c in runs[0]) <= strip[0] or min(c["x0"] for c in runs[0]) >= strip[1])):
+                break
+            rows.append(runs)
+            end += 1
+        sides = [[(line, [c for run in runs for c in run if (c["x0"] < strip[0]) == (side == 0)])
+                  for line, runs in zip(lines[n + 1:end], rows[1:])] for side in (0, 1)]
+        filled = [[(line, chars) for line, chars in side if chars] for side in sides]
+        if not (len(rows) >= 3 and all(len(side) >= 2 and sum(words(*row) for row in side) >= 3 * len(side)
+                                       for side in filled)):
+            result.append(lines[n])
+            n += 1
+            continue
+        middle = sum(strip) / 2
+        for side in (0, 1):
+            opening = True
+            for line in lines[n:end]:
+                chars = [c for c in line["chars"] if ((c["x0"] + c["x1"]) / 2 < middle) == (side == 0)
+                         and not (c["x1"] > strip[0] and c["x0"] < strip[1] and not c["text"].strip())]
+                if any(c["text"].strip() for c in chars):
+                    # The right-hand text starts a block of its own.
+                    result.append({**_sub_line(line, chars), "restart": bool(side and opening)})
+                    opening = False
+        n = end
+    return result
+
+
 def _column_lines(chars: list[dict], width: float,
                   body_size: float) -> tuple[list[dict], tuple[float, float] | None]:
     """Build lines in reading order, column by column on two-column pages.
@@ -295,9 +389,13 @@ def _column_lines(chars: list[dict], width: float,
     bands; within each band the left column is read before the right one.
     """
     lines = _lines(chars)
+    marks = _margin_marks(lines, width)
+    if marks:
+        chars = [char for char in chars if id(char) not in marks]
+        lines = _lines(chars)
     gutter = _column_gutter(lines, width, body_size)
     if gutter is None:
-        return lines, None
+        return _side_by_side(lines), None
     spanning, left, right = [], [], []
     for line in lines:
         if any(c["text"].strip() and c["x0"] < gutter[1] and c["x1"] > gutter[0] for c in line["chars"]):
@@ -771,6 +869,17 @@ _FOLIO_RE = re.compile(
 )
 
 
+# Screenplay pagination. "(MORE)" under a speech and "(CONTINUED)" under a
+# scene end a page; "CONTINUED:" (between scene numbers) and the speaker's
+# "NAME (CONT'D)" open the next one, whose top margin may hold the page
+# number as "12.".
+_PAGE_END_FURNITURE = re.compile(r"\((?:MORE|CONTINUED)\)|CONTINUED")
+_PAGE_TOP_FURNITURE = re.compile(r"(?:[A-Z]?\d{1,4}[A-Z]?\s+)?(?:\(CONTINUED\)|CONTINUED:?)(?:\s*\(\d{1,3}\))?"
+                                 r"(?:\s+[A-Z]?\d{1,4}[A-Z]?)?")
+_CONTINUED_CUE = re.compile(r"[A-Z][A-Z0-9 .'’-]*(?:\([A-Z0-9 .'’]+\)\s*)*\(CONT['’]?D\)")
+_SCRIPT_FOLIO = re.compile(r"\d{1,4}\.")
+
+
 def is_folio(text: str) -> bool:
     """Whether a line holds nothing but a page number (page furniture)."""
     text = re.sub(r"\s+", " ", text.strip())
@@ -1108,6 +1217,108 @@ def _table_rows(body: list[tuple[dict, str]]) -> set[int]:
         if len(run) >= 3:
             rows.update(run)
     return rows
+
+
+def _page_furniture(body: list[tuple[dict, str]]) -> tuple[set[int], bool, int | None]:
+    """Screenplay pagination lines at the end and the top of a page.
+
+    Returns the lines to drop, whether a speech goes on overleaf ("(MORE)")
+    and the line of a "NAME (CONT'D)" cue opening the page: when the speech
+    resumes there, the cue only repeats who is speaking.
+    """
+    texts = [re.sub(r"\s+", " ", text.strip()) for _, text in body]
+    drop: set[int] = set()
+    more = False
+    for n in range(len(body) - 1, max(len(body) - 4, -1), -1):
+        if _PAGE_END_FURNITURE.fullmatch(texts[n]):
+            drop.add(n)
+            more = more or texts[n] == "(MORE)"
+        elif not is_folio(texts[n]):
+            break
+    n = 0
+    while n < min(len(body), 3) and (_PAGE_TOP_FURNITURE.fullmatch(texts[n]) or is_folio(texts[n])
+                                     or _SCRIPT_FOLIO.fullmatch(texts[n])):
+        if _PAGE_TOP_FURNITURE.fullmatch(texts[n]):
+            drop.add(n)
+        n += 1
+    cue = n if n < len(body) and n not in drop and _CONTINUED_CUE.fullmatch(texts[n]) else None
+    return drop, more, cue
+
+
+def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> set[int]:
+    """Lines that open a block although they follow at normal leading.
+
+    A line breaker ends a line only when the next word does not fit the
+    measure. When the first word of the next line would have fitted after
+    the previous line, within the measure of the lines set like them, the
+    previous line ended on purpose: a screenplay's character cue above its
+    speech, a line of an address, a verse. A run of short lines that mostly
+    end that way, or that each start a new phrase on a page without any line
+    of running text (a title page's contact block), is read line by line.
+    """
+    lines = [line for line, _ in body]
+
+    def contiguous(a, b):
+        return (0 < b["baseline"] - a["baseline"] <= leading * 1.4
+                and abs(a["size"] - b["size"]) < a["size"] * .1)
+
+    def same_edge(a, b):
+        return abs(a["x0"] - b["x0"]) < a["size"]
+
+    breaks, eligible = set(), set()
+    left = min((line["x0"] for line in lines), default=0)
+    sparse = all(line["x1"] - line["x0"] < (width - 2 * left) * .65 for line in lines)
+    for n in range(1, len(lines)):
+        previous, line = lines[n - 1], lines[n]
+        text = body[n][1].lstrip()
+        if not contiguous(previous, line) or line.get("logical") or previous.get("logical") or not text:
+            continue
+        letters = [c for c in body[n - 1][1] if c.isalpha()]
+        if (len(letters) >= 2 and all(c.isupper() for c in letters)
+                and previous["x0"] - line["x0"] >= previous["size"] * 3):
+            # An upper-case label set well right of the text below it: the
+            # speaker's name above a speech.
+            breaks.add(n)
+            continue
+        if text[:1].islower() or body[n - 1][1].rstrip().endswith(("-", "\u00ad", "\u2010", "\u2011")):
+            continue
+        eligible.add(n)
+        first = []
+        for char in line["chars"]:
+            if char["text"].isspace() or (first and char["x0"] - first[-1]["x1"] > line["size"] * .2):
+                break
+            first.append(char)
+        if not first:
+            continue
+        room = first[-1]["x1"] - first[0]["x0"] + previous["size"] * .3
+        if len(first[0]["text"]) > 1:  # a whole PDFium text line: share its width
+            run = first[0]["text"]
+            room = (first[0]["x1"] - first[0]["x0"]) * len(run.split()[0]) / len(run) + previous["size"] * .3
+        group = [previous, line]
+        k = n - 1
+        while k > 0 and contiguous(lines[k - 1], lines[k]) and same_edge(lines[k - 1], previous):
+            k -= 1
+            group.append(lines[k])
+        k = n
+        while k + 1 < len(lines) and contiguous(lines[k], lines[k + 1]) and same_edge(lines[k + 1], line):
+            k += 1
+            group.append(lines[k])
+        slack = previous["size"] * .1
+        if (previous["x1"] + room < max(member["x1"] for member in group) - slack
+                and previous["x1"] - previous["x0"] + room < max(m["x1"] - m["x0"] for m in group) - slack):
+            breaks.add(n)
+    start = 0
+    while start < len(lines):
+        end = start + 1
+        while end < len(lines) and contiguous(lines[end - 1], lines[end]) and same_edge(lines[end], lines[start]):
+            end += 1
+        pairs = range(start + 1, end)
+        if (end - start >= 3 and all(len(body[k][1].split()) <= 6 for k in range(start, end))
+                and (sum(k in breaks for k in pairs) >= max(2, len(pairs) / 2)
+                     or sparse and all(k in eligible for k in pairs))):
+            breaks.update(k for k in pairs if k in eligible)
+        start = end
+    return breaks
 
 
 def _isolated_folio(body: list[tuple[dict, str]], n: int, height: float, leading: float) -> bool:
@@ -1550,6 +1761,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     frame = max([width * .7, *(line["x1"] - line["x0"] for line, _ in body)])
     insets = _inset_blocks(body, margins, right_edges, body_size, leading)
     table_rows = _table_rows(body)
+    furniture, more, continued_cue = _page_furniture(body)
+    hard_breaks = _hard_breaks(body, leading, width)
     blocks: list[dict] = []
     previous = previous_text = None
     previous_inset = None
@@ -1558,10 +1771,14 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     frozen: set[int] = set()  # blocks whose bbox stays on their first column
     column_line = column_block = None  # last line of column text and its block
     for n, (line, text) in enumerate(body):
+        if n in furniture:
+            continue
         # Only isolated page numbers in the outer margin are safe to drop.
         if is_folio(text) and (line["top"] < height * .045 or line["bottom"] > height * .95
                                                or (line["size"] <= body_size * 1.1
                                                    and _isolated_folio(body, n, height, leading))):
+            continue
+        if _SCRIPT_FOLIO.fullmatch(text.strip()) and (line["top"] < height * .045 or line["bottom"] > height * .95):
             continue
         # A pocket book's folio can sit higher: the last line on the page,
         # well clear of the text block, no larger than body type.
@@ -1628,7 +1845,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 or resized or boundary or line.get("display") or previous.get("display")
                 # A table row is a line of its own; so is the line after the
                 # table unless it continues a wrapped cell in lower case.
-                or n in table_rows or (n - 1 in table_rows and not text[:1].islower()))
+                or n in table_rows or (n - 1 in table_rows and not text[:1].islower())
+                # A line that ended although the next word would have fitted.
+                or n in hard_breaks or line.get("restart"))
         if new:
             if not heading:
                 if not blocks:
@@ -1639,9 +1858,12 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                            "bbox": [line["x0"], line["top"], line["x1"], line["bottom"]]})
             if floating:
                 blocks[-1]["float"] = True
+            if n == continued_cue:
+                blocks[-1]["continued"] = True
             current = len(blocks) - 1
         else:
             block = blocks[current]
+            block.pop("continued", None)  # only a cue alone repeats the speaker
             if (typst_text and text.startswith("—")
                     and not previous["chars"][-1]["text"].isspace()):
                 block["text"] += text
@@ -1664,6 +1886,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     external = sorted({annotation["note_id"] for annotation in annotations or [] if annotation.get("note_id")})
     result = {"blocks": blocks, "footnotes": footnotes, "text": text, "warnings": warnings,
               "footnote_continuations": continuations, "external_footnotes": external}
+    if more:
+        result["more"] = True  # the last speech goes on overleaf
     if spread_part:
         # An unindented opening line on a page that indents its paragraphs
         # continues the paragraph from the facing book page.
