@@ -33,6 +33,17 @@ def atomic_write_text(path: Path, text: str) -> None:
         tmp.unlink(missing_ok=True)
 
 
+PDF_HEADER_WINDOW = 64 * 1024
+
+
+def _pdf_header_offset(head: bytes) -> int:
+    """Offset of the %PDF- header after leading junk, or 0 when there is none."""
+    offset = head.find(b'%PDF-')
+    if offset <= 0 or not head[offset + 5:offset + 6].isdigit():
+        return 0
+    return offset
+
+
 class Job:
     """Jedna kniha = jedna úloha s vlastním adresářem artefaktů."""
 
@@ -54,20 +65,37 @@ class Job:
 
     @classmethod
     def _from_source(cls, source_path: Path, filename: str, base_dir: Path, prefix: str = '') -> "Job":
+        # Bytes before the %PDF- header (a server warning or MIME header saved
+        # into a download) are not part of the PDF; PDFium only looks for the
+        # header in the first 1 KB, so the job keeps the PDF without them.
+        # Its folder stays named by the file as the user chose it.
+        whole, copied = hashlib.sha1(), hashlib.sha1()
         with source_path.open('rb') as stream:
-            digest = hashlib.file_digest(stream, 'sha1').hexdigest()
+            head = stream.read(PDF_HEADER_WINDOW)
+            offset = _pdf_header_offset(head) if filename == 'source.pdf' else 0
+            whole.update(head)
+            copied.update(head[offset:])
+            for chunk in iter(lambda: stream.read(1 << 20), b''):
+                whole.update(chunk)
+                copied.update(chunk)
+        digest, expected = whole.hexdigest(), copied.hexdigest()
         job = cls(base_dir / f'{prefix}{digest}')
         destination = job.dir / filename
         copied_digest = None
         if destination.exists():
             with destination.open('rb') as stream:
                 copied_digest = hashlib.file_digest(stream, 'sha1').hexdigest()
-        if copied_digest != digest:
+        if copied_digest != expected:
             temporary = job.dir / f'.source-{uuid.uuid4().hex}.tmp'
             try:
-                shutil.copyfile(source_path, temporary)
+                if offset:
+                    with source_path.open('rb') as source, temporary.open('wb') as target:
+                        source.seek(offset)
+                        shutil.copyfileobj(source, target, 1 << 20)
+                else:
+                    shutil.copyfile(source_path, temporary)
                 with temporary.open('rb') as stream:
-                    if hashlib.file_digest(stream, 'sha1').hexdigest() != digest:
+                    if hashlib.file_digest(stream, 'sha1').hexdigest() != expected:
                         raise OSError('Source changed while copying')
                 os.replace(temporary, destination)
             finally:
