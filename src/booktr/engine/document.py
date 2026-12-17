@@ -69,7 +69,9 @@ def without_overprints(chars: list[dict]) -> list[dict]:
                     dy = abs(float(char["bottom"]) - float(other["bottom"]))
                     if dy > size * .3:
                         continue
-                    if dx < width * .6 if dy < .5 else dx < width:
+                    # Accents of neighbouring letters (Šť) stand one
+                    # letter apart at differing heights: no shadow.
+                    if dx < width * .6 if dy < .5 or text in _SPACING_ACCENTS else dx < width:
                         duplicate = True
                         break
                 if duplicate:
@@ -154,10 +156,16 @@ def _lines(chars: list[dict], *, ltr_base: bool = False, near: bool = False) -> 
     # Glyphs sharing an x0 (zero-advance joiners and marks) keep their
     # content-stream order, so emoji ZWJ sequences stay intact.
     order = {id(char): n for n, char in enumerate(chars)}
-    for char in sorted(chars, key=lambda c: (-float(c["size"]), c["top"], c["x0"])):
+    # Spacing accents go last: placed by their letters, a háček raised over
+    # an ascender (ď, ť, ľ) never starts a line of accents of its own.
+    for char in sorted(chars, key=lambda c: (c.get("text") in _SPACING_ACCENTS, -float(c["size"]), c["top"], c["x0"])):
         if not char.get("text") or char["text"] in ("\r", "\n", "\t"):
             continue
         size = float(char["size"])
+        if char["text"] in _SPACING_ACCENTS and (line := _accented_line(char, lines)):
+            line["chars"].append(char)
+            line["top"] = min(line["top"], char["top"])
+            continue
         matches = [line for line in lines if (
             abs(char["bottom"] - line["baseline"]) <= max(1.8, size * 0.22)
             or (size < line["size"] * .85
@@ -182,6 +190,14 @@ def _lines(chars: list[dict], *, ltr_base: bool = False, near: bool = False) -> 
     lines = [part for line in lines for part in _split_mark_tiers(line)]
     for line in lines:
         line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: (c["x0"], order[id(c)])))
+    # Accents left hovering over a line without a letter are no text: as a
+    # line of their own they would split the paragraph below them.
+    lines = [line for line in lines if not (
+        all(c["text"] in _SPACING_ACCENTS or not c["text"].strip() for c in line["chars"])
+        and any(c["text"] in _SPACING_ACCENTS for c in line["chars"])
+        and any(0 < other["baseline"] - line["baseline"] <= .75 * max(line["size"], other["size"])
+                for other in lines if other is not line))]
+    for line in lines:
         line["x0"] = min(c["x0"] for c in line["chars"])
         line["x1"] = max(c["x1"] for c in line["chars"])
         _rebase_big_operators(line)
@@ -191,6 +207,32 @@ def _lines(chars: list[dict], *, ltr_base: bool = False, near: bool = False) -> 
         if logical is not line["chars"]:
             line["chars"], line["logical"] = logical, True
     return lines
+
+
+def _accented_line(accent: dict, lines: list[dict]) -> dict | None:
+    """The line of the letter a spacing accent is drawn over, if any.
+
+    TeX's \\accent raises the accent by the letter's height above the
+    x-height, so over an ascender or a capital (ď, ť, Ž) it can stand
+    further above the baseline than grouping tolerates. Centred over the
+    letter and raised less than half an em, it belongs to that letter.
+    """
+    size = max(float(accent["size"]), .1)
+    center = (float(accent["x0"]) + float(accent["x1"])) / 2
+    width = max(float(accent["x1"]) - float(accent["x0"]), .1)
+    for line in lines:
+        rise = line["baseline"] - float(accent["bottom"])
+        if not 0 <= rise <= .5 * max(size, line["size"]):
+            continue
+        for base in line["chars"]:
+            text = base.get("text", "")
+            overlap = min(float(base["x1"]), float(accent["x1"])) - max(float(base["x0"]), float(accent["x0"]))
+            if (len(text) == 1 and text.isalpha() and text not in _SPACING_ACCENTS
+                    and .6 <= size / max(float(base["size"]), .1) <= 1.6
+                    and float(base["x0"]) < center < float(base["x1"]) and overlap >= width * .5
+                    and float(accent["bottom"]) <= float(base["bottom"])):
+                return line
+    return None
 
 
 def _split_mark_tiers(line: dict) -> list[dict]:

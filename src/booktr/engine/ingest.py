@@ -166,7 +166,10 @@ log = logging.getLogger("booktr.ingest")
 # 60: a CID TrueType font whose /ToUnicode maps glyph ids to themselves (or
 #     that has no Unicode reading and only a symbol cmap) is read through
 #     its embedded cmap instead of as glyph-id text or OCR.
-EXTRACTION_VERSION = 60
+# 61: TeX spacing accents raised over ascenders and capitals (ď ť ľ Ž)
+#     compose with their letters instead of forming a line of accents,
+#     and neighbouring accents (Šť) are not read as a drop shadow.
+EXTRACTION_VERSION = 61
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
