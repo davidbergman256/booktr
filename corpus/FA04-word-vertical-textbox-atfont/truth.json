@@ -1,0 +1,25 @@
+{
+ "english": [
+  "Reading the Vertical Page",
+  "A Practical Guide to Japanese Typography for English Readers",
+  "Helen M. Carver",
+  "Chapter 3. Numbers and Names in Vertical Text",
+  "Japanese can be written in horizontal lines or in vertical columns. Newspapers, novels and most magazines still prefer columns, which are read from the top of the page downwards, beginning with the column on the far right and moving to the left.",
+  "The text box at the right of this page reproduces a short passage from a guidebook. Notice how the characters stand upright while the column itself runs down the page. Read it from right to left before you go on.",
+  "Two things in the passage deserve attention. The first is the year and the dates. A number of two digits is squeezed into the width of a single character and set upright, so that it reads across the column. Typographers call this tate-chu-yoko, horizontal within vertical.",
+  "The second is the English name of the tower and the height in metres. Longer numbers and words in the Latin alphabet are usually turned on their side, so the reader has to tilt the head to the right to read them. Word processors do this automatically when a vertical font is chosen.",
+  "Older Japanese software marked such vertical fonts with an at sign in front of the name, and the convention survives in Windows to this day. When you open the font menu you will see each Japanese typeface listed twice, once with the at sign and once without.",
+  "Box 3.1. A guidebook passage set in a vertical text box.",
+  "Signs, Menus and Timetables",
+  "Outside the printed book, vertical type is everywhere in Japan. Shop signs, restaurant menus and the timetables at small railway stations are often set in columns, and they mix Japanese with Latin letters and Arabic numerals in exactly the way described in the previous section.",
+  "The sign reproduced at the right comes from a small coffee shop near a station. The opening hours use upright two-digit numbers, while the words for wireless internet are turned on their side because they are written in the Latin alphabet.",
+  "When you meet a sign like this, read each column from the top, then move one column to the left. Do not be distracted by the turned words; they belong to the column in which they stand and are read in the same downward direction as the characters around them.",
+  "With a little practice the eye learns to follow the columns without effort, and the mixture of scripts stops looking strange. In the next chapter we turn to punctuation, which behaves differently again.",
+  "Tip: turn the book a quarter turn to the left to read the Latin words in a vertical sign."
+ ],
+ "cjk": [
+  "縦書きの手引き第2版",
+  "東京タワーは昭和33年に完成した。正式名称は「Tokyo Tower」ではなく日本電波塔で、高さは333メートル。開業は12月23日である。",
+  "珈琲CAFEみどり営業時間　午前10時から午後21時までWi-Fi無料・カード可"
+ ]
+}

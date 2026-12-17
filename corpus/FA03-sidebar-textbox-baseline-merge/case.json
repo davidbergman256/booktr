@@ -1,0 +1,1 @@
+{"pdf": "quote.pdf", "truth": "truth_quote.json", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300}

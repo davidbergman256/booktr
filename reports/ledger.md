@@ -371,3 +371,17 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Behaviour: groups with /Usage /View /ViewState OFF are hidden (ViewState ON re-shows a /D-OFF group only when a View /AS entry names it); visibility records SHA-256 keys of encoded image streams painted hidden vs shown (hidden /OC XObjects are now interpreted as hidden content), hidden_pictures() feeds _extract_images(hidden=...) so pictures painted only in hidden layers are not assets; EXTRACTION_VERSION 49.
 - Integration: conflicted with 31-monster-paragraph on EXTRACTION_VERSION (both used 48) -> now 49; all-scan migration accepts v10–v49 and matches old v9–v48. Rest auto-merged.
 - Validated tip eaf234e: pytest 573 passed/24 skipped, smoke OK, case FB02 OK, gate 59/59.
+
+## FB03-covered-fake-redaction — 1e2e463c73ca4e0d0a42b02d309cfdd234d05907 (cherry-pick of 9685b78)
+- Root cause: visibility._visible_layout only occluded glyphs under axis-aligned filled rectangles (_rectangular accepted m/l/h segments only, judged per subpath) and Square comments, so text under Word rounded rectangles/Bezier fills, thick strokes (line shapes, pens), opaque pictures painted after the text (render_image never occluded) and Ink/Stamp comment appearances leaked into the book; the covered names/paragraph were translated, a sticky-note shape's text was interleaved into the paragraph under it, and the bars/note were reprinted as illustrations.
+- Files: src/booktr/engine/visibility.py, ingest.py, __init__.py, tests/test_covered_text.py
+- Behaviour: glyphs mostly (>=60% of a 3x3 grid) inside any opaque filled path (curves flattened, nonzero/even-odd holes, whole path), under thick (>=2pt) opaque undashed strokes (CA tracked, caps honoured), under opaque unmasked pictures, or under shown opaque Square/Circle/Polygon/PolyLine/Line/Ink/Stamp appearances are hidden; covers that hid text (page._booktr_covers) are not reprinted as illustrations (drawn shapes, or flat pictures via ingest._flat); EXTRACTION_VERSION 50 (all-scan migration accepts v10–v50, matches old v9–v49).
+- Integration: clean cherry-pick (fixer was based on eaf234e).
+- Validated tip 1e2e463c73ca4e0d0a42b02d309cfdd234d05907: pytest 575 passed/24 skipped, smoke OK, case FB03 OK, gate 60/60.
+
+## 32-very-long-book — df49be03d1d16acb7b28d28f3ee1bdef2962d027
+- Root cause: ingest._running_margins only treated a header/footer line as page furniture when its key appeared on at least max(3, 15% of pages); a long novel's recto running head names the current chapter ("The Salt Road 11"), so per-chapter heads never reached the threshold and leaked into the text as stand-alone paragraphs or glued into page-turn carries.
+- Files: src/booktr/engine/ingest.py, src/booktr/engine/__init__.py, tests/test_long_novel_running_heads.py
+- Behaviour change: short band lines paired with a folio that counts on with folios within three pages (n+k on page i+k) are dropped as running heads, however short the chapter; frequency rule kept. EXTRACTION_VERSION 50 -> 51 (renumbered at integration on top of FB03's v50; all-scan migration accepts v51, matches v9-v50).
+- Integration: conflicted with FB03 on EXTRACTION_VERSION (both used 50) -> now 51; cherry-pick of 5d665cb.
+- Validated tip df49be03d1d16acb7b28d28f3ee1bdef2962d027: pytest 577 passed/24 skipped, smoke OK, case 32-very-long-book OK, gate 61/61.

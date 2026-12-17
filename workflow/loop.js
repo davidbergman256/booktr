@@ -92,7 +92,8 @@ const SEEDS = [
 
 const SKIP = new Set(A.skip || [])
 const [SFROM, STO] = A.seeds || [1, SEEDS.length]
-const queue = A.finalOnly ? [] : SEEDS.map((s, i) => ({ n: i + 1, id: String(i + 1).padStart(2, '0') + '-' + s[0], slug: s[0], theme: s[1] }))
+// args.items = explicit hunt queue [{id, slug, theme}] (used to continue after an interrupted run)
+const queue = A.finalOnly ? [] : A.items ? A.items.map(x => ({ ...x })) : SEEDS.map((s, i) => ({ n: i + 1, id: String(i + 1).padStart(2, '0') + '-' + s[0], slug: s[0], theme: s[1] }))
   .filter(q => !SKIP.has(q.id) && q.n >= SFROM && q.n <= STO)
 // slugs of ALL seeds count as seen, so follow-ups never duplicate a seed run by a sibling workflow
 const seenSlugs = new Set(SEEDS.map(s => s[0]).concat(A.seenSlugs || []))
@@ -340,9 +341,17 @@ async function lane() {
 }
 
 // Resume: re-run fix loops for cases that were hunted earlier but still fail.
+// refix entries may carry: hunt (the hunter's full report) and/or commit (+branch, root_cause, summary,
+// files_changed) of a fixer commit that was never integrated; that commit goes to the integrator first.
 const resumed = A.refix && A.refix.length ? parallel(A.refix.map(r => async () => {
-  const hunt = { pdf_path: `${S}/corpus/${r.id}`, failures: [{ title: 'case still failing at handoff', severity: 'major', symptom: r.reason, expected: 'check.py passes', evidence: r.reason, suspected_area: r.area || '' }] }
-  const res = await fixLoop({ id: r.id, theme: r.theme || r.id }, hunt, `Resumed after handoff. check.py output at handoff: ${r.reason}`)
+  const hunt = r.hunt || { pdf_path: `${S}/corpus/${r.id}`, failures: [{ title: 'case still failing at handoff', severity: 'major', symptom: r.reason, expected: 'check.py passes', evidence: r.reason, suspected_area: r.area || '' }] }
+  let fb = `Resumed after an interrupted run. ${r.reason || ''}`
+  if (r.commit) {
+    const integ = await submitFix({ loop_id: r.id, commit: r.commit, branch: r.branch, root_cause: r.root_cause, summary: r.summary, files_changed: r.files_changed })
+    if (integ.merged && integ.case_passes) { log(`${r.id}: pending commit integrated`); outcomes.push({ id: r.id, hunt, status: 'fixed', iter: 1, integ }); return }
+    fb = `Integrator verdict for earlier fixer commit ${r.commit} (branch ${r.branch}): merged=${integ.merged} case_passes=${integ.case_passes}. ${integ.reason}`
+  }
+  const res = await fixLoop({ id: r.id, theme: r.theme || r.id }, hunt, fb)
   log(`${r.id}: resumed loop closed → ${res.status}`)
   outcomes.push({ id: r.id, hunt, ...res })
 })) : Promise.resolve()
