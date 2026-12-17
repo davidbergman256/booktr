@@ -32,8 +32,9 @@ log = logging.getLogger("booktr.ingest")
 # Extraction 10 shipped in v0.3.0. Extraction 11 rereads every book:
 # - OCR: tiled, striped and sparse image pages, pages whose text layer is
 #   invisible, undecodable or mis-encoded, pictures of print on native pages
-#   and lettering converted to outlines; MRC stencil layers belong to the scan;
-#   huge pages render within a pixel budget.
+#   and lettering converted to outlines (also under a live print header,
+#   footer or folio, and per page beside a native notice page or note); MRC
+#   stencil layers belong to the scan; huge pages render within a pixel budget.
 # - native text: only what a viewer shows (layers, clips, covers, whiteout,
 #   watermarks, echoes, reflections), read in order (columns, two-up sheets,
 #   parallel texts, RTL, CJK, backwards lines), decoded (ActualText, symbol,
@@ -45,7 +46,8 @@ log = logging.getLogger("booktr.ingest")
 # - pictures: page backgrounds, panels, plates, diagram labels, initials,
 #   gutter strips and cell grids; rotated and CropBox-offset pages.
 # - files: FreeText and form-field text, XFA shells, damaged or cut-off
-#   cross-reference data, joined PDFs and per-stream crypt filters.
+#   cross-reference data (encrypted ones too), joined PDFs and per-stream
+#   crypt filters.
 EXTRACTION_VERSION = 11
 
 # Share of visible glyphs without a character mapping that makes the native
@@ -947,13 +949,17 @@ def _pages_using(layout_pdf, objid: int) -> dict[int, str]:
     return found
 
 
-def _cut_off_damage(pdfium, path, pdf, cut: tuple[int, bool], repaired: bytes) -> tuple[bytes, dict[int, str]]:
+def _cut_off_damage(pdfium, path, pdf, cut: tuple[int, bool], repaired: bytes,
+                    decrypt: bool = False) -> tuple[bytes, dict[int, str]]:
     """The copy to read from a cut-off download, and the damage per page index
     (-1 when no page refers to the lost object).
 
     A content stream cut short still holds the page's first lines, which
     MuPDF and Acrobat show: closing the stream keeps them. A cut picture is
-    left out rather than shown half grey, and its page is flagged.
+    left out rather than shown half grey, and its page is flagged. With
+    `decrypt`, `repaired` is the decrypted copy and the closed copy is
+    decrypted too, unless its streams opt out with their own /Crypt filter
+    (PDFium would decrypt those into noise).
     """
     objid, is_stream = cut
     probe = open_layout_pdf(io.BytesIO(repaired))
@@ -961,8 +967,9 @@ def _cut_off_damage(pdfium, path, pdf, cut: tuple[int, bool], repaired: bytes) -
         usage = _pages_using(probe, objid)
     finally:
         probe.close()
-    if is_stream and usage and all(kind == "text" for kind in usage.values()):
-        repaired = _rebuilt_copy(pdfium, path, pdf, tail=b"\nendstream\nendobj\n")
+    if is_stream and usage and all(kind == "text" for kind in usage.values()) and not (
+            decrypt and CRYPT_FILTER.search(Path(path).read_bytes())):
+        repaired = _rebuilt_copy(pdfium, path, pdf, tail=b"\nendstream\nendobj\n", decrypt=decrypt)
     return repaired, usage or {-1: "end"}
 
 
@@ -981,7 +988,7 @@ def _cut_off_warning(index: int, kind: str, czech: bool = False) -> str:
     return f"Source page {index + 1} is incomplete: the PDF file is cut off (an interrupted download?), {english}."
 
 
-def _rebuilt_copy(pdfium, path, pdf, tail: bytes = b"") -> bytes:
+def _rebuilt_copy(pdfium, path, pdf, tail: bytes = b"", decrypt: bool = False) -> bytes:
     """PDFium's copy of the source with its cross-reference table rebuilt from the objects.
 
     Without a startxref in the last 4 KB PDFium scans the whole file and keeps the
@@ -994,7 +1001,8 @@ def _rebuilt_copy(pdfium, path, pdf, tail: bytes = b"") -> bytes:
     except pdfium.PdfiumError:
         rebuilt = None
     try:
-        (rebuilt if rebuilt is not None and len(rebuilt) else pdf).save(buffer)
+        (rebuilt if rebuilt is not None and len(rebuilt) else pdf).save(
+            buffer, **({"flags": pdfium.raw.FPDF_REMOVE_SECURITY} if decrypt else {}))
     finally:
         if rebuilt is not None:
             rebuilt.close()
@@ -1034,20 +1042,50 @@ def _xref_damaged(layout_pdf, path, pages: int) -> bool:
     return len(layout_pdf.pages) != pages
 
 
-def _has_text_layer(pdf) -> bool:
-    """Whether any page has extractable text; stops at the first one."""
-    for index in range(len(pdf)):
+def _own_text(page, boxes: list[list[float]] | None = None) -> bool:
+    """Whether the page has extractable text outside its flattened annotation boxes."""
+    text_page = page.get_textpage()
+    try:
+        if not boxes:
+            return bool((text_page.get_text_bounded() or "").strip())
+        for i in range(text_page.count_chars()):
+            if not text_page.get_text_range(i, 1).strip():
+                continue
+            x0, y0, x1, y1 = _display_box(page, *text_page.get_charbox(i))
+            x, y = (x0 + x1) / 2, (y0 + y1) / 2
+            if not any(b[0] <= x <= b[2] and b[1] <= y <= b[3] for b in boxes):
+                return True
+        return False
+    finally:
+        text_page.close()
+
+
+def _mostly_image_only(pdf, annotation_boxes: dict[int, list[list[float]]]) -> bool:
+    """Whether nearly all pages (four in five) have no text layer of their own:
+    a scan, perhaps with a digitiser's native notice page or a flattened
+    reader's note, not a native book with a few picture pages. Stops as soon
+    as more than a fifth of the pages prove to have text."""
+    total = len(pdf)
+    with_text = 0
+    for index in range(total):
         page = pdf[index]
         try:
-            text_page = page.get_textpage()
-            try:
-                if (text_page.get_text_bounded() or "").strip():
-                    return True
-            finally:
-                text_page.close()
+            with_text += _own_text(page, annotation_boxes.get(index))
         finally:
             page.close()
-    return False
+        if with_text * 5 > total:
+            return False
+    return True
+
+
+def _body_chars(chars: list[dict], height: float) -> int:
+    """Visible characters in a page's body band, between the running-head and footer bands.
+
+    A browser's print header and footer, a running head or a live folio left
+    on an outlined or tiled page are not its prose.
+    """
+    return sum(len(c["text"].strip()) for c in chars
+               if c.get("text", "").strip() and height * .085 <= (c["top"] + c["bottom"]) / 2 <= height * .94)
 
 
 def _save_crop(page, bbox: list[float], destination: Path) -> None:
@@ -3100,6 +3138,12 @@ def run(engine):
         if decrypted is not None:
             # PDFium's decrypted copy also has a freshly written
             # cross-reference table, so damaged xref data is repaired too.
+            # A cut-off download is repaired as silently: find what it lost
+            # in the original file, as below for unencrypted ones.
+            cut = _cut_off_object(source)
+            if cut is not None:
+                log.warning("Source PDF is cut off inside object %d", cut[0])
+                decrypted, damage = _cut_off_damage(pdfium, source, pdf, cut, decrypted, decrypt=True)
             pdf.close()
             pdf = None
             pdf = pdfium.PdfDocument(decrypted)
@@ -3157,9 +3201,11 @@ def run(engine):
         repeated_margins = _running_margins(pdf)
         # Read only when a decorated initial may be a one-letter word.
         vocabulary = functools.cache(lambda: _word_counts(pdf))
-        # Without any text layer the PDF is a scan and OCR is the only source
-        # of its text, however little of a page its rasters cover.
-        scanned_document = not _has_text_layer(pdf)
+        # On a page without text of its own in a document of such pages the
+        # PDF is a scan and OCR is the only source of its text, however little
+        # of the page its rasters cover. A native notice page or a reader's
+        # flattened note does not make the other scanned pages native.
+        scanned_document = functools.cache(lambda: _mostly_image_only(pdf, annotation_boxes))
         oc_states = ocg_states(layout_pdf)
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
@@ -3219,8 +3265,21 @@ def run(engine):
                     # one page raster that needs OCR, not dozens of pictures.
                     for asset in assets:
                         asset["role"] = "scan_background"
-                tiles = ([] if text.strip() or any(a["role"] == "scan_background" for a in assets)
+                page_chars: list[list[dict]] = []
+
+                def reader_chars() -> list[dict]:
+                    if not page_chars:
+                        page_chars.append(reader_page(layout_pdf.pages[index], page, oc_states).chars)
+                    return page_chars[0]
+
+                def bodiless() -> bool:
+                    """No live prose of its own: at most a print header, footer or folio."""
+                    return not text.strip() or _body_chars(reader_chars(), height) < MIN_TEXT_CHARS
+
+                tiles = ([] if any(a["role"] == "scan_background" for a in assets)
                          else _scan_tiles(assets, width, height))
+                if tiles and not bodiless():
+                    tiles = []
                 assets.extend(_vector_images(page, index + 1, job.dir, len(assets) + 1,
                                               [a["bbox"] for a in assets] + annotation_boxes.get(index, [])))
                 metadata = {"schema_version": SCHEMA_VERSION, "index": index + 1,
@@ -3231,15 +3290,12 @@ def run(engine):
                 settled: set[str] = set()
                 decoration: set[str] = set()
                 text_rasters: set[str] = set()
-                page_chars: list[list[dict]] = []
 
                 def text_raster(asset) -> bool:
                     """The raster is printed prose itself, beyond any live text painted over it."""
-                    if not page_chars:
-                        page_chars.append(reader_page(layout_pdf.pages[index], page, oc_states).chars)
                     x0, y0, x1, y1 = asset["bbox"]
                     tall = max(y1 - y0, 1e-6)
-                    skip = [((c["top"] - y0) / tall, (c["bottom"] - y0) / tall) for c in page_chars[0]
+                    skip = [((c["top"] - y0) / tall, (c["bottom"] - y0) / tall) for c in reader_chars()
                             if c["text"].strip() and x0 <= (c["x0"] + c["x1"]) / 2 <= x1
                             and y0 <= (c["top"] + c["bottom"]) / 2 <= y1]
                     return _text_lines(job.dir / asset["path"], skip) >= TEXT_RASTER_LINES
@@ -3343,7 +3399,9 @@ def run(engine):
                         if ((asset["bbox"][2] - asset["bbox"][0]) * (asset["bbox"][3] - asset["bbox"][1])
                                 >= width * height * .35 and asset["id"] not in settled):
                             asset["role"] = "scan_background"
-                if scanned_document and assets and not full_scan:
+                own_text = bool(text.strip()) and (index not in annotation_boxes
+                                                   or _own_text(page, annotation_boxes[index]))
+                if assets and not full_scan and not own_text and scanned_document():
                     # Sparse scanned pages (title, copyright line, dedication)
                     # arrive as small masks trimmed to their ink by JBIG2/CCITT
                     # and MRC compressors. Bilevel rasters and line-shaped
@@ -3353,7 +3411,7 @@ def run(engine):
                         box = asset["bbox"]
                         if asset["id"] in bilevel or box[2] - box[0] >= 3 * (box[3] - box[1]):
                             asset["role"] = "scan_background"
-                if not text.strip() and not full_scan:
+                if not full_scan and bodiless():
                     # Text converted to outlines ("Create Outlines" proofs,
                     # gs -dNoOutputFonts) is print without a text layer: OCR
                     # the rendered page like a scan and never reprint its
