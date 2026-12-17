@@ -192,7 +192,9 @@ log = logging.getLogger("booktr.ingest")
 # 67: complete PDFs joined byte by byte into one file ("copy /b a.pdf+b.pdf")
 #     are read part by part with all their pages, not only the last part
 #     that PDFium and viewers show.
-EXTRACTION_VERSION = 67
+# 68: a cut-off download keeps the first lines of a content stream cut
+#     short (PDFium's repair dropped them) and flags each damaged page.
+EXTRACTION_VERSION = 68
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -916,7 +918,93 @@ def _joined_copy(pdfium, path) -> bytes | None:
             part.close()
 
 
-def _rebuilt_copy(pdfium, path, pdf) -> bytes:
+_CUT_OFF_NOTICE = ("Soubor PDF je neúplný (nejspíš se přerušilo stahování), část knihy proto chybí. "
+                   "Pokud můžete, stáhněte knihu znovu.")
+
+
+def _cut_off_object(path) -> tuple[int, bool] | None:
+    """The object a cut-off download ends inside, and whether it is a stream.
+
+    A complete PDF ends every object with endobj and the file with %%EOF; a
+    download or copy that stopped early ends inside its last object. PDFium's
+    repair drops that object without a trace (a blank page, a lost picture).
+    """
+    with open(path, "rb") as stream, mmap.mmap(stream.fileno(), 0, access=mmap.ACCESS_READ) as data:
+        last = _TAIL_OBJECT.search(data, data.rfind(b"endobj") + 1)
+        if last is None or data.find(b"%%EOF", last.end()) >= 0:
+            return None
+        return int(last.group().split()[0]), data.find(b"stream", last.end()) >= 0
+
+
+def _pages_using(layout_pdf, objid: int) -> dict[int, str]:
+    """Pages whose content or resources refer to object `objid`: page index ->
+    "text" (its content stream), "picture" (an XObject) or "page" (anything else)."""
+    from pdfminer.pdftypes import PDFObjRef, PDFStream
+
+    found: dict[int, str] = {}
+    for index, page in enumerate(layout_pdf.pages):
+        attrs = page.page_obj.attrs
+        roots = [("text", attrs.get("Contents")), ("page", page.page_obj.resources), ("page", attrs.get("Annots"))]
+        seen: set[int] = set()
+        stack = list(roots)
+        while stack and index not in found:
+            kind, value = stack.pop()
+            if isinstance(value, PDFObjRef):
+                if value.objid == objid:
+                    found[index] = kind
+                    break
+                if value.objid in seen:
+                    continue
+                seen.add(value.objid)
+                try:
+                    value = value.resolve()
+                except Exception:  # noqa: BLE001 - another missing object
+                    continue
+            if isinstance(value, PDFStream):
+                value = value.attrs
+            if isinstance(value, dict):
+                stack.extend((("picture" if key == "XObject" or kind == "picture" else kind), item)
+                             for key, item in value.items() if key not in ("Parent", "P"))
+            elif isinstance(value, list):
+                stack.extend((kind, item) for item in value)
+    return found
+
+
+def _cut_off_damage(pdfium, path, pdf, cut: tuple[int, bool], repaired: bytes) -> tuple[bytes, dict[int, str]]:
+    """The copy to read from a cut-off download, and the damage per page index
+    (-1 when no page refers to the lost object).
+
+    A content stream cut short still holds the page's first lines, which
+    MuPDF and Acrobat show: closing the stream keeps them. A cut picture is
+    left out rather than shown half grey, and its page is flagged.
+    """
+    objid, is_stream = cut
+    probe = open_layout_pdf(io.BytesIO(repaired))
+    try:
+        usage = _pages_using(probe, objid)
+    finally:
+        probe.close()
+    if is_stream and usage and all(kind == "text" for kind in usage.values()):
+        repaired = _rebuilt_copy(pdfium, path, pdf, tail=b"\nendstream\nendobj\n")
+    return repaired, usage or {-1: "end"}
+
+
+_CUT_OFF_DAMAGE = {"text": ("its text ends early and the rest of the page is missing", "chybí konec textu"),
+                   "picture": ("a picture is missing", "chybí obrázek"),
+                   "page": ("part of it is missing", "část strany chybí")}
+
+
+def _cut_off_warning(index: int, kind: str, czech: bool = False) -> str:
+    if kind not in _CUT_OFF_DAMAGE:
+        return ("Konec souboru chybí." if czech else
+                "The PDF file is incomplete: it is cut off (an interrupted download?) and its end is missing.")
+    english, czech_text = _CUT_OFF_DAMAGE[kind]
+    if czech:
+        return f"Strana {index + 1} původní knihy je neúplná: {czech_text}."
+    return f"Source page {index + 1} is incomplete: the PDF file is cut off (an interrupted download?), {english}."
+
+
+def _rebuilt_copy(pdfium, path, pdf, tail: bytes = b"") -> bytes:
     """PDFium's copy of the source with its cross-reference table rebuilt from the objects.
 
     Without a startxref in the last 4 KB PDFium scans the whole file and keeps the
@@ -925,7 +1013,7 @@ def _rebuilt_copy(pdfium, path, pdf) -> bytes:
     """
     buffer = io.BytesIO()
     try:
-        rebuilt = pdfium.PdfDocument(Path(path).read_bytes() + b"\n" + b" " * 8192 + b"\n")
+        rebuilt = pdfium.PdfDocument(Path(path).read_bytes() + tail + b"\n" + b" " * 8192 + b"\n")
     except pdfium.PdfiumError:
         rebuilt = None
     try:
@@ -3049,6 +3137,7 @@ def run(engine):
     # chapters and illustrated pages which translation mode checks visually.
     narration_only = bool(getattr(engine, "narration_only", False))
     pdf = None
+    damage: dict[int, str] = {}  # page index (-1: unknown page) -> what a cut-off download lost
     try:
         import pypdfium2 as pdfium
 
@@ -3075,6 +3164,10 @@ def run(engine):
             log.warning("Source PDF has damaged cross-reference data; reading the repaired copy")
             layout_pdf.close()
             repaired = _rebuilt_copy(pdfium, source, pdf)
+            cut = _cut_off_object(source)
+            if cut is not None:
+                log.warning("Source PDF is cut off inside object %d", cut[0])
+                repaired, damage = _cut_off_damage(pdfium, source, pdf, cut, repaired)
             pdf.close()
             pdf = None
             source = repaired
@@ -3541,6 +3634,11 @@ def run(engine):
                 changed = True
         if page.get("footnotes"):
             last_note = page["footnotes"][-1]
+        lost = damage.get(index, damage.get(-1) if index == total - 1 else None)
+        warning = lost and _cut_off_warning(index, lost)
+        if warning and warning not in page.setdefault("warnings", []):
+            page["warnings"].append(warning)
+            changed = True
         if (page["images"] or page.get("cover")) and "asset_hashes" not in page:
             assets = list(page["images"])
             if page.get("cover"):
@@ -3556,4 +3654,8 @@ def run(engine):
         "images": sum(len(p.get("images", [])) for p in pages),
         "warnings": [warning for p in pages for warning in p.get("warnings", [])],
     })
+    if damage:
+        # The finished screen tells the reader that some places need checking.
+        job.write_json("warnings.json", [_CUT_OFF_NOTICE] + [_cut_off_warning(index, lost, czech=True)
+                                                              for index, lost in sorted(damage.items())])
     return pages

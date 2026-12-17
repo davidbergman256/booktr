@@ -127,7 +127,8 @@ class Engine:
 
         signature = extraction_signature(ingest.EXTRACTION_VERSION)
         artifacts = ["pages.json", "book.json", "layout.json", "extraction-report.json", "profiles.json",
-                     "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json"]
+                     "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json",
+                     "warnings.json"]
         # Source profiles and translations hash their complete inputs and are
         # validated on every load. Extraction changes may leave native prose
         # identical; retain that paid work while rebuilding document artifacts.
@@ -239,14 +240,15 @@ class Engine:
         # Version 66 only regroups native lines beside applied redaction boxes.
         # Version 67 only re-reads files holding several joined PDFs, which
         # matches_old_scan never accepts.
+        # Version 68 only re-reads and flags cut-off downloads.
         if ingest.EXTRACTION_VERSION in (10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
                                          28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45,
                                          46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63,
-                                         64, 65, 66, 67) and any(
+                                         64, 65, 66, 67, 68) and any(
                 ingest.matches_old_scan(self, extraction_signature(old))
                 for old in (9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29,
                             30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49,
-                            50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66)):
+                            50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63, 64, 65, 66, 67)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)
