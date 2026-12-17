@@ -1,0 +1,101 @@
+{
+ "variant": "sym",
+ "paragraphs": [
+  "The keepers of the northern lights were seldom remembered by name. Their logs survive in county archives, written in a steady hand that recorded wind, weather and the passing of ships, but almost never the keepers themselves. What follows is an attempt to recover a few of those lives from the margins of the record.",
+  "The northern lights were never glamorous postings. The pay was modest, the work was relentless and the isolation was complete, yet the Board seldom struggled to fill a vacancy.",
+  "Thomas Harrow took charge of the Skerry light in the autumn of 1851, after his predecessor had drowned while rowing supplies across the sound. Harrow was thirty-four, a former ship's carpenter with a wife and two small daughters, and he kept the lamp burning for the next twenty-two years without a single recorded failure.",
+  "The station itself was a squat granite tower on a rock barely large enough to hold it. Supplies came by boat once a fortnight in summer and whenever the weather allowed in winter, which in some years meant not at all between December and March. The keepers learned to salt fish, to store rainwater and to wait.",
+  "Harrow's wife Margaret kept her own diary, and it is far more forthcoming than the official log. She wrote about the children's lessons, about the gulls that nested on the gallery rail, and about the long silences that settled over the family during the winter storms, when nobody could step outside for days at a time.",
+  "In February 1857, according to her diary, the supply boat failed to arrive for seven weeks. By the end the family was living on oatmeal and salted pollack, and Margaret recorded that the girls had begun to invent stories about a ship made entirely of bread that would one day sail into the cove and rescue them.",
+  "The Board's inspectors visited twice a year and were generally satisfied. Their reports praise the cleanliness of the lens and the precision of the clockwork, and say nothing at all about the people who polished the one and wound the other every four hours through the night.",
+  "When the second keeper's post was finally created in 1862, it went to a young man from the mainland named Daniel Fife. Fife lasted barely a year. His letters home, which his family preserved, describe the rock as a prison and the Harrows as kind but strange, people who had forgotten how to speak to strangers.",
+  "Fife's replacement, an older widower called Ezra Bell, was a better match for the place. He and Harrow seldom spoke, but the log entries in the two hands alternate with a regularity that suggests a deep, if wordless, understanding between them. They kept the watch together for eleven years.",
+  "Margaret Harrow died in the spring of 1869 and was buried on the mainland, because the rock had no soil deep enough for a grave. Her husband rowed the coffin across the sound himself, with Bell at the second pair of oars, and returned to the tower the same evening to light the lamp.",
+  "Thomas Harrow left the service in 1873. The final entry in his hand records a north-westerly gale, a schooner sheltering in the lee of the rock, and the words lamp lit at sunset as usual. He lived another nine years in a cottage within sight of the light, and his daughters said he never once failed to look out at it before going to bed.",
+  "The light was automated in 1928 and the tower has stood empty ever since. Visitors who make the crossing in summer can still see the iron rings in the rock where the supply boats tied up, and the shallow trough Margaret cut to collect the rain."
+ ],
+ "notes": [
+  {
+   "key": "a",
+   "label": "*",
+   "page": 1,
+   "text": "County Record Office, Lighthouse Board papers, series LB/4, boxes 1-38.",
+   "anchor": "archives,"
+  },
+  {
+   "key": "b",
+   "label": "†",
+   "page": 1,
+   "text": "The inquest returned a verdict of accidental death; the boat was never recovered.",
+   "anchor": "sound."
+  },
+  {
+   "key": "c",
+   "label": "‡",
+   "page": 1,
+   "text": "Board minutes for 1853 complain repeatedly of the cost of winter relief voyages.",
+   "anchor": "winter,"
+  },
+  {
+   "key": "d",
+   "label": "§",
+   "page": 1,
+   "text": "The official log seldom gives more than a line a day: wind, weather, ships sighted.",
+   "anchor": "log."
+  },
+  {
+   "key": "e",
+   "label": "‖",
+   "page": 1,
+   "text": "Margaret Harrow's diary, in private hands, was transcribed by her granddaughter in 1931 and deposited with the Record Office in 1968. The transcription is careful but omits several passages that the granddaughter judged too personal; where the original survives, I have restored them. The original volumes were damaged by damp at some point before 1931, and a number of entries from the winter of 1855 are now illegible. The official log gives six weeks, not seven. Where the transcription and the original disagree I have followed the original, and I have marked conjectural readings with square brackets throughout.",
+   "anchor": "weeks."
+  },
+  {
+   "key": "f",
+   "label": "*",
+   "page": 2,
+   "text": "Inspection reports survive for every year except 1859 and 1860.",
+   "anchor": "satisfied."
+  },
+  {
+   "key": "g",
+   "label": "†",
+   "page": 2,
+   "text": "Fife later emigrated to New Zealand, where he became a schoolmaster.",
+   "anchor": "Fife."
+  },
+  {
+   "key": "h",
+   "label": "‡",
+   "page": 2,
+   "text": "Compare the entries for the night of 3 November 1866, written alternately by both men.",
+   "anchor": "them."
+  },
+  {
+   "key": "i",
+   "label": "§",
+   "page": 2,
+   "text": "St Ninian's churchyard, plot 112. The headstone was replaced in 1902.",
+   "anchor": "grave."
+  },
+  {
+   "key": "j",
+   "label": "‖",
+   "page": 2,
+   "text": "Log of the Skerry light, final volume, entry for 30 September 1873.",
+   "anchor": "usual."
+  }
+ ],
+ "endnotes": [],
+ "dangling": [
+  {
+   "label": "¶",
+   "page": 2,
+   "anchor": "since."
+  }
+ ],
+ "split": {
+  "key": "e",
+  "page": 1
+ }
+}

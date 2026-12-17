@@ -1,0 +1,1 @@
+{"pdf": "outline-chaos.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300}

@@ -1,0 +1,488 @@
+{
+ "units": [
+  [
+   "title",
+   "Harbor Point HP-450 Wireless Router"
+  ],
+  [
+   "title",
+   "Administrator Reference and Frequently Asked Questions"
+  ],
+  [
+   "toc",
+   "Contents"
+  ],
+  [
+   "toc",
+   "1 Getting started"
+  ],
+  [
+   "toc",
+   "2 Wireless settings"
+  ],
+  [
+   "toc",
+   "3 Security and access"
+  ],
+  [
+   "toc",
+   "4 Sharing and storage"
+  ],
+  [
+   "toc",
+   "5 Frequently asked questions"
+  ],
+  [
+   "h1",
+   "1 Getting started"
+  ],
+  [
+   "h2",
+   "1.1 Guest network"
+  ],
+  [
+   "body",
+   "To adjust guest network, use a cable connection while you make the change, because wireless clients may drop. After that, write down the current values before you change anything. The change takes effect for new connections only. This is step 1 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.2 Parental controls"
+  ],
+  [
+   "body",
+   "To adjust parental controls, press Save and wait until the status light stops blinking. After that, select Advanced in the left menu and then choose the matching settings page. Older phones and printers sometimes need to be reconnected afterwards. This is step 2 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.3 Changing port forwarding safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust port forwarding, use a cable connection while you make the change, because wireless clients may drop. After that, restart the router only when the interface asks you to do so. If you are unsure, leave the factory default in place. This is step 3 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.4 Firmware updates"
+  ],
+  [
+   "body",
+   "To adjust firmware updates, restart the router only when the interface asks you to do so. After that, keep the printed label from the bottom of the router close at hand. Your internet provider may also offer help with this step. This is step 4 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.5 The mesh satellite"
+  ],
+  [
+   "body",
+   "To adjust the mesh satellite, restart the router only when the interface asks you to do so. After that, press Save and wait until the status light stops blinking. The router remembers this choice after a power cut. This is step 5 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.6 Changing the USB storage share safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust the USB storage share, open the web interface and sign in with the administrator account. After that, use a cable connection while you make the change, because wireless clients may drop. Most households never need to touch this setting. This is step 6 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.7 Quality of service"
+  ],
+  [
+   "body",
+   "To adjust quality of service, press Save and wait until the status light stops blinking. After that, check that every computer in the house can still reach the internet. The change takes effect for new connections only. This is step 7 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.8 The VPN server"
+  ],
+  [
+   "body",
+   "To adjust the VPN server, open the web interface and sign in with the administrator account. After that, press Save and wait until the status light stops blinking. Older phones and printers sometimes need to be reconnected afterwards. This is step 8 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "1.9 Changing dynamic DNS safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust dynamic DNS, write down the current values before you change anything. After that, select Advanced in the left menu and then choose the matching settings page. If you are unsure, leave the factory default in place. This is step 9 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h1",
+   "2 Wireless settings"
+  ],
+  [
+   "h2",
+   "2.1 The firewall log"
+  ],
+  [
+   "body",
+   "To adjust the firewall log, check that every computer in the house can still reach the internet. After that, select Advanced in the left menu and then choose the matching settings page. Your internet provider may also offer help with this step. This is step 10 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.2 WPS pairing"
+  ],
+  [
+   "body",
+   "To adjust WPS pairing, restart the router only when the interface asks you to do so. After that, check that every computer in the house can still reach the internet. The router remembers this choice after a power cut. This is step 11 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.3 Changing the 5 GHz radio safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust the 5 GHz radio, open the web interface and sign in with the administrator account. After that, keep the printed label from the bottom of the router close at hand. Most households never need to touch this setting. This is step 12 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.4 IPv6 prefix delegation"
+  ],
+  [
+   "body",
+   "To adjust IPv6 prefix delegation, open the web interface and sign in with the administrator account. After that, press Save and wait until the status light stops blinking. The change takes effect for new connections only. This is step 13 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.5 The status light"
+  ],
+  [
+   "body",
+   "To adjust the status light, restart the router only when the interface asks you to do so. After that, use a cable connection while you make the change, because wireless clients may drop. Older phones and printers sometimes need to be reconnected afterwards. This is step 14 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.6 Changing remote management safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust remote management, press Save and wait until the status light stops blinking. After that, open the web interface and sign in with the administrator account. If you are unsure, leave the factory default in place. This is step 15 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.7 The time schedule"
+  ],
+  [
+   "body",
+   "To adjust the time schedule, check that every computer in the house can still reach the internet. After that, keep the printed label from the bottom of the router close at hand. Your internet provider may also offer help with this step. This is step 16 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.8 MAC address filtering"
+  ],
+  [
+   "body",
+   "To adjust MAC address filtering, keep the printed label from the bottom of the router close at hand. After that, select Advanced in the left menu and then choose the matching settings page. The router remembers this choice after a power cut. This is step 17 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.9 Changing the DHCP lease table safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust the DHCP lease table, open the web interface and sign in with the administrator account. After that, keep the printed label from the bottom of the router close at hand. Most households never need to touch this setting. This is step 18 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.10 The admin password"
+  ],
+  [
+   "body",
+   "To adjust the admin password, select Advanced in the left menu and then choose the matching settings page. After that, keep the printed label from the bottom of the router close at hand. The change takes effect for new connections only. This is step 19 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.11 The backup file"
+  ],
+  [
+   "body",
+   "To adjust the backup file, write down the current values before you change anything. After that, open the web interface and sign in with the administrator account. Older phones and printers sometimes need to be reconnected afterwards. This is step 20 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "2.12 Changing band steering safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust band steering, restart the router only when the interface asks you to do so. After that, write down the current values before you change anything. If you are unsure, leave the factory default in place. This is step 21 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h1",
+   "3 Security and access"
+  ],
+  [
+   "h2",
+   "3.1 The LAN ports"
+  ],
+  [
+   "body",
+   "To adjust the LAN ports, press Save and wait until the status light stops blinking. After that, restart the router only when the interface asks you to do so. Your internet provider may also offer help with this step. This is step 22 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.2 The WAN connection"
+  ],
+  [
+   "body",
+   "To adjust the WAN connection, open the web interface and sign in with the administrator account. After that, restart the router only when the interface asks you to do so. The router remembers this choice after a power cut. This is step 23 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.3 Changing smart home devices safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust smart home devices, write down the current values before you change anything. After that, press Save and wait until the status light stops blinking. Most households never need to touch this setting. This is step 24 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.4 Guest network"
+  ],
+  [
+   "body",
+   "To adjust guest network, open the web interface and sign in with the administrator account. After that, write down the current values before you change anything. The change takes effect for new connections only. This is step 25 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.5 Parental controls"
+  ],
+  [
+   "body",
+   "To adjust parental controls, use a cable connection while you make the change, because wireless clients may drop. After that, select Advanced in the left menu and then choose the matching settings page. Older phones and printers sometimes need to be reconnected afterwards. This is step 26 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.6 Changing port forwarding safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust port forwarding, select Advanced in the left menu and then choose the matching settings page. After that, check that every computer in the house can still reach the internet. If you are unsure, leave the factory default in place. This is step 27 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.7 Firmware updates"
+  ],
+  [
+   "body",
+   "To adjust firmware updates, select Advanced in the left menu and then choose the matching settings page. After that, press Save and wait until the status light stops blinking. Your internet provider may also offer help with this step. This is step 28 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.8 The mesh satellite"
+  ],
+  [
+   "body",
+   "To adjust the mesh satellite, open the web interface and sign in with the administrator account. After that, check that every computer in the house can still reach the internet. The router remembers this choice after a power cut. This is step 29 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.9 Changing the USB storage share safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust the USB storage share, keep the printed label from the bottom of the router close at hand. After that, use a cable connection while you make the change, because wireless clients may drop. Most households never need to touch this setting. This is step 30 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.10 Quality of service"
+  ],
+  [
+   "body",
+   "To adjust quality of service, use a cable connection while you make the change, because wireless clients may drop. After that, select Advanced in the left menu and then choose the matching settings page. The change takes effect for new connections only. This is step 31 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.11 The VPN server"
+  ],
+  [
+   "body",
+   "To adjust the VPN server, open the web interface and sign in with the administrator account. After that, keep the printed label from the bottom of the router close at hand. Older phones and printers sometimes need to be reconnected afterwards. This is step 32 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "3.12 Changing dynamic DNS safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust dynamic DNS, write down the current values before you change anything. After that, open the web interface and sign in with the administrator account. If you are unsure, leave the factory default in place. This is step 33 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h1",
+   "4 Sharing and storage"
+  ],
+  [
+   "h2",
+   "4.1 The firewall log"
+  ],
+  [
+   "body",
+   "To adjust the firewall log, keep the printed label from the bottom of the router close at hand. After that, check that every computer in the house can still reach the internet. Your internet provider may also offer help with this step. This is step 34 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.2 WPS pairing"
+  ],
+  [
+   "body",
+   "To adjust WPS pairing, use a cable connection while you make the change, because wireless clients may drop. After that, press Save and wait until the status light stops blinking. The router remembers this choice after a power cut. This is step 35 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.3 Changing the 5 GHz radio safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust the 5 GHz radio, restart the router only when the interface asks you to do so. After that, keep the printed label from the bottom of the router close at hand. Most households never need to touch this setting. This is step 36 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.4 IPv6 prefix delegation"
+  ],
+  [
+   "body",
+   "To adjust IPv6 prefix delegation, open the web interface and sign in with the administrator account. After that, keep the printed label from the bottom of the router close at hand. The change takes effect for new connections only. This is step 37 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.5 The status light"
+  ],
+  [
+   "body",
+   "To adjust the status light, keep the printed label from the bottom of the router close at hand. After that, write down the current values before you change anything. Older phones and printers sometimes need to be reconnected afterwards. This is step 38 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.6 Changing remote management safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust remote management, write down the current values before you change anything. After that, select Advanced in the left menu and then choose the matching settings page. If you are unsure, leave the factory default in place. This is step 39 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.7 The time schedule"
+  ],
+  [
+   "body",
+   "To adjust the time schedule, select Advanced in the left menu and then choose the matching settings page. After that, check that every computer in the house can still reach the internet. Your internet provider may also offer help with this step. This is step 40 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.8 MAC address filtering"
+  ],
+  [
+   "body",
+   "To adjust MAC address filtering, open the web interface and sign in with the administrator account. After that, check that every computer in the house can still reach the internet. The router remembers this choice after a power cut. This is step 41 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h2",
+   "4.9 Changing the DHCP lease table safely when other people in the household are online"
+  ],
+  [
+   "body",
+   "To adjust the DHCP lease table, select Advanced in the left menu and then choose the matching settings page. After that, check that every computer in the house can still reach the internet. Most households never need to touch this setting. This is step 42 of the reference and it applies to all hardware revisions."
+  ],
+  [
+   "h1",
+   "5 Frequently asked questions"
+  ],
+  [
+   "h2",
+   "How long does the router keep the history of devices that connected to the guest network while I was away on holiday?"
+  ],
+  [
+   "body",
+   "About 24 hours, after which the list is cleared automatically."
+  ],
+  [
+   "h2",
+   "What happens when somebody types the wrong administrator password several times in a row on the sign-in page?"
+  ],
+  [
+   "body",
+   "About 3 failed attempts lock the sign-in page for fifteen minutes."
+  ],
+  [
+   "h2",
+   "Which wireless band should I choose for an old laptop that keeps losing the connection in the back bedroom?"
+  ],
+  [
+   "body",
+   "About 2.4 GHz reaches further through walls, so try that band first."
+  ],
+  [
+   "h2",
+   "How many devices can be connected to the router at the same time before it becomes noticeably slower for everybody?"
+  ],
+  [
+   "body",
+   "About 64 devices are supported, but streaming slows down well before that."
+  ],
+  [
+   "h2",
+   "Can I see how much data each of the children used last month without installing any extra software on their tablets?"
+  ],
+  [
+   "body",
+   "Yes, the Usage page shows thirty days of data for every device."
+  ],
+  [
+   "h2",
+   "What does it mean when the status light on the front of the router slowly pulses orange instead of shining white?"
+  ],
+  [
+   "body",
+   "The router has lost the internet connection and keeps trying to reconnect."
+  ],
+  [
+   "h2",
+   "Why does my smart television stop finding the router every time the power comes back after a short outage?"
+  ],
+  [
+   "body",
+   "About 10 minutes is how long the router needs to start all radios; wait and try again."
+  ],
+  [
+   "h2",
+   "Is it safe to leave remote management switched on if I want my son to help me with the settings from his own home?"
+  ],
+  [
+   "body",
+   "Only with a long password, and switch it off again when he is done."
+  ],
+  [
+   "h2",
+   "How often does the router look for new firmware and does it install the updates without asking me first?"
+  ],
+  [
+   "body",
+   "About 7 days pass between checks, and updates install at night only if you allowed it."
+  ],
+  [
+   "h2",
+   "What should I do if the printed label on the bottom of the router has worn off and I cannot read the wireless key?"
+  ],
+  [
+   "body",
+   "Sign in with a cable and read the key on the Wireless page."
+  ],
+  [
+   "h2",
+   "Where can I find the address of the router if my computer does not open the sign-in page automatically?"
+  ],
+  [
+   "body",
+   "About 192.168.1.1 is the default address printed in the quick start leaflet."
+  ],
+  [
+   "h2",
+   "Will the guest network still work if I switch off the main wireless network for the night?"
+  ],
+  [
+   "body",
+   "No, both networks share the same radios and switch off together."
+  ]
+ ]
+}

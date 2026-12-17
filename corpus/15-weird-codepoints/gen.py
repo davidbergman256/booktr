@@ -8,7 +8,7 @@ BOMs/zero-width characters pasted from the web, emoji ZWJ sequences, math
 alphanumerics (surrogate pairs in ToUnicode), U+FFFD mojibake, and C0 control
 characters (NUL, VT, FF, ESC) in the text layer.
 
-usage: gen.py OUT.pdf [variant]
+usage: gen.py OUT.pdf [v1|all|allpua]   (weird-codepoints.pdf = "all")
 """
 import re
 import sys
