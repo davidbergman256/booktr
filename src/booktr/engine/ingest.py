@@ -109,7 +109,9 @@ log = logging.getLogger("booktr.ingest")
 # 41: verse (short ragged lines broken where the next word would have fitted)
 #     keeps its line breaks and indents as a "verse" block; lower-case roman
 #     numerals are no chapter headings.
-EXTRACTION_VERSION = 41
+# 42: 1-bit stencil layers (MRC text, stamps, handwriting) drawn over a
+#     page-sized scan background are part of the scan, not illustrations.
+EXTRACTION_VERSION = 42
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -2332,6 +2334,17 @@ def run(engine):
                     if asset["id"] in settled:
                         asset["role"] = "illustration"
                 full_scan = any(asset.get("role") == "scan_background" for asset in assets)
+                if full_scan:
+                    # MRC scans: the printed text, stamps and handwriting are
+                    # 1-bit stencil layers over the page's paper background.
+                    # They are part of the scanned page OCR reads, not artwork;
+                    # continuous-tone picture regions stay illustrations.
+                    backgrounds = [a["bbox"] for a in rasters if a["role"] == "scan_background"]
+                    for asset in rasters:
+                        x0, y0, x1, y1 = asset["bbox"]
+                        if asset["id"] in bilevel and any(
+                                b[0] <= (x0 + x1) / 2 <= b[2] and b[1] <= (y0 + y1) / 2 <= b[3] for b in backgrounds):
+                            asset["role"] = "scan_background"
                 if index == 0 and assets and (not text.strip() or full_scan):
                     cover_path = "assets/cover.png"
                     (job.dir / cover_path).write_bytes(_render_png(page))
