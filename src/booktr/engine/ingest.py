@@ -194,7 +194,9 @@ log = logging.getLogger("booktr.ingest")
 #     that PDFium and viewers show.
 # 68: a cut-off download keeps the first lines of a content stream cut
 #     short (PDFium's repair dropped them) and flags each damaged page.
-EXTRACTION_VERSION = 68
+# 69: a short recto running head (the current chapter title) that sits in
+#     the header slot of a recurring verso head is dropped as furniture.
+EXTRACTION_VERSION = 69
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
@@ -342,6 +344,8 @@ def _running_margins(pdf) -> set[str]:
     # line with one: the current chapter title in a recto running head.
     folios: dict[int, set[int]] = {}
     headed: list[tuple[int, int, str]] = []
+    # Each band run's place on its page: (page, band, bottom, top, key).
+    placed: list[tuple[int, str, float, float, str]] = []
     for index in range(len(pdf)):
         page = pdf[index]
         text_page = page.get_textpage()
@@ -366,8 +370,10 @@ def _running_margins(pdf) -> set[str]:
                 middle = (bottom + top) / 2 - oy
                 region = next((region for region, low, high in bands if low <= middle <= high), None)
                 if region:
-                    regions.append((region, text_page.get_text_bounded(left=left, bottom=bottom,
-                                                                       right=right, top=top)))
+                    text = text_page.get_text_bounded(left=left, bottom=bottom, right=right, top=top)
+                    regions.append((region, text))
+                    if "\n" not in text.strip() and top > bottom:
+                        placed.append((index, region, bottom - oy, top - oy, margin_key(text)))
             seen = set()
             for region, text in regions:
                 for line in text.splitlines():
@@ -399,6 +405,23 @@ def _running_margins(pdf) -> set[str]:
     for index, number, key in headed:
         if any(number + step in folios.get(index + step, ()) for step in (-3, -2, -1, 1, 2, 3)):
             repeated.add(key)
+    # A Word-style report sets the book title as the verso head and the
+    # current chapter as the recto head, both on one baseline in one size,
+    # with the folio elsewhere. Chapters of a page or two name their recto
+    # head too rarely for the frequency test, but it takes the slot the
+    # recurring head holds on other pages.
+    slots = Counter((region, round(bottom), round(top)) for _index, region, bottom, top, key in placed
+                    if key in repeated)
+    slots = [slot for slot, count in slots.items() if count >= max(3, len(pdf) * .15)]
+    for _index, region, bottom, top, key in placed:
+        if key in repeated or not key or len(key) > 60 or len(key.split()) > 10 or key == "#":
+            continue
+        for band, low, high in slots:
+            overlap = min(top, high) - max(bottom, low)
+            tall, short = max(top - bottom, high - low), min(top - bottom, high - low)
+            if band == region and overlap >= .6 * tall > 0 and tall <= short * 1.6:
+                repeated.add(key)
+                break
     return repeated
 
 

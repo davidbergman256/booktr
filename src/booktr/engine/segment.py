@@ -48,6 +48,23 @@ def split_paragraphs(page_text: str) -> list[str]:
 
 _QUOTES = "„“”\"'‘’«»"
 
+# "This page intentionally left blank", "[This page is intentionally blank]",
+# "Page left blank intentionally": a duplex printing notice on an otherwise
+# empty page, not text of the book.
+_BLANK_NOTICE = re.compile(
+    r"(?:this )?(?:page )?(?:is |has been |was )?(?:left )?"
+    r"(?:(?:intentionally|deliberately|purposely|purposefully) (?:left )?blank"
+    r"|left blank(?: (?:intentionally|deliberately|purposely|on purpose))?)"
+    r"(?: page)?(?: for (?:duplex|double sided) printing)?"
+)
+
+
+def is_blank_page_notice(text: str) -> bool:
+    words = " ".join(re.findall(r"[^\W\d_]+", text.casefold()))
+    # A bare "Left blank" may be a form's entry; the notice names the page or the intent.
+    return (len(words) <= 80 and bool(_BLANK_NOTICE.fullmatch(words))
+            and bool(re.search(r"\b(?:page|intentionally|deliberately|purposely|purposefully|purpose)\b", words)))
+
 
 def looks_like_heading(paragraph: str) -> bool:
     p = paragraph.strip()
@@ -430,8 +447,12 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
     # Pages whose paragraphs open with a first-line indent: there a page
     # that opens flush left after a full last line continues the paragraph.
     book_indents = any(isinstance(page, dict) and page.get("indents") for page in pages)
+    # Pages left blank (at most a "this page intentionally left blank"
+    # notice): a sentence cut by such a verso, or a removed foldout, goes on
+    # past it on the next page with text.
+    empty_pages: set[int] = set()
+    prior = None  # the last page with text or pictures
     for page_index, page in enumerate(pages, start=1):
-        prior = pages[page_index - 2] if page_index > 1 else None
         ended_full = isinstance(prior, dict) and bool(prior.get("ends_full"))
         if isinstance(page, dict):
             page_no = page.get("index", page_index)
@@ -467,6 +488,15 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
         else:
             page_no = page_index
             blocks = [{"type": "paragraph", "text": p} for p in split_paragraphs(page)]
+        blocks = [block for block in blocks if not (block.get("type") in ("paragraph", "heading")
+                                                    and is_blank_page_notice(block.get("text", "")))]
+        if (not any(block.get("type") in ("paragraph", "heading") and block.get("text", "").strip()
+                    for block in blocks)
+                and not (isinstance(page, dict) and any(a.get("role") != "scan_background"
+                                                        for a in page.get("images", [])))):
+            empty_pages.add(page_no)
+            continue
+        prior = page
         first_in_page = True
         floated = False
         resumed, more = more, isinstance(page, dict) and bool(page.get("more"))
@@ -521,7 +551,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             if (first_in_page and previous and carries
                     and bool(verse) == bool(current["paragraphs"][target].get("verse"))
                     and id(current["paragraphs"][target]) not in floats
-                    and current["paragraphs"][target]["source_pages"][-1] == page_no - 1
+                    and set(range(current["paragraphs"][target]["source_pages"][-1] + 1, page_no)) <= empty_pages
+                    and page_no - current["paragraphs"][target]["source_pages"][-1] <= 3
                     and (floated or not any(a.get("source_page") == page_no and a.get("role") != "scan_background"
                                             and (a.get("bbox") or [0, 0])[1] < (block.get("bbox") or [0, 0])[1]
                                             for a in images))):
