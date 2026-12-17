@@ -68,6 +68,14 @@ EXTRACTION_VERSION = 28
 UNDECODABLE_SHARE = .1
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
+# Pixel budget of one rendered page or crop. 160 dpi stays for book pages up
+# to A3; a poster, banner or mis-sized scan is rendered coarser, so an OCR
+# request stays far below the API's 50 MB request cap (vision models downscale
+# to about 2048 px anyway) and a 200-inch page cannot exhaust the RAM.
+RENDER_MAX_PIXELS = 6_000_000
+RENDER_MAX_SIDE = 4096
+# Side of the page size (A4, in points) that drawing thresholds are tuned for.
+REFERENCE_PAGE_SIDE = (595 * 842) ** .5
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
 Return one JSON object:
 {"blocks":[{"type":"paragraph|heading", "text":"verbatim text", "bbox":[left,top,right,bottom]}],
@@ -403,14 +411,39 @@ def _object_bounds(obj):
     return bounds
 
 
+def _render_scale(width: float, height: float) -> float:
+    """RENDER_SCALE, reduced so a width x height pt area fits the pixel budget."""
+    if width <= 0 or height <= 0:
+        return RENDER_SCALE
+    return min(RENDER_SCALE, (RENDER_MAX_PIXELS / (width * height)) ** .5,
+               RENDER_MAX_SIDE / max(width, height))
+
+
 def _render_png(page) -> bytes:
-    bitmap = page.render(scale=RENDER_SCALE)
+    bitmap = page.render(scale=_render_scale(*page.get_size()))
     try:
         buf = io.BytesIO()
         bitmap.to_pil().save(buf, format="PNG")
         return buf.getvalue()
     finally:
         bitmap.close()
+
+
+def _bounded_png(path: Path) -> bytes:
+    """A saved page image within the render budget (older jobs saved larger ones)."""
+    from PIL import Image
+
+    data = path.read_bytes()
+    with Image.open(io.BytesIO(data)) as picture:
+        width, height = picture.size
+        factor = min(1.0, (RENDER_MAX_PIXELS / (width * height)) ** .5, RENDER_MAX_SIDE / max(width, height))
+        if factor >= 1:
+            return data
+        size = (max(1, round(picture.width * factor)), max(1, round(picture.height * factor)))
+        buf = io.BytesIO()
+        picture.resize(size, Image.Resampling.LANCZOS).save(buf, format="PNG")
+    path.write_bytes(buf.getvalue())
+    return buf.getvalue()
 
 
 _OBJECT_HEADER = re.compile(rb"\s*(\d+)\s+\d+\s+obj\b")
@@ -466,7 +499,7 @@ def _has_text_layer(pdf) -> bool:
 def _save_crop(page, bbox: list[float], destination: Path) -> None:
     left, top, right, bottom = bbox
     width, height = page.get_size()
-    bitmap = page.render(scale=RENDER_SCALE,
+    bitmap = page.render(scale=_render_scale(right - left, bottom - top),
                          crop=(max(0, left), max(0, height - bottom),
                                max(0, width - right), max(0, top)))
     try:
@@ -822,12 +855,55 @@ def _union_coverage(boxes: list[list[float]], width: float, height: float) -> fl
     return covered / (width * height)
 
 
+def _join_repeats(groups: list[list[float]]) -> list[list[float]]:
+    """Join a run of similar drawings in one row or column into one picture.
+
+    Bunting, a border of stars or a row of icons is one decoration; printed
+    as separate pictures it becomes a column of fragments down the page.
+    A run needs at least four similar shapes (each side within 1.6x), lined
+    up with gaps no wider than the shapes themselves.
+    """
+    def similar(a, b):
+        return all(max(x, y) <= 1.6 * min(x, y) for x, y in
+                   ((a[2] - a[0], b[2] - b[0]), (a[3] - a[1], b[3] - b[1])))
+
+    def neighbours(a, b, axis):
+        across, along = (1, 0) if axis == 0 else (0, 1)
+        lo, hi = max(a[across], b[across]), min(a[across + 2], b[across + 2])
+        size = min(a[across + 2] - a[across], b[across + 2] - b[across])
+        gap = max(a[along], b[along]) - min(a[along + 2], b[along + 2])
+        reach = min(a[along + 2] - a[along], b[along + 2] - b[along])
+        return hi - lo >= .8 * size and gap <= reach
+
+    groups = [list(g) for g in groups]
+    for axis in (0, 1):
+        runs: list[list[list[float]]] = []
+        for box in sorted(groups, key=lambda g: g[axis]):
+            run = next((r for r in runs if similar(r[-1], box) and neighbours(r[-1], box, axis)), None)
+            if run is None:
+                runs.append([box])
+            else:
+                run.append(box)
+        groups = []
+        for run in runs:
+            if len(run) >= 4:
+                groups.append([min(g[0] for g in run), min(g[1] for g in run),
+                               max(g[2] for g in run), max(g[3] for g in run)])
+            else:
+                groups.extend(run)
+    return groups
+
+
 def _vector_images(page, page_no: int, directory: Path, first_index: int,
                    raster_boxes: list[list[float]]) -> list[dict]:
     """Retain vector illustrations, joining nearby drawing components."""
     import pypdfium2.raw as raw
 
     width, height = page.get_size()
+    # Gaps and sizes are judged as on a book page: a poster or banner is a
+    # scaled-up sheet, so its drawings' parts lie proportionally further apart.
+    scale = max(1.0, (width * height) ** .5 / REFERENCE_PAGE_SIDE)
+    gap = 12 * scale
     groups: list[list[float]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
         box = _display_box(page, *_object_bounds(obj))
@@ -839,16 +915,17 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
         if any(box[0] >= b[0] and box[1] >= b[1] and box[2] <= b[2] and box[3] <= b[3]
                for b in raster_boxes):
             continue
-        touching = [g for g in groups if not (box[2] + 12 < g[0] or g[2] + 12 < box[0]
-                                               or box[3] + 12 < g[1] or g[3] + 12 < box[1])]
+        touching = [g for g in groups if not (box[2] + gap < g[0] or g[2] + gap < box[0]
+                                               or box[3] + gap < g[1] or g[3] + gap < box[1])]
         for group in touching:
             box = [min(box[0], group[0]), min(box[1], group[1]),
                    max(box[2], group[2]), max(box[3], group[3])]
             groups.remove(group)
         groups.append(box)
     images: list[dict] = []
-    for bbox in groups:
-        if bbox[2] - bbox[0] < 18 or bbox[3] - bbox[1] < 18 or _decorative_band(bbox, width, height):
+    for bbox in _join_repeats(groups):
+        if (bbox[2] - bbox[0] < 18 * scale or bbox[3] - bbox[1] < 18 * scale
+                or _decorative_band(bbox, width, height)):
             continue
         ident = f"img-p{page_no:04d}-{first_index + len(images):03d}"
         relative = f"assets/{ident}.png"
@@ -1843,7 +1920,7 @@ def run(engine):
                 job._chunk_path("ingest", key).unlink()
 
     def ocr(metadata: dict) -> dict:
-        png = (job.dir / metadata["ocr_image"]).read_bytes()
+        png = _bounded_png(job.dir / metadata["ocr_image"])
         if not metadata.get("anchor_repair"):
             request = (f"Transcribe source page {metadata['index']} with its footnotes and visible figures.\n"
                        "The optional existing text layer below may help transcription; verify against the image:\n"
