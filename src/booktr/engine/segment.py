@@ -383,7 +383,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 continue  # "NAME (CONT'D)" repeats the speaker of the speech it resumes
             verse = block.get("verse")
             # A verse line in capitals ("NOTHING ELSE TO DECLARE") is no heading.
-            if block.get("type") == "heading" or (not verse and looks_like_heading(para)):
+            # A pull quote or margin note in capitals is no chapter title either.
+            if block.get("type") == "heading" or (not verse and not block.get("aside") and looks_like_heading(para)):
                 new_chapter(para)
                 current["source_page"] = page_no
                 current["bbox"] = block.get("bbox")

@@ -141,11 +141,14 @@ def _shadow_runs(chars: list[dict]) -> set[int]:
     return dropped
 
 
-def _lines(chars: list[dict], *, ltr_base: bool = False) -> list[dict]:
+def _lines(chars: list[dict], *, ltr_base: bool = False, near: bool = False) -> list[dict]:
     """Group baselines before small superscripts, preserving positioned markers.
 
     ltr_base: the text was laid out with a left-to-right paragraph direction
     (BookTr's own Czech output), so no line is read as a right-to-left line.
+    near: smaller type joins a line only beside or among its glyphs. Without
+    it, smaller type anywhere on (or raised over) the baseline joins and the
+    line is marked "far" (a margin note or pull quote may be mixed into it).
     """
     lines: list[dict] = []
     # Glyphs sharing an x0 (zero-advance joiners and marks) keep their
@@ -163,15 +166,19 @@ def _lines(chars: list[dict], *, ltr_base: bool = False) -> list[dict]:
                 # A lone initial several lines tall is a drop cap: text
                 # beside it is body lines, never its superscripts.
                 and not (len(line["chars"]) == 1 and size < line["size"] * .5))
-        )]
+        ) and not (near and _apart(char, line))]
         if matches:
             line = min(matches, key=lambda line: abs(char["bottom"] - line["baseline"]))
+            if _apart(char, line):
+                line["far"] = True
             line["chars"].append(char)
             line["top"] = min(line["top"], char["top"])
             line["bottom"] = max(line["bottom"], char["bottom"])
+            line["x0"] = min(line["x0"], char["x0"])
+            line["x1"] = max(line["x1"], char["x1"])
         else:
             lines.append({"chars": [char], "baseline": char["bottom"], "size": size,
-                          "top": char["top"], "bottom": char["bottom"]})
+                          "top": char["top"], "bottom": char["bottom"], "x0": char["x0"], "x1": char["x1"]})
     lines = [part for line in lines for part in _split_mark_tiers(line)]
     for line in lines:
         line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: (c["x0"], order[id(c)])))
@@ -338,6 +345,18 @@ def _with_drop_caps(lines: list[dict]) -> list[dict]:
         for line in beside:
             line["x0"] = cap["x0"]
     return [line for line in lines if line["chars"]]
+
+
+def _apart(char: dict, line: dict) -> bool:
+    """Smaller type well clear of a line's glyphs: text set beside it.
+
+    Superscripts, indices and small capitals touch the text they belong to;
+    a margin note or a pull quote in another size is separated from the
+    body by a clear strip although their baselines may coincide.
+    """
+    size = float(char["size"])
+    return (size < line["size"] * .85
+            and (char["x0"] > line["x1"] + size * .6 or char["x1"] < line["x0"] - size * .6))
 
 
 def _tracking(line: dict) -> float:
@@ -580,6 +599,76 @@ def _column_gutters(lines: list[dict], width: float, body_size: float) -> list[t
     return sorted(gutters)
 
 
+def _asides(lines: list[dict], body_size: float) -> bool:
+    """Mark text set beside the body in another size (pull quote, margin note).
+
+    A sidebar, pull quote or margin note shares the height of some body
+    lines but not their baselines: read row by row the two texts interleave,
+    and paragraphs of body text are cut where the box lines fall between.
+    A band of consecutive lines that all lie on one side or the other of a
+    clear vertical strip, both sides holding running text and one side set
+    at least 10% larger or smaller than the other, is such a box. Its lines
+    get ``aside`` (the band) and are read on their own; the body lines
+    beside it get ``measure``, the edges of their narrowed text frame.
+    """
+    def extent(line):
+        visible = [c for c in line["chars"] if c["text"].strip()]
+        return (min(c["x0"] for c in visible), max(c["x1"] for c in visible)) if visible else None
+
+    def size_of(side):
+        return Counter(round(float(c["size"]), 1) for line in side for c in line["chars"]
+                       if c["text"].strip()).most_common(1)[0][0]
+
+    def running(side):
+        words = sum(len(_line_text(line).split()) for line in side)
+        return words >= 5 and words >= len(side) * 2.5
+
+    order = sorted((line for line in lines if extent(line)), key=lambda line: line["top"])
+    spans = [extent(line) for line in order]
+    taken: set[int] = set()
+    bands = 0
+    for i, a in enumerate(order):
+        for j in range(i + 1, len(order)):
+            b = order[j]
+            if b["top"] > a["bottom"] + max(a["size"], b["size"]):
+                break
+            (l0, l1), (r0, r1) = sorted((spans[i], spans[j]))
+            if r0 - l1 < body_size * .5 or i in taken or j in taken:
+                continue
+            middle = (l1 + r0) / 2
+
+            def apart(k):
+                return spans[k][1] <= middle or spans[k][0] >= middle
+
+            if not all(apart(k) for k in range(i, j + 1)):
+                continue
+            start, end = i, j
+            while start > 0 and apart(start - 1):
+                start -= 1
+            while end + 1 < len(order) and apart(end + 1):
+                end += 1
+            band = range(start, end + 1)
+            left = [order[k] for k in band if spans[k][1] <= middle]
+            right = [order[k] for k in band if spans[k][0] >= middle]
+            sizes = size_of(left), size_of(right)
+            # The body is the side set in the page's text size.
+            body, aside = (left, right) if abs(sizes[0] - body_size) <= abs(sizes[1] - body_size) else (right, left)
+            ratio = size_of(aside) / size_of(body)
+            if (len(body) < 2 or .9 < ratio < 1 / .9 or not running(body) or not running(aside)
+                    or max(extent(line)[1] for line in left) >= min(extent(line)[0] for line in right)):
+                continue
+            taken.update(band)
+            for line in aside:
+                # A heading set beside the box in the margin is no part of it.
+                if abs(line["size"] - size_of(aside)) <= abs(line["size"] - size_of(body)):
+                    line["aside"] = bands + 1
+            edges = [extent(line) for line in body]
+            for line in body:
+                line["measure"] = (min(x0 for x0, _ in edges), max(x1 for _, x1 in edges))
+            bands += 1
+    return bool(bands)
+
+
 def _column_lines(chars: list[dict], width: float,
                   body_size: float) -> tuple[list[dict], list[tuple[float, float]]]:
     """Build lines in reading order, column by column on multi-column pages.
@@ -594,6 +683,12 @@ def _column_lines(chars: list[dict], width: float,
         lines = _lines(chars)
     gutters = _column_gutters(lines, width, body_size)
     if not gutters:
+        if any(line.get("far") for line in lines):
+            near = _lines(chars, near=True)
+            if _asides(near, body_size):
+                lines = near
+        else:
+            _asides(lines, body_size)
         return _side_by_side(lines), []
     middles = [(a + b) / 2 for a, b in gutters]
     spanning: list[dict] = []
@@ -1830,6 +1925,9 @@ def _hard_breaks(body: list[tuple[dict, str]], leading: float, width: float) -> 
             k += 1
             group.append(lines[k])
         slack = previous["size"] * .1
+        if "measure" in previous:
+            # Beside a pull quote or margin note the frame is narrower.
+            group = [member for member in group if "measure" in member]
         if (previous["x1"] + room < max(edge(member) for member in group) - slack
                 and previous["x1"] - previous["x0"] + room < max(edge(m) - m["x0"] for m in group) - slack):
             breaks.add(n)
@@ -1987,7 +2085,8 @@ def _verse_lines(body: list[tuple[dict, str]], body_size: float, leading: float,
             if centred[r]:
                 fits = line["x1"] - line["x0"] + room < widest
             else:
-                fits = line["x1"] + room < longest
+                # Beside a pull quote or margin note the frame is narrower.
+                fits = line["x1"] + room < min(longest, line.get("measure", (0, longest))[1])
             fits = fits and not ends_wrapped(texts[i])
             mark = bool(_LINE_END_MARK.search(texts[i]))
             sound += fits
@@ -2341,6 +2440,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     body_size = sizes.most_common(1)[0][0]
     lines, gutters = _column_lines(chars, width, body_size)
+    # A pull quote or margin note beside the body is read on its own.
+    aside_chars = [c for line in lines if line.get("aside") for c in line["chars"]]
+    lines = [line for line in lines if not line.get("aside")]
     gutter = gutters[0] if gutters else None
     body_size = _prose_size(lines, sizes)
     # Column c lies between the middles of the gutters on either side of it.
@@ -2559,6 +2661,12 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         # to a character short of the edge.
         return right is not None and line["x1"] >= right - body_size
 
+    column_sizes = {}  # the type size of each column's text
+    for column in {line.get("column") for line, _ in body}:
+        counts = Counter(round(float(c["size"]), 1) for line, _ in body if line.get("column") == column
+                         for c in line["chars"] if c["text"].strip())
+        if counts:
+            column_sizes[column] = counts.most_common(1)[0][0]
     indents = False  # a paragraph here starts with a first-line indent
     last_prose = None  # the last line of prose on the page
     current = None
@@ -2608,7 +2716,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         # Chinese and Japanese indent with ideographic spaces (U+3000), which
         # PDFs draw as glyphs with a box at the margin: measure the ink.
         start = min((c["x0"] for c in line["chars"] if c["text"].strip()), default=line["x0"])
-        indented = start > margins.get(column, left_margin) + body_size * .65
+        indented = start > line.get("measure", (margins.get(column, left_margin),))[0] + body_size * .65
         inset = insets.get(n)
         # A block quote is its own block; inside it a line continues the
         # paragraph when it starts at the block's edge below a full line.
@@ -2643,7 +2751,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             ended = (column not in hanging and
                      column_line["x1"] < right_edges.get(column_line["column"], column_line["x1"]) - body_size * 2.5)
             new = (heading or blocks[column_block]["type"] == "heading" or indented or ended
-                   or abs(line["size"] - column_line["size"]) >= body_size * .10 - .01)
+                   or abs(line["size"] - column_line["size"]) >= body_size * .10 - .01
+                   # A sidebar set in its own type size is no continuation.
+                   or abs(column_sizes.get(column, body_size) - column_sizes.get(column_line["column"], body_size))
+                   >= body_size * .10 - .01)
             if not new:
                 current = column_block
                 frozen.add(current)
@@ -2707,6 +2818,19 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         for block in blocks:
             x0, top, x1, bottom = block["bbox"]
             block["bbox"] = [width - x1, top, width - x0, bottom]
+    if aside_chars:
+        aside = extract_layout(aside_chars, width, height, page, narration_only=narration_only,
+                               typst_text=typst_text)
+        for block in aside["blocks"] + [{"type": "paragraph", "text": f"{note['label']} {note['text']}",
+                                         "bbox": [0, height, 0, height]} for note in aside["footnotes"]]:
+            # It follows the paragraph beside it, which stays whole; a float
+            # never takes the text continued from or onto another page.
+            block.update(type="paragraph", float=True, aside=True)
+            at = max((k + 1 for k, other in enumerate(blocks) if other["bbox"][1] <= block["bbox"][1]), default=0)
+            blocks.insert(at, block)
+        warnings_aside = aside["warnings"]
+    else:
+        warnings_aside = []
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
     anchored = set(note_tokens(text))
     semantic_definitions = {annotation["footnote_id"] for annotation in annotations or [] if annotation.get("footnote_id")}
@@ -2714,7 +2838,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # ingest links it to that marker once every page is read.
     warnings = [f"Footnote {note['label']} on source page {page} has no confident body anchor."
                 for note in footnotes if note["id"] not in anchored and note["id"] not in semantic_definitions
-                and note["label"] not in (pending_labels or ())]
+                and note["label"] not in (pending_labels or ())] + warnings_aside
     external = sorted({annotation["note_id"] for annotation in annotations or [] if annotation.get("note_id")})
     result = {"blocks": blocks, "footnotes": footnotes, "text": text, "warnings": warnings,
               "footnote_continuations": continuations, "external_footnotes": external}

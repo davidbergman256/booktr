@@ -159,7 +159,11 @@ log = logging.getLogger("booktr.ingest")
 # 58: a vertical CJK text box drawn with upright glyphs in an @-font (upright
 #     ideographs and tate-chu-yoko numbers, sideways Latin words) is read as
 #     columns, and its plain frame is not reprinted as an illustration.
-EXTRACTION_VERSION = 58
+# 59: a pull quote, margin note or sidebar set beside native body text in
+#     another type size is read as its own floating paragraph (no longer
+#     merged into body lines as raised letters), and a smaller-type sidebar
+#     column never continues the body paragraph.
+EXTRACTION_VERSION = 59
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
