@@ -17,13 +17,16 @@ from ..errors import BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, extract_oriented_layout,
                        footnote_id, margin_key, note_tokens, without_running_margins)
+from .visibility import ocg_states, pdfium_text_may_hide, reader_page
 
 log = logging.getLogger("booktr.ingest")
 # 11: text-free pages printed as raster tiles/line strips are OCR'd;
 #     tiled rasters jointly covering the page are one scan.
 # 12: visible FreeText annotations and filled text/choice form fields are
 #     read as page content (flattened copy); vector bounds in forms located.
-EXTRACTION_VERSION = 12
+# 13: native text a viewer never shows (optional content switched off,
+#     clipped away, off the page, white on paper, sub-point) is not read.
+EXTRACTION_VERSION = 13
 MIN_TEXT_CHARS = 50
 RENDER_SCALE = 160 / 72
 OCR_SYSTEM = """[OCR] Transcribe this original book page faithfully; never translate or invent text.
@@ -807,7 +810,7 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
     for obj in page.get_objects(max_depth=1):
         if obj.type != raw.FPDF_PAGEOBJ_TEXT:
             return None
-        if not hasattr(obj, "get_font_size"):
+        if not hasattr(obj, "get_font_size") or pdfium_text_may_hide(obj, width, height):
             return None
         matrix = obj.get_matrix()
         if (matrix.a, matrix.b, matrix.c, matrix.d) != (1, 0, 0, 1):
@@ -948,6 +951,7 @@ def run(engine):
             pdf = pdfium.PdfDocument(data)
             layout_pdf = pdfplumber.open(io.BytesIO(data))
         repeated_margins = _running_margins(pdf)
+        oc_states = ocg_states(layout_pdf)
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
         for index in range(total):
@@ -1008,7 +1012,7 @@ def run(engine):
                 if large_partial_scan and not full_scan and text.strip():
                     # A large illustration between native paragraphs is not a
                     # scanned page. A hidden text layer *over* it may be one.
-                    chars = layout_pdf.pages[index].chars
+                    chars = reader_page(layout_pdf.pages[index], page, oc_states).chars
                     def covers_text(asset):
                         x0, y0, x1, y1 = asset["bbox"]
                         return any(x0 < c["x0"] < x1 and y0 < (c["top"] + c["bottom"]) / 2 < y1
@@ -1043,7 +1047,7 @@ def run(engine):
                         continue
                 native_narration = False
                 if narration_only:
-                    pl_page = layout_pdf.pages[index]
+                    pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
                     native_chars = without_running_margins(pl_page.chars, height, repeated_margins)
                     visible_chars = [char for char in native_chars if char.get("text", "").strip()]
                     native_body_chars = sum(len(char["text"].strip()) for char in visible_chars
@@ -1078,7 +1082,7 @@ def run(engine):
                         pl_page.close()
                         continue
                 if native_narration or (not full_scan and not large_partial_scan):
-                    pl_page = layout_pdf.pages[index]
+                    pl_page = reader_page(layout_pdf.pages[index], page, oc_states)
                     chars = native_chars if narration_only else without_running_margins(
                         pl_page.chars, height, repeated_margins)
                     layout = extract_oriented_layout(chars, pl_page.lines, width, height, index + 1,

@@ -137,7 +137,8 @@ class Engine:
         # OCR; an all-scan v9 book lacks them, so it is safe too.
         # Version 12 reads FreeText/form-field text as page content; the
         # old scan is only kept for pages without such annotations.
-        if ingest.EXTRACTION_VERSION in (10, 11, 12) and ingest.matches_old_scan(self, extraction_signature(9)):
+        # Version 13 only stops reading native text that viewers never show.
+        if ingest.EXTRACTION_VERSION in (10, 11, 12, 13) and ingest.matches_old_scan(self, extraction_signature(9)):
             self.job.ensure_fingerprint("extraction", signature, [], [])
         self._migrated_cover = self._migrate_text_cover(ingest, segment, signature)
         self.job.ensure_fingerprint("extraction", signature, artifacts, chunk_stages)

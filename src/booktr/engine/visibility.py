@@ -1,0 +1,332 @@
+"""Keep only the glyphs a reader of the PDF actually sees.
+
+A PDF text layer may carry text that no viewer displays: optional-content
+layers switched off by default (a second language on the same baselines),
+glyphs clipped away or placed outside the page, white text on a white page,
+and sub-point licence stamps. Reading them as prose interleaves foreign
+letters into every visible line. Invisible OCR text (render mode 3) is a
+separate case handled by scan detection and is deliberately kept here.
+"""
+from __future__ import annotations
+
+import ctypes
+import logging
+
+log = logging.getLogger("booktr.ingest")
+
+MIN_VISIBLE_SIZE = 1.0  # points; smaller glyphs cannot be read on screen or paper
+INK = 230  # 8-bit grey: darker pixels under a white glyph mean it is printed on something
+
+
+def _objid(value) -> int | None:
+    return getattr(value, "objid", None)
+
+
+def _resolve(value):
+    from pdfminer.pdftypes import resolve1
+
+    return resolve1(value)
+
+
+def ocg_states(layout_pdf) -> dict[int, bool] | None:
+    """Default-view state of every optional content group, keyed by object id."""
+    try:
+        properties = _resolve(layout_pdf.doc.catalog.get("OCProperties"))
+        if not isinstance(properties, dict):
+            return None
+        config = _resolve(properties.get("D")) or {}
+        base = getattr(_resolve(config.get("BaseState")), "name", "ON")
+        states = {}
+        for group in _resolve(properties.get("OCGs")) or []:
+            if _objid(group) is not None:
+                states[_objid(group)] = base != "OFF"
+        for name, visible in (("ON", True), ("OFF", False)):
+            for group in _resolve(config.get(name)) or []:
+                if _objid(group) is not None:
+                    states[_objid(group)] = visible
+        return states if any(not visible for visible in states.values()) else None
+    except Exception:  # malformed optional content must not stop a readable book
+        log.warning("Ignoring unreadable optional content configuration", exc_info=True)
+        return None
+
+
+def _hidden_group(ref, states: dict[int, bool]) -> bool:
+    """Is an /OC group or membership dictionary off in the default view?"""
+    group = _resolve(ref)
+    if not isinstance(group, dict):
+        return False
+    kind = getattr(_resolve(group.get("Type")), "name", "")
+    if kind != "OCMD":
+        return states.get(_objid(ref), True) is False
+    members = _resolve(group.get("OCGs"))
+    members = members if isinstance(members, list) else [members] if members is not None else []
+    shown = [states.get(_objid(member), True) for member in members if _objid(member) is not None]
+    if not shown:
+        return False  # visibility expressions alone: never guess a page away
+    policy = getattr(_resolve(group.get("P")), "name", "AnyOn")
+    return not {"AllOn": all(shown), "AnyOff": not all(shown),
+                "AllOff": not any(shown)}.get(policy, any(shown))
+
+
+def _bbox(points, ctm) -> tuple[float, float, float, float] | None:
+    from pdfminer.utils import apply_matrix_pt
+
+    mapped = [apply_matrix_pt(ctm, point) for point in points]
+    if not mapped:
+        return None
+    xs, ys = [p[0] for p in mapped], [p[1] for p in mapped]
+    return min(xs), min(ys), max(xs), max(ys)
+
+
+def _visible_layout(pl_page, states: dict[int, bool] | None):
+    """Interpret the page like pdfplumber, omitting off layers and clipped-out glyphs."""
+    from pdfminer.pdfinterp import PDFPageInterpreter
+    from pdfminer.psparser import PSLiteral, literal_name
+    from pdfminer.pdftypes import stream_value
+    from pdfplumber.page import PDFPageAggregatorWithMarkedContent
+
+    class Device(PDFPageAggregatorWithMarkedContent):
+        interpreter = None
+
+        def _keep_visible(self, before: int) -> None:
+            interpreter = self.interpreter
+            if interpreter is None or len(self.cur_item._objs) <= before:
+                return
+            kept = [obj for obj in self.cur_item._objs[before:] if interpreter.shows(obj)]
+            del self.cur_item._objs[before:]
+            self.cur_item._objs.extend(kept)
+
+        def render_char(self, *args, **kwargs):
+            before = len(self.cur_item._objs)
+            advance = super().render_char(*args, **kwargs)
+            self._keep_visible(before)
+            return advance
+
+        def render_image(self, *args, **kwargs):
+            before = len(self.cur_item._objs)
+            super().render_image(*args, **kwargs)
+            self._keep_visible(before)
+
+        def paint_path(self, *args, **kwargs):
+            before = len(self.cur_item._objs)
+            super().paint_path(*args, **kwargs)
+            self._keep_visible(before)
+
+    class Interpreter(PDFPageInterpreter):
+        inherited_clip = None
+        inherited_hidden = False
+
+        def dup(self):
+            child = super().dup()
+            child.inherited_clip = self.clip
+            child.inherited_hidden = self.hidden()
+            return child
+
+        def init_resources(self, resources):
+            super().init_resources(resources)
+            properties = _resolve((resources or {}).get("Properties"))
+            self.properties = properties if isinstance(properties, dict) else {}
+
+        def init_state(self, ctm):
+            super().init_state(ctm)
+            self.clip = self.inherited_clip
+            self.clips = []
+            self.marks: list[bool] = []
+
+        def render_contents(self, resources, streams, ctm=None):
+            previous, self.device.interpreter = self.device.interpreter, self
+            try:
+                if ctm is None:
+                    super().render_contents(resources, streams)
+                else:
+                    super().render_contents(resources, streams, ctm=ctm)
+            finally:
+                self.device.interpreter = previous
+
+        def hidden(self) -> bool:
+            return self.inherited_hidden or any(self.marks)
+
+        def shows(self, obj) -> bool:
+            if self.hidden():
+                return False
+            if self.clip is None:
+                return True
+            x0, y0, x1, y1 = self.clip
+            return obj.x0 < x1 and obj.x1 > x0 and obj.y0 < y1 and obj.y1 > y0
+
+        def do_q(self):
+            self.clips.append(self.clip)
+            super().do_q()
+
+        def do_Q(self):
+            if self.clips:
+                self.clip = self.clips.pop()
+            super().do_Q()
+
+        def _set_clip(self):
+            points = [(seg[i], seg[i + 1]) for seg in self.curpath for i in range(1, len(seg) - 1, 2)]
+            box = _bbox(points, self.ctm)
+            if box is None:
+                return
+            if self.clip is not None:
+                box = (max(box[0], self.clip[0]), max(box[1], self.clip[1]),
+                       min(box[2], self.clip[2]), min(box[3], self.clip[3]))
+            self.clip = box
+
+        def do_W(self):
+            self._set_clip()
+            super().do_W()
+
+        def do_W_a(self):
+            self._set_clip()
+            super().do_W_a()
+
+        def do_BMC(self, tag):
+            self.marks.append(False)
+            super().do_BMC(tag)
+
+        def do_BDC(self, tag, props):
+            hidden = False
+            if states and isinstance(tag, PSLiteral) and tag.name == "OC":
+                ref = self.properties.get(props.name) if isinstance(props, PSLiteral) else props
+                hidden = _hidden_group(ref, states)
+            self.marks.append(hidden)
+            super().do_BDC(tag, props)
+
+        def do_EMC(self):
+            if self.marks:
+                self.marks.pop()
+            super().do_EMC()
+
+        def do_Do(self, xobjid):
+            if states:
+                try:
+                    xobj = stream_value(self.xobjmap[literal_name(xobjid)])
+                    if "OC" in xobj and _hidden_group(xobj.get("OC"), states):
+                        return
+                except (KeyError, TypeError, ValueError):
+                    pass
+            super().do_Do(xobjid)
+
+    device = Device(pl_page.pdf.rsrcmgr, pageno=pl_page.page_number, laparams=pl_page.pdf.laparams)
+    Interpreter(pl_page.pdf.rsrcmgr, device).process_page(pl_page.page_obj)
+    return device.get_result()
+
+
+def _white(color) -> bool:
+    if not isinstance(color, (tuple, list)) or not color:
+        return False
+    if not all(isinstance(v, (int, float)) for v in color):
+        return False  # patterns and named separations: assume ink
+    if len(color) == 4:
+        return all(v <= .03 for v in color)  # CMYK paper
+    return len(color) in (1, 3) and all(v >= .97 for v in color)
+
+
+def _on_ink(chars: list[dict], pdfium_page) -> list[dict]:
+    """White glyphs that are printed on something darker than paper."""
+    scale = 2
+    image = pdfium_page.render(scale=scale, may_draw_forms=False).to_pil().convert("L")
+    shown = []
+    for char in chars:
+        inset_x = (char["x1"] - char["x0"]) * .2
+        inset_y = (char["bottom"] - char["top"]) * .2
+        box = (max(0, int((char["x0"] + inset_x) * scale)), max(0, int((char["top"] + inset_y) * scale)),
+               min(image.width, int((char["x1"] - inset_x) * scale) + 1),
+               min(image.height, int((char["bottom"] - inset_y) * scale) + 1))
+        if box[2] <= box[0] or box[3] <= box[1] or image.crop(box).getextrema()[0] < INK:
+            shown.append(char)
+    return shown
+
+
+def reader_page(pl_page, pdfium_page, states: dict[int, bool] | None):
+    """Restrict a pdfplumber page's objects to what a viewer shows.
+
+    Returns the same page object; later ``.chars`` / ``.lines`` access sees
+    only visible content. Any interpreter failure keeps pdfplumber's own
+    parse, so a damaged file reads exactly as before.
+    """
+    if getattr(pl_page, "_booktr_visible", False) and "_objects" in vars(pl_page):
+        return pl_page  # close() flushes the filtered objects; then filter again
+    try:
+        layout = _visible_layout(pl_page, states)
+    except Exception:
+        log.warning("Visible-text filter failed on page %s; using all text", pl_page.page_number,
+                    exc_info=True)
+        layout = None
+    if layout is not None:
+        pl_page.flush_cache()
+        pl_page._layout = layout
+    objects = pl_page.objects
+    width, height = float(pl_page.width), float(pl_page.height)
+    chars = [c for c in objects.get("char", [])
+             if not (c["x1"] <= 0 or c["x0"] >= width or c["bottom"] <= 0 or c["top"] >= height)
+             # Type3 glyphs may report a sub-point size with a normal advance.
+             and max(float(c.get("size") or 0), c["x1"] - c["x0"], c["bottom"] - c["top"]) >= MIN_VISIBLE_SIZE]
+    white = [c for c in chars if c.get("text", "").strip() and _white(c.get("non_stroking_color"))]
+    if white and pdfium_page is not None:
+        try:
+            pw, ph = pdfium_page.get_size()
+            if abs(pw - width) < 1 and abs(ph - height) < 1:
+                unseen = {id(c) for c in white} - {id(c) for c in _on_ink(white, pdfium_page)}
+                chars = [c for c in chars if id(c) not in unseen]
+        except Exception:
+            log.warning("White-text check failed on page %s", pl_page.page_number, exc_info=True)
+    objects["char"] = chars
+    pl_page._booktr_visible = True
+    return pl_page
+
+
+def _mark_names(obj) -> list[str]:
+    import pypdfium2.raw as raw
+
+    names = []
+    for index in range(raw.FPDFPageObj_CountMarks(obj.raw)):
+        mark = raw.FPDFPageObj_GetMark(obj.raw, index)
+        length = ctypes.c_ulong()
+        if not raw.FPDFPageObjMark_GetName(mark, None, 0, ctypes.byref(length)) or not length.value:
+            continue
+        buffer = (ctypes.c_ushort * (length.value // 2 + 1))()
+        raw.FPDFPageObjMark_GetName(mark, buffer, length.value, ctypes.byref(length))
+        names.append(ctypes.string_at(buffer, length.value).decode("utf-16-le", "replace").rstrip("\x00"))
+    return names
+
+
+def _clip_box(obj) -> tuple[float, float, float, float] | None:
+    import pypdfium2.raw as raw
+
+    clip = raw.FPDFPageObj_GetClipPath(obj.raw)
+    if not clip:
+        return None
+    xs, ys = [], []
+    for path in range(raw.FPDFClipPath_CountPaths(clip)):
+        for index in range(raw.FPDFClipPath_CountPathSegments(clip, path)):
+            segment = raw.FPDFClipPath_GetPathSegment(clip, path, index)
+            x, y = ctypes.c_float(), ctypes.c_float()
+            if segment and raw.FPDFPathSegment_GetPoint(segment, ctypes.byref(x), ctypes.byref(y)):
+                xs.append(x.value)
+                ys.append(y.value)
+    return (min(xs), min(ys), max(xs), max(ys)) if xs else None
+
+
+def pdfium_text_may_hide(obj, width: float, height: float) -> bool:
+    """Could this PDFium text object be invisible to the reader?
+
+    A cheap screen for the PDFium fast path: anything doubtful goes to the
+    glyph parser, which then removes exactly the invisible glyphs.
+    """
+    import pypdfium2.raw as raw
+
+    left, bottom, right, top = obj.get_bounds()
+    if right <= 0 or left >= width or top <= 0 or bottom >= height:
+        return True
+    if "OC" in _mark_names(obj):
+        return True
+    rgba = [ctypes.c_uint() for _ in range(4)]
+    if raw.FPDFPageObj_GetFillColor(obj.raw, *(ctypes.byref(v) for v in rgba)):
+        if all(v.value >= 247 for v in rgba[:3]):
+            return True
+    clip = _clip_box(obj)
+    if clip and not (left < clip[2] and right > clip[0] and bottom < clip[3] and top > clip[1]):
+        return True
+    return False
