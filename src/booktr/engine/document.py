@@ -671,7 +671,12 @@ def without_running_margins(chars: list[dict], height: float,
     omitted = set()
     for line in lines:
         in_margin = line["bottom"] < height * .085 or line["top"] > height * .94
-        if in_margin and line["size"] <= body_size * 1.1 and margin_key(_line_text(line)) in repeated:
+        text = _line_text(line)
+        # Repeated keys come from PDFium's stream-order text. A line drawn
+        # glyph by glyph from right to left (an LTR line written backwards)
+        # reads mirrored there but in visual order here: accept either.
+        if in_margin and line["size"] <= body_size * 1.1 and (
+                margin_key(text) in repeated or margin_key(text[::-1]) in repeated):
             omitted.update(id(char) for char in line["chars"])
     return [char for char in chars if id(char) not in omitted]
 

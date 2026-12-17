@@ -84,7 +84,10 @@ log = logging.getLogger("booktr.ingest")
 #     paragraphs, not one paragraph per line.
 # 34: live labels of a vector diagram (box text, arrow labels beside it) stay
 #     in its picture, whose crop includes them, instead of being read as prose.
-EXTRACTION_VERSION = 34
+# 35: native lines drawn glyph by glyph from right to left (an LTR line written
+#     backwards) are read in visual order, not PDFium's mirrored stream order;
+#     their running headers are recognised and dropped.
+EXTRACTION_VERSION = 35
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
 UNDECODABLE_SHARE = .1
@@ -1710,8 +1713,43 @@ def _simple_text(page, text: str, width, height, index, margins, *, narration_on
         if row["x1"] - row["x0"] > 3 * row["size"] * len(row["text"]):
             return None  # Type3 font sized by its FontMatrix: read glyph geometry
         row["bottom"] += .2 * row["size"]
+    if _backward_glyphs(page):
+        return None
     rows = without_running_margins(rows, height, margins)
     return extract_layout(rows, width, height, index, narration_only=narration_only)
+
+
+def _backward_glyphs(page) -> bool:
+    """True when glyphs of a line are drawn out of visual order.
+
+    PDFium joins a line's characters in content-stream order. Some drivers
+    draw a left-to-right line backwards (last letter first, kerned back), or
+    its words from the right margin, so the stream-order text is mirrored or
+    shuffled although the page looks normal. The glyph parser orders by
+    position; send such pages there.
+    """
+    import ctypes
+
+    import pypdfium2.raw as raw
+
+    text_page = page.get_textpage()
+    try:
+        handle = text_page.raw
+        x, y = ctypes.c_double(), ctypes.c_double()
+        previous = None
+        for i in range(raw.FPDFText_CountChars(handle)):
+            if raw.FPDFText_IsGenerated(handle, i) == 1 or chr(raw.FPDFText_GetUnicode(handle, i) or 32).isspace():
+                continue
+            if not raw.FPDFText_GetCharOrigin(handle, i, x, y):
+                continue
+            size = raw.FPDFText_GetFontSize(handle, i) or 1.0
+            if previous is not None and abs(y.value - previous[1]) < .3 * size \
+                    and x.value < previous[0] - .3 * size:
+                return True
+            previous = (x.value, y.value)
+        return False
+    finally:
+        text_page.close()
 
 
 def _opaque_font_names(pl_page) -> set[str]:
