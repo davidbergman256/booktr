@@ -1,0 +1,159 @@
+{
+ "variant": "a",
+ "units": [
+  {
+   "kind": "title",
+   "text": "Reading Latin Verse",
+   "page": 1
+  },
+  {
+   "kind": "title",
+   "text": "A Short Guide to Scansion for Beginners",
+   "page": 1
+  },
+  {
+   "kind": "title",
+   "text": "M. A. Thornton",
+   "page": 1
+  },
+  {
+   "kind": "title",
+   "text": "Second Edition",
+   "page": 1
+  },
+  {
+   "kind": "heading",
+   "text": "Chapter 1. Quantity",
+   "page": 2
+  },
+  {
+   "kind": "prose",
+   "text": "Latin poetry is not built on stress, as English verse is, but on quantity: the time it takes to pronounce a syllable. A syllable is long when it contains a long vowel or a diphthong, or when its vowel is followed by two consonants. Every other syllable is short. Before you can read a single line of Virgil aloud with confidence, you must learn to hear this difference.",
+   "page": 2
+  },
+  {
+   "kind": "prose",
+   "text": "Dictionaries mark long vowels with a macron. The verb amō, “I love”, ends in a long vowel, while the noun rosa, “a rose”, has two short ones in the nominative but a long final vowel in the ablative rosā. In the same way the genitive rēgis differs from nothing in spelling but much in sound, and the old form cāsus was read with a long first syllable by every Roman schoolboy.",
+   "page": 2
+  },
+  {
+   "kind": "prose",
+   "text": "Students often ask whether they really need to learn these marks by heart. The honest answer is yes: a reader who knows that mālum means “an apple” while malum means “an evil” will never confuse them in a line of verse, and the metre itself will help with the rest.",
+   "page": 2
+  },
+  {
+   "kind": "heading",
+   "text": "Chapter 2. The Dactylic Hexameter",
+   "page": 2
+  },
+  {
+   "kind": "prose",
+   "text": "The dactylic hexameter is the metre of epic. Each line has six feet; the first four may be dactyls (one long and two short syllables) or spondees (two longs), the fifth is almost always a dactyl and the sixth has two syllables. In the scansion printed above each verse below, a dash marks a long syllable, a small curve marks a short one, a single bar divides the feet and a double bar shows the main pause, or caesura.",
+   "page": 2
+  },
+  {
+   "kind": "verse",
+   "text": "Arma virumque canō, Trōiae quī prīmus ab ōrīs",
+   "page": 2,
+   "scansion": "– ⏑ ⏑ | – ⏑ ⏑ | – ‖ – | – – | – ⏑ ⏑ | – –",
+   "nuclei": 17
+  },
+  {
+   "kind": "verse",
+   "text": "Ītaliam, fātō profugus, Lāvīniaque vēnit",
+   "page": 2,
+   "scansion": "– ⏑ ⏑ | – – | – ‖ ⏑ ⏑ | – ⏑ ⏑ | – ⏑ ⏑ | – –",
+   "nuclei": 16
+  },
+  {
+   "kind": "verse",
+   "text": "lītora, multum ille et terrīs iactātus et altō",
+   "page": 2,
+   "scansion": "– ⏑ ⏑ | – – | – ‖ – | – – | – ⏑ ⏑ | – –",
+   "nuclei": 16
+  },
+  {
+   "kind": "verse",
+   "text": "vī superum saevae memorem Iūnōnis ob īram;",
+   "page": 2,
+   "scansion": "– ⏑ ⏑ | – – | – ‖ ⏑ ⏑ | – – | – ⏑ ⏑ | – –",
+   "nuclei": 15
+  },
+  {
+   "kind": "prose",
+   "text": "Notice how the first line begins with two quick dactyls, as if the poet were setting out at speed, and how the heavy spondees of the fourth line slow the reader down before the name of the angry goddess. Read the four lines aloud several times, tapping the long syllables on the table, until the rhythm feels natural.",
+   "page": 2
+  },
+  {
+   "kind": "prose",
+   "text": "A useful habit is to mark the certain syllables first: diphthongs, vowels before two consonants and the last two feet, which hardly ever change. The remaining syllables can then usually be worked out by counting, because each line must contain exactly six feet.",
+   "page": 2
+  },
+  {
+   "kind": "heading",
+   "text": "Chapter 3. Reading with a Gloss",
+   "page": 3
+  },
+  {
+   "kind": "prose",
+   "text": "Beginners sometimes find it easier to read a passage with a word-by-word gloss printed above the Latin. The small English words are not a translation; they only remind you of the meaning of each form, so that your attention can stay on the sound of the line.",
+   "page": 3
+  },
+  {
+   "kind": "glossed",
+   "text": "Arma virumque canō, Trōiae quī prīmus ab ōrīs",
+   "gloss": "arms and-the-man I-sing of-Troy who first from shores",
+   "page": 3
+  },
+  {
+   "kind": "glossed",
+   "text": "Ītaliam, fātō profugus, Lāvīniaque vēnit",
+   "gloss": "to-Italy by-fate exiled and-Lavinian came",
+   "page": 3
+  },
+  {
+   "kind": "prose",
+   "text": "The same method works for Greek. Here is the first line of the Iliad, with its breathings and accents; the opening word, which means “anger”, announces the subject of the whole poem.",
+   "page": 3
+  },
+  {
+   "kind": "greek",
+   "text": "μῆνιν ἄειδε θεὰ Πηληϊάδεω Ἀχιλῆος",
+   "page": 3
+  },
+  {
+   "kind": "prose",
+   "text": "Once you can read a glossed line without hesitation, cover the gloss with a strip of paper and try again. Within a week most students find that they no longer need it for the commonest words.",
+   "page": 3
+  },
+  {
+   "kind": "heading",
+   "text": "Chapter 4. The Elegiac Couplet",
+   "page": 3
+  },
+  {
+   "kind": "prose",
+   "text": "The elegiac couplet joins a hexameter to a shorter line, the pentameter, which falls into two equal halves divided by a fixed pause. Ovid used this metre for his love poems and for the letters he wrote from exile on the shores of the Black Sea.",
+   "page": 3
+  },
+  {
+   "kind": "verse",
+   "text": "Parve, nec invideō, sine mē, liber, ībis in urbem,",
+   "page": 3,
+   "scansion": "– ⏑ ⏑ | – – | – ‖ ⏑ ⏑ | – ⏑ ⏑ | – ⏑ ⏑ | – –",
+   "nuclei": 17
+  },
+  {
+   "kind": "verse",
+   "text": "ei mihi, quod dominō nōn licet īre tuō!",
+   "page": 3,
+   "scansion": "– ⏑ ⏑ | – ⏑ ⏑ | – ‖ – ⏑ ⏑ | – ⏑ ⏑ | –",
+   "nuclei": 16
+  },
+  {
+   "kind": "prose",
+   "text": "In the pentameter the second half never admits a spondee, so once you have found the central pause the rest of the line scans itself. Practise on the couplet above and then on the exercises at the end of the book, checking each answer against the key before you move on.",
+   "page": 3
+  }
+ ]
+}

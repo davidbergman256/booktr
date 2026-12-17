@@ -1,25 +1,26 @@
 """Generate FB05-folio-high-bottom-margin PDFs (run with the tools venv).
 
-A short English essay booklet ("Notes from a Lighthouse Keeper") on US Letter
-(612 x 792 pt) with generous margins, the way LaTeX's default article/book
-classes or a Word document with 1.25" margins and a 0.75" footer place the
-page number: a bare arabic folio centred about 50 pt above the bottom edge,
-i.e. its glyph box ends near y = 742/792 (0.937 H), inside the 0.95 H band
-BookTr treats as "outer margin".
+A short English essay ("Notes from a Lighthouse Keeper", title + 3 chapters,
+19 paragraphs) on US Letter (612 x 792 pt) with generous margins and a bare
+arabic page number centred about 50 pt above the bottom edge (glyph box ends
+at ~0.94 H, inside the 0.95 H band BookTr treats as body). Variants:
 
-  var_a  LaTeX-like: Latin Modern-ish serif (Liberation Serif 11 pt, 13.6 pt
-         leading), justified, 15 pt first-line indents, folio 11 pt centred
-         at baseline 740 on every page but the first (\\pagestyle{plain}
-         with titlepage-less article: page 1 has folio too).
-  var_b  Word-like: Liberation Sans 11 pt body, 1.15 line spacing, 8 pt
-         space after paragraphs, no indents; footer folio 12 pt ("Footer"
-         style default 12 pt), centred at baseline 738, drawn FIRST in the
-         content stream (Word paints header/footer before the body).
-  var_c  like var_a but text block runs deep (bottom margin 0.9"), so the
-         gap between the last body baseline and the folio is ~1.4 leading.
+  var_a  LaTeX article-like control: 11 pt justified serif, folio 11 pt at
+         baseline 740, text block ends at 704.            -> handled (passes)
+  var_b  Word thesis: 12 pt double spaced, chapters on new pages, folio
+         0.75" from the edge. Folios dropped, but double spacing broke
+         paragraphs into lines and 14 pt headings were missed (other niche).
+  var_c  KEPT (case pdf). Word: body paragraphs formatted 10 pt Times-like,
+         footer PAGE field left in the 12 pt "Footer" style (Normal 12 pt),
+         folio baseline 741, drawn first in the content stream.
+         -> folios "1".."3" become chapter headings with page breaks and
+            split the paragraph that runs over a page turn.
+  var_d  Word, Calibri-metric (Carlito) 12 pt at 1.15 spacing, text down to
+         y=720, folio same size at baseline 742.          -> handled (passes)
 
+Only var_c is committed; `python make_pdf.py a b c d` rebuilds the others.
 Each variant gets a truth JSON: units (title, headings, paragraphs in order)
-and folios (list of page-number strings printed).
+and folios (page-number strings printed).
 """
 from __future__ import annotations
 
@@ -34,6 +35,8 @@ SERIF = "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf"
 SERIF_B = "/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf"
 SANS = "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"
 SANS_B = "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"
+CARLITO = "/usr/share/fonts/truetype/crosextra/Carlito-Regular.ttf"  # metric clone of Calibri
+CARLITO_B = "/usr/share/fonts/truetype/crosextra/Carlito-Bold.ttf"
 W, H = 612, 792
 
 TITLE = "Notes from a Lighthouse Keeper"
@@ -119,16 +122,23 @@ CFG = {
     "a": dict(font=SERIF, bold=SERIF_B, size=11, lead=13.6, left=150, right=462, top=110, bottom=704,
               indent=15, gap=0, justify=True, folio_size=11, folio_base=740, folio_first=False, head=17,
               newpage=True),
-    # Word, 11 pt body at 1.15 line spacing (Word 2007-2010 "Normal"), 1" bottom
-    # margin so the text runs down to y=720, footer 0.65" from the edge: the
-    # folio baseline sits 1.4 lines below the last body baseline.
-    "b": dict(font=SERIF, bold=SERIF_B, size=11, lead=15.4, left=108, right=504, top=90, bottom=728,
-              indent=0, gap=6, justify=False, folio_size=11, folio_base=741, folio_first=True, head=16,
-              newpage=False),
+    # Word thesis template: 12 pt Times double spaced (27.6 pt), 1.5" binding
+    # margin, 1" elsewhere (text down to y=720), 0.5" first-line indents,
+    # chapters on new pages, page number centred 0.75" from the bottom edge
+    # (a common graduate-school format rule): folio baseline 738.
+    "b": dict(font=SERIF, bold=SERIF_B, size=12, lead=27.6, left=108, right=540, top=84, bottom=720,
+              indent=36, gap=0, justify=False, folio_size=12, folio_base=738, folio_first=True, head=14,
+              newpage=True),
     # Word, body paragraphs formatted 10 pt but the footer's PAGE field left
-    # in the 12.5 pt "Footer" style of the template; folio drawn first.
+    # in the 12 pt "Footer" style (based on a 12 pt Normal); folio drawn first.
     "c": dict(font=SERIF, bold=SERIF_B, size=10, lead=13.2, left=126, right=486, top=90, bottom=708,
-              indent=0, gap=6, justify=False, folio_size=12.5, folio_base=741, folio_first=True, head=16,
+              indent=0, gap=6, justify=False, folio_size=12, folio_base=741, folio_first=True, head=16,
+              newpage=False),
+    # Word with a Calibri 12 pt Normal at 1.15 line spacing (16.8 pt), 1"
+    # bottom margin (text down to y=720) and the footer 0.6" from the edge:
+    # folio baseline 742, only ~1.4 body lines below the last text line.
+    "d": dict(font=CARLITO, bold=CARLITO_B, size=12, lead=16.8, left=90, right=522, top=86, bottom=720,
+              indent=0, gap=8, justify=False, folio_size=12, folio_base=742, folio_first=True, head=16,
               newpage=False),
 }
 
@@ -205,8 +215,10 @@ def build(var: str) -> None:
         seq = ([fitem] + items) if cfg["folio_first"] else (items + [fitem])
         for x, y, text, key, sz in seq:
             page.insert_text((x, y), text, fontname=key, fontsize=sz)
-    doc.set_metadata({"title": TITLE, "producer": "pdfTeX-1.40.25" if var != "b" else "Microsoft® Word for Microsoft 365",
-                      "creator": "LaTeX with hyperref" if var != "b" else "Microsoft® Word for Microsoft 365"})
+    word = var != "a"
+    doc.set_metadata({"title": TITLE, "producer": "Microsoft® Word for Microsoft 365" if word else "pdfTeX-1.40.25",
+                      "creator": "Microsoft® Word for Microsoft 365" if word else "LaTeX with hyperref"})
+    doc.subset_fonts()
     out = HERE / f"var_{var}.pdf"
     doc.save(out, garbage=4, deflate=True)
     units = [TITLE] + [u for h, ps in CHAPTERS for u in [h, *ps]]
