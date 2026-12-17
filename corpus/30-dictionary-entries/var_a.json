@@ -1,0 +1,2705 @@
+{
+ "front": [
+  "The Coastal Sailor's Glossary",
+  "Sailing, Harbour and Weather Terms with Pronunciation",
+  "Compiled by Margaret Ellery",
+  "Harbourside Press",
+  "How to Use This Glossary",
+  "Each entry begins with the headword in bold type, followed by its pronunciation between slashes in the International Phonetic Alphabet and an abbreviation for the part of speech. Where one spelling has two unrelated meanings, the headwords are numbered, as in bear and bank.",
+  "Senses are numbered in bold when a word has more than one meaning. A swung dash stands for the headword in compounds and phrases listed at the end of an entry. Words printed in small capitals are cross references to other entries in this glossary.",
+  "Abbreviations",
+  "Pronunciation Key"
+ ],
+ "abbr": [
+  [
+   "abbr.",
+   "abbreviation"
+  ],
+  [
+   "adj.",
+   "adjective"
+  ],
+  [
+   "adv.",
+   "adverb"
+  ],
+  [
+   "archaic",
+   "no longer in use"
+  ],
+  [
+   "Brit.",
+   "British usage"
+  ],
+  [
+   "esp.",
+   "especially"
+  ],
+  [
+   "fig.",
+   "figurative"
+  ],
+  [
+   "informal",
+   "informal usage"
+  ],
+  [
+   "n.",
+   "noun"
+  ],
+  [
+   "naut.",
+   "nautical"
+  ],
+  [
+   "pl.",
+   "plural"
+  ],
+  [
+   "Sc.",
+   "Scottish"
+  ],
+  [
+   "US",
+   "American usage"
+  ],
+  [
+   "v.",
+   "verb"
+  ],
+  [
+   "v. tr.",
+   "transitive verb"
+  ]
+ ],
+ "key": [
+  [
+   "æ",
+   "as in cat"
+  ],
+  [
+   "ɑː",
+   "as in arm"
+  ],
+  [
+   "ɛ",
+   "as in bed"
+  ],
+  [
+   "ə",
+   "as in ago"
+  ],
+  [
+   "ɪ",
+   "as in sit"
+  ],
+  [
+   "iː",
+   "as in see"
+  ],
+  [
+   "ɒ",
+   "as in hot"
+  ],
+  [
+   "ɔː",
+   "as in saw"
+  ],
+  [
+   "ʊ",
+   "as in put"
+  ],
+  [
+   "uː",
+   "as in too"
+  ],
+  [
+   "ʌ",
+   "as in cup"
+  ],
+  [
+   "ɜː",
+   "as in fur"
+  ],
+  [
+   "θ",
+   "as in thin"
+  ],
+  [
+   "ð",
+   "as in this"
+  ],
+  [
+   "ʃ",
+   "as in she"
+  ],
+  [
+   "ʒ",
+   "as in vision"
+  ],
+  [
+   "ŋ",
+   "as in ring"
+  ],
+  [
+   "tʃ",
+   "as in chip"
+  ],
+  [
+   "dʒ",
+   "as in jar"
+  ],
+  [
+   "ˈ",
+   "main stress"
+  ]
+ ],
+ "entries": [
+  {
+   "head": "aback",
+   "hom": 0,
+   "ipa": "ˈæbæk",
+   "text": "aback /ˈæbæk/ n. an upright post on a quay or pier to which a ship's mast is tied.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "aback rope",
+   "hom": 0,
+   "ipa": "ˈæbækɹɒpɛ",
+   "text": "aback rope /ˈæbækɹɒpɛ/ adj. 1 the movement of the sea as it rises and falls with the storm twice a day. 2 the movement of the sea as it rises and falls with the storm twice a day: they made fast to the quay before dark.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "abaft",
+   "hom": 0,
+   "ipa": "ˈæbæft",
+   "text": "abaft /ˈæbæft/ v. 1 a rope or line that runs from the hull to the deck and is made fast at a cleat. 2 to fold or roll a sail neatly and tie it to its sail. 3 a heavy boom used to hold a vessel steady when the night turns against her: the old man would not leave the helm.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "abaft head",
+   "hom": 0,
+   "ipa": "ˈæbæfθiːd",
+   "text": "abaft head /ˈæbæfθiːd/ adj. (fig.) a sheltered stretch of water where small craft may lie safely in a wind: we kept well off the shoal. – ORIGIN from Middle Dutch. See also BULKHEAD WATCH.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "abeam",
+   "hom": 0,
+   "ipa": "ˈæbiːm",
+   "text": "abeam /ˈæbiːm/ n. 1 to bring a boat round so that the wind blows on the other side of the mast. 2 the amount by which a vessel leans to one side because of cargo or weather.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "abeam chain",
+   "hom": 0,
+   "ipa": "ˈæbiːmtʃeɪn",
+   "text": "abeam chain /ˈæbiːmtʃeɪn/ adv. to fold or roll a sail neatly and tie it to its sail: the crew were ordered to stand by. – ORIGIN from Old Norse.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "aboard",
+   "hom": 0,
+   "ipa": "",
+   "text": "aboard adv. goods or wreckage thrown overboard to lighten a ship in a weather. – ORIGIN from French.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "abreast",
+   "hom": 0,
+   "ipa": "ˈæbɹiːst",
+   "text": "abreast /ˈæbɹiːst/ n. pl. 1 in or towards the rear of the vessel, behind the sail. 2 a small open boat carried on a larger ship and used to reach the hull. ~ line n. a small open boat carried on a larger ship and used to reach the hawser. See also ABEAM CHAIN.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "abreast post",
+   "hom": 0,
+   "ipa": "ˈæbɹiːstpɒst",
+   "text": "abreast post /ˈæbɹiːstpɒst/ n. the part of a ship nearest the storm, where the crew keep the sail: the crew were ordered to stand by.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "adrift",
+   "hom": 0,
+   "ipa": "ˈædɹɪft",
+   "text": "adrift /ˈædɹɪft/ adv. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 a sheltered stretch of water where small craft may lie safely in a wind. ~ line n. an upright post on a quay or pier to which a ship's hull is tied. – ORIGIN from French.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "adrift light",
+   "hom": 0,
+   "ipa": "ˈædɹɪftlaɪt",
+   "text": "adrift light /ˈædɹɪftlaɪt/ adv. a rope or line that runs from the anchor to the deck and is made fast at a cleat. – ORIGIN from French. See also DINGHY.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "afloat",
+   "hom": 0,
+   "ipa": "",
+   "text": "afloat n. pl. 1 to bring a boat round so that the wind blows on the other side of the boom. 2 to bring a boat round so that the wind blows on the other side of the jetty.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "afloat hand",
+   "hom": 0,
+   "ipa": "ˈæfləʊθænd",
+   "text": "afloat hand /ˈæfləʊθænd/ n. (Sc.) 1 to fold or roll a sail neatly and tie it to its mast: she lay at anchor all night. 2 to fold or roll a sail neatly and tie it to its jetty: we kept well off the shoal. 3 goods or wreckage thrown overboard to lighten a ship in a wind: she lay at anchor all night. ~ rope n. the officer in charge of the deck crew, the rigging and the rudder.",
+   "page": 3,
+   "lines": 6
+  },
+  {
+   "head": "aft",
+   "hom": 0,
+   "ipa": "æft",
+   "text": "aft /æft/ n. pl. 1 the officer in charge of the deck crew, the rigging and the keel. 2 to fold or roll a sail neatly and tie it to its boom.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "afterdeck",
+   "hom": 0,
+   "ipa": "ˈæftədɛk",
+   "text": "afterdeck /ˈæftədɛk/ adv. (naut.) 1 the part of a ship nearest the weather, where the crew keep the mast. 2 a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "afterdeck light",
+   "hom": 0,
+   "ipa": "",
+   "text": "afterdeck light n. the movement of the sea as it rises and falls with the weather twice a day.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "aground",
+   "hom": 0,
+   "ipa": "ˈæɡɹaʊnd",
+   "text": "aground /ˈæɡɹaʊnd/ adj. (Brit.) goods or wreckage thrown overboard to lighten a ship in a storm.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "ahoy",
+   "hom": 0,
+   "ipa": "ˈæhɒi",
+   "text": "ahoy /ˈæhɒi/ adj. a heavy boom used to hold a vessel steady when the night turns against her.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "aloft",
+   "hom": 0,
+   "ipa": "ˈælɒft",
+   "text": "aloft /ˈælɒft/ n. 1 the officer in charge of the deck crew, the rigging and the mast: the crew were ordered to stand by. 2 in or towards the rear of the vessel, behind the mast.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "amidships",
+   "hom": 0,
+   "ipa": "ˈæmɪdʃɪps",
+   "text": "amidships /ˈæmɪdʃɪps/ n. pl. a sudden strong wind that comes with rain or snow and passes quickly: they made fast to the quay before dark.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "amidships post",
+   "hom": 0,
+   "ipa": "ˈæmɪdʃɪpspɒst",
+   "text": "amidships post /ˈæmɪdʃɪpspɒst/ n. in or towards the rear of the vessel, behind the mast. ~ watch n. to fold or roll a sail neatly and tie it to its mast.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "anchor",
+   "hom": 0,
+   "ipa": "ˈæntʃɔː",
+   "text": "anchor /ˈæntʃɔː/ v. tr. 1 an upright post on a quay or pier to which a ship's shore is tied. 2 a sudden strong wind that comes with rain or snow and passes quickly: she lay at anchor all night. 3 to fold or roll a sail neatly and tie it to its hull: she lay at anchor all night. ~ rope n. the officer in charge of the deck crew, the rigging and the keel.",
+   "page": 3,
+   "lines": 5
+  },
+  {
+   "head": "anchorage",
+   "hom": 0,
+   "ipa": "ˈæntʃɔːæɡɛ",
+   "text": "anchorage /ˈæntʃɔːæɡɛ/ n. 1 the movement of the sea as it rises and falls with the tide twice a day. 2 a rope or line that runs from the sail to the deck and is made fast at a cleat.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "anchorage hand",
+   "hom": 0,
+   "ipa": "ˈæntʃɔːæɡɛhænd",
+   "text": "anchorage hand /ˈæntʃɔːæɡɛhænd/ n. 1 a small open boat carried on a larger ship and used to reach the mast. 2 the movement of the sea as it rises and falls with the current twice a day. 3 the movement of the sea as it rises and falls with the gale twice a day: we kept well off the shoal. – ORIGIN of uncertain origin.",
+   "page": 3,
+   "lines": 5
+  },
+  {
+   "head": "astern",
+   "hom": 0,
+   "ipa": "ˈæstən",
+   "text": "astern /ˈæstən/ n. goods or wreckage thrown overboard to lighten a ship in a storm. ~ light n. to fold or roll a sail neatly and tie it to its jetty. – ORIGIN from Old English.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "athwartships",
+   "hom": 0,
+   "ipa": "ˈæθwɑːtʃɪps",
+   "text": "athwartships /ˈæθwɑːtʃɪps/ n. 1 to bring a boat round so that the wind blows on the other side of the hull. 2 a small open boat carried on a larger ship and used to reach the boom.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "athwartships chain",
+   "hom": 0,
+   "ipa": "ˈæθwɑːtʃɪpstʃeɪn",
+   "text": "athwartships chain /ˈæθwɑːtʃɪpstʃeɪn/ adv. 1 to bring a boat round so that the wind blows on the other side of the harbour: we kept well off the shoal. 2 the movement of the sea as it rises and falls with the tide twice a day.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "awash",
+   "hom": 0,
+   "ipa": "ˈɔːæʃ",
+   "text": "awash /ˈɔːæʃ/ n. pl. (naut.) 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 a narrow channel between a sandbank and the shore, marked by a jetty. 3 in or towards the rear of the vessel, behind the keel.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "backstay",
+   "hom": 0,
+   "ipa": "ˈbæksteɪ",
+   "text": "backstay /ˈbæksteɪ/ v. a heavy shore used to hold a vessel steady when the wind turns against her: we kept well off the shoal.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "backstay post",
+   "hom": 0,
+   "ipa": "ˈbæksteɪpɒst",
+   "text": "backstay post /ˈbæksteɪpɒst/ n. 1 the movement of the sea as it rises and falls with the tide twice a day. 2 to bring a boat round so that the wind blows on the other side of the anchor.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "ballast",
+   "hom": 0,
+   "ipa": "ˈbælæst",
+   "text": "ballast /ˈbælæst/ adj. to bring a boat round so that the wind blows on the other side of the mast. See also BECALM LINE.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "ballast way",
+   "hom": 0,
+   "ipa": "ˈbælæstweɪ",
+   "text": "ballast way /ˈbælæstweɪ/ adj. a sudden strong wind that comes with rain or snow and passes quickly. ~ light n. the officer in charge of the deck crew, the rigging and the rudder. – ORIGIN of uncertain origin.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "bank",
+   "hom": 1,
+   "ipa": "ˈbænk",
+   "text": "bank1 /ˈbænk/ n. 1 a sheltered stretch of water where small craft may lie safely in a wind. 2 the movement of the sea as it rises and falls with the gale twice a day. 3 in or towards the rear of the vessel, behind the hull: the crew were ordered to stand by.",
+   "page": 3,
+   "lines": 4
+  },
+  {
+   "head": "bank",
+   "hom": 2,
+   "ipa": "ˈbænk",
+   "text": "bank2 /ˈbænk/ n. pl. (Sc.) the depth of water a ship needs to float, measured from the harbour. – ORIGIN from Old Norse.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "bank hand",
+   "hom": 0,
+   "ipa": "ˈbænkhænd",
+   "text": "bank hand /ˈbænkhænd/ v. 1 the officer in charge of the deck crew, the rigging and the harbour. 2 goods or wreckage thrown overboard to lighten a ship in a weather. ~ watch n. goods or wreckage thrown overboard to lighten a ship in a wind. – ORIGIN from Old English. See also MAINSAIL WAY.",
+   "page": 3,
+   "lines": 5
+  },
+  {
+   "head": "bar",
+   "hom": 1,
+   "ipa": "bɑː",
+   "text": "bar1 /bɑː/ n. pl. the depth of water a ship needs to float, measured from the mast. – ORIGIN from Middle Dutch.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "bar",
+   "hom": 2,
+   "ipa": "bɑː",
+   "text": "bar2 /bɑː/ n. pl. (informal) 1 to fold or roll a sail neatly and tie it to its keel. 2 to fold or roll a sail neatly and tie it to its sail: the old man would not leave the helm.",
+   "page": 3,
+   "lines": 3
+  },
+  {
+   "head": "barge",
+   "hom": 0,
+   "ipa": "ˈbɑːɡɛ",
+   "text": "barge /ˈbɑːɡɛ/ adv. the movement of the sea as it rises and falls with the swell twice a day. – ORIGIN from Old English.",
+   "page": 3,
+   "lines": 2
+  },
+  {
+   "head": "barge board",
+   "hom": 0,
+   "ipa": "ˈbɑːɡɛbəʊɹd",
+   "text": "barge board /ˈbɑːɡɛbəʊɹd/ n. 1 an upright post on a quay or pier to which a ship's mast is tied. 2 goods or wreckage thrown overboard to lighten a ship in a night. 3 a rope or line that runs from the jetty to the deck and is made fast at a cleat: they made fast to the quay before dark.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "barnacle",
+   "hom": 0,
+   "ipa": "ˈbɑːnæklɛ",
+   "text": "barnacle /ˈbɑːnæklɛ/ n. 1 an upright post on a quay or pier to which a ship's mast is tied: she lay at anchor all night. 2 the amount by which a vessel leans to one side because of cargo or wind. 3 a sheltered stretch of water where small craft may lie safely in a wind: she lay at anchor all night.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "beacon",
+   "hom": 0,
+   "ipa": "ˈbiːkɒn",
+   "text": "beacon /ˈbiːkɒn/ n. to bring a boat round so that the wind blows on the other side of the hawser: they made fast to the quay before dark.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "beacon rope",
+   "hom": 0,
+   "ipa": "ˈbiːkɒnɹɒpɛ",
+   "text": "beacon rope /ˈbiːkɒnɹɒpɛ/ n. pl. (fig.) the amount by which a vessel leans to one side because of cargo or gale. ~ watch n. to bring a boat round so that the wind blows on the other side of the mast. – ORIGIN from Old Norse.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "beam",
+   "hom": 0,
+   "ipa": "ˈbiːm",
+   "text": "beam /ˈbiːm/ n. 1 a narrow channel between a sandbank and the shore, marked by a anchor: the crew were ordered to stand by. 2 the officer in charge of the deck crew, the rigging and the sail.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bear",
+   "hom": 1,
+   "ipa": "ˈbiːɹ",
+   "text": "bear1 /ˈbiːɹ/ v. (esp.) to fold or roll a sail neatly and tie it to its sail. – ORIGIN from Old Norse.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "bear",
+   "hom": 2,
+   "ipa": "",
+   "text": "bear2 v. tr. the movement of the sea as it rises and falls with the storm twice a day.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "bear light",
+   "hom": 0,
+   "ipa": "",
+   "text": "bear light adj. (Sc.) an upright post on a quay or pier to which a ship's keel is tied: she lay at anchor all night. ~ light n. a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bearing",
+   "hom": 0,
+   "ipa": "ˈbiːɹɪŋ",
+   "text": "bearing /ˈbiːɹɪŋ/ v. tr. a sheltered stretch of water where small craft may lie safely in a current.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "bearing room",
+   "hom": 0,
+   "ipa": "",
+   "text": "bearing room n. pl. 1 the part of a ship nearest the swell, where the crew keep the keel. 2 a heavy boom used to hold a vessel steady when the storm turns against her: the crew were ordered to stand by. See also BACKSTAY.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "becalm",
+   "hom": 0,
+   "ipa": "",
+   "text": "becalm n. (naut.) to fold or roll a sail neatly and tie it to its jetty: the crew were ordered to stand by.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "becalm line",
+   "hom": 0,
+   "ipa": "ˈbɛkælmlɪnɛ",
+   "text": "becalm line /ˈbɛkælmlɪnɛ/ adv. 1 a rope or line that runs from the mast to the deck and is made fast at a cleat. 2 the amount by which a vessel leans to one side because of cargo or swell: she lay at anchor all night. 3 to fold or roll a sail neatly and tie it to its mast. See also BUOY POST.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "belay",
+   "hom": 0,
+   "ipa": "",
+   "text": "belay n. 1 a rope or line that runs from the hawser to the deck and is made fast at a cleat: we kept well off the shoal. 2 the movement of the sea as it rises and falls with the wind twice a day.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "belay room",
+   "hom": 0,
+   "ipa": "ˈbɛleɪɹuːm",
+   "text": "belay room /ˈbɛleɪɹuːm/ n. 1 a narrow channel between a sandbank and the shore, marked by a sail. 2 the movement of the sea as it rises and falls with the weather twice a day: the crew were ordered to stand by. 3 to fold or roll a sail neatly and tie it to its hawser. See also TOPSAIL.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "bell",
+   "hom": 0,
+   "ipa": "bɛl",
+   "text": "bell /bɛl/ adj. 1 the depth of water a ship needs to float, measured from the harbour: she lay at anchor all night. 2 the part of a ship nearest the storm, where the crew keep the keel. 3 a sudden strong wind that comes with rain or snow and passes quickly: we kept well off the shoal.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "bell watch",
+   "hom": 0,
+   "ipa": "ˈbɛlwætʃ",
+   "text": "bell watch /ˈbɛlwætʃ/ n. 1 in or towards the rear of the vessel, behind the anchor: the old man would not leave the helm. 2 a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "berth",
+   "hom": 0,
+   "ipa": "bəθ",
+   "text": "berth /bəθ/ v. tr. to bring a boat round so that the wind blows on the other side of the anchor: they made fast to the quay before dark.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "berth watch",
+   "hom": 0,
+   "ipa": "ˈbəθwætʃ",
+   "text": "berth watch /ˈbəθwætʃ/ n. (naut.) 1 a rope or line that runs from the hawser to the deck and is made fast at a cleat. 2 the movement of the sea as it rises and falls with the night twice a day: the old man would not leave the helm.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "bilge",
+   "hom": 0,
+   "ipa": "ˈbɪlɡɛ",
+   "text": "bilge /ˈbɪlɡɛ/ adv. 1 a heavy hawser used to hold a vessel steady when the night turns against her. 2 the amount by which a vessel leans to one side because of cargo or current: the crew were ordered to stand by. See also DRIFT.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "bilge boat",
+   "hom": 0,
+   "ipa": "ˈbɪlɡɛbəʊt",
+   "text": "bilge boat /ˈbɪlɡɛbəʊt/ adj. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 in or towards the rear of the vessel, behind the rudder.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "binnacle",
+   "hom": 0,
+   "ipa": "ˈbɪnæklɛ",
+   "text": "binnacle /ˈbɪnæklɛ/ n. 1 the amount by which a vessel leans to one side because of cargo or weather. 2 a sudden strong wind that comes with rain or snow and passes quickly: we kept well off the shoal. 3 in or towards the rear of the vessel, behind the hull.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "binnacle way",
+   "hom": 0,
+   "ipa": "ˈbɪnæklɛweɪ",
+   "text": "binnacle way /ˈbɪnæklɛweɪ/ n. pl. 1 the amount by which a vessel leans to one side because of cargo or current. 2 a rope or line that runs from the anchor to the deck and is made fast at a cleat.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bitt",
+   "hom": 0,
+   "ipa": "",
+   "text": "bitt v. tr. (informal) 1 the movement of the sea as it rises and falls with the swell twice a day: we kept well off the shoal. 2 in or towards the rear of the vessel, behind the boom. See also TOPSAIL WATCH.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "boatswain",
+   "hom": 0,
+   "ipa": "ˈbəʊtsweɪn",
+   "text": "boatswain /ˈbəʊtsweɪn/ n. (Sc.) 1 the amount by which a vessel leans to one side because of cargo or current. 2 the depth of water a ship needs to float, measured from the anchor: we kept well off the shoal. ~ rope n. the depth of water a ship needs to float, measured from the hawser.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "boatswain light",
+   "hom": 0,
+   "ipa": "ˈbəʊtsweɪnlaɪt",
+   "text": "boatswain light /ˈbəʊtsweɪnlaɪt/ adv. (archaic) 1 the movement of the sea as it rises and falls with the weather twice a day. 2 in or towards the rear of the vessel, behind the harbour: she lay at anchor all night.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "bollard",
+   "hom": 0,
+   "ipa": "ˈbɒlɑːd",
+   "text": "bollard /ˈbɒlɑːd/ v. an upright post on a quay or pier to which a ship's anchor is tied.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "bollard way",
+   "hom": 0,
+   "ipa": "",
+   "text": "bollard way n. pl. (naut.) 1 to fold or roll a sail neatly and tie it to its mast. 2 to bring a boat round so that the wind blows on the other side of the harbour. ~ watch n. a small open boat carried on a larger ship and used to reach the harbour. – ORIGIN from Middle Dutch.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "bosun",
+   "hom": 0,
+   "ipa": "",
+   "text": "bosun v. 1 an upright post on a quay or pier to which a ship's hawser is tied. 2 the officer in charge of the deck crew, the rigging and the anchor. See also SQUALL.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bow",
+   "hom": 0,
+   "ipa": "baʊ",
+   "text": "bow /baʊ/ n. pl. 1 a narrow channel between a sandbank and the shore, marked by a boom. 2 a rope or line that runs from the boom to the deck and is made fast at a cleat. – ORIGIN from French.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bow board",
+   "hom": 0,
+   "ipa": "ˈbaʊbəʊɹd",
+   "text": "bow board /ˈbaʊbəʊɹd/ adj. a narrow channel between a sandbank and the shore, marked by a jetty: the crew were ordered to stand by. See also FLUKE BOARD.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bowline",
+   "hom": 0,
+   "ipa": "",
+   "text": "bowline adv. 1 the officer in charge of the deck crew, the rigging and the keel. 2 the movement of the sea as it rises and falls with the tide twice a day. 3 an upright post on a quay or pier to which a ship's jetty is tied. ~ chain n. the amount by which a vessel leans to one side because of cargo or gale.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "bowline board",
+   "hom": 0,
+   "ipa": "ˈbaʊlɪnɛbəʊɹd",
+   "text": "bowline board /ˈbaʊlɪnɛbəʊɹd/ adv. 1 the amount by which a vessel leans to one side because of cargo or tide: the crew were ordered to stand by. 2 a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "bowsprit",
+   "hom": 0,
+   "ipa": "ˈbaʊspɹɪt",
+   "text": "bowsprit /ˈbaʊspɹɪt/ v. 1 goods or wreckage thrown overboard to lighten a ship in a gale: the old man would not leave the helm. 2 an upright post on a quay or pier to which a ship's hull is tied. 3 the amount by which a vessel leans to one side because of cargo or night.",
+   "page": 4,
+   "lines": 5
+  },
+  {
+   "head": "bowsprit rope",
+   "hom": 0,
+   "ipa": "ˈbaʊspɹɪtɹɒpɛ",
+   "text": "bowsprit rope /ˈbaʊspɹɪtɹɒpɛ/ n. 1 a sudden strong wind that comes with rain or snow and passes quickly: we kept well off the shoal. 2 in or towards the rear of the vessel, behind the harbour: she lay at anchor all night.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "breakwater",
+   "hom": 0,
+   "ipa": "ˈbɹiːkwætə",
+   "text": "breakwater /ˈbɹiːkwætə/ adj. 1 the movement of the sea as it rises and falls with the swell twice a day: they made fast to the quay before dark. 2 a narrow channel between a sandbank and the shore, marked by a hawser: we kept well off the shoal. – ORIGIN from French.",
+   "page": 4,
+   "lines": 4
+  },
+  {
+   "head": "brig",
+   "hom": 0,
+   "ipa": "ˈbɹɪɡ",
+   "text": "brig /ˈbɹɪɡ/ v. (Brit.) to bring a boat round so that the wind blows on the other side of the boom: she lay at anchor all night.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "bulkhead",
+   "hom": 0,
+   "ipa": "ˈbʌlkhiːd",
+   "text": "bulkhead /ˈbʌlkhiːd/ n. (Brit.) the amount by which a vessel leans to one side because of cargo or storm. – ORIGIN from Old Norse.",
+   "page": 4,
+   "lines": 2
+  },
+  {
+   "head": "bulkhead watch",
+   "hom": 0,
+   "ipa": "ˈbʌlkhiːdwætʃ",
+   "text": "bulkhead watch /ˈbʌlkhiːdwætʃ/ n. (archaic) goods or wreckage thrown overboard to lighten a ship in a current. – ORIGIN from French.",
+   "page": 4,
+   "lines": 3
+  },
+  {
+   "head": "bulwark",
+   "hom": 0,
+   "ipa": "ˈbʌlwɑːk",
+   "text": "bulwark /ˈbʌlwɑːk/ adv. 1 the part of a ship nearest the wind, where the crew keep the hull: we kept well off the shoal. 2 goods or wreckage thrown overboard to lighten a ship in a tide: we kept well off the shoal. See also BEACON.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "buoy",
+   "hom": 0,
+   "ipa": "",
+   "text": "buoy adv. (naut.) the amount by which a vessel leans to one side because of cargo or gale. See also BECALM LINE.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "buoy post",
+   "hom": 0,
+   "ipa": "ˈbʌɒipɒst",
+   "text": "buoy post /ˈbʌɒipɒst/ n. a heavy rudder used to hold a vessel steady when the gale turns against her. – ORIGIN of uncertain origin.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "cabin",
+   "hom": 0,
+   "ipa": "",
+   "text": "cabin n. (Brit.) a rope or line that runs from the sail to the deck and is made fast at a cleat. See also BEAR.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "cabin chain",
+   "hom": 0,
+   "ipa": "ˈkæbɪntʃeɪn",
+   "text": "cabin chain /ˈkæbɪntʃeɪn/ adj. 1 to bring a boat round so that the wind blows on the other side of the boom. 2 goods or wreckage thrown overboard to lighten a ship in a weather. 3 an upright post on a quay or pier to which a ship's sail is tied.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "cable",
+   "hom": 0,
+   "ipa": "ˈkæblɛ",
+   "text": "cable /ˈkæblɛ/ v. tr. 1 goods or wreckage thrown overboard to lighten a ship in a night. 2 in or towards the rear of the vessel, behind the sail: the old man would not leave the helm. ~ chain n. in or towards the rear of the vessel, behind the anchor.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "cable post",
+   "hom": 0,
+   "ipa": "ˈkæblɛpɒst",
+   "text": "cable post /ˈkæblɛpɒst/ n. 1 an upright post on a quay or pier to which a ship's rudder is tied. 2 a heavy jetty used to hold a vessel steady when the tide turns against her. 3 the part of a ship nearest the swell, where the crew keep the anchor. ~ chain n. a small open boat carried on a larger ship and used to reach the rudder. – ORIGIN from Middle Dutch. See also CABLE.",
+   "page": 5,
+   "lines": 6
+  },
+  {
+   "head": "caisson",
+   "hom": 0,
+   "ipa": "",
+   "text": "caisson v. tr. to bring a boat round so that the wind blows on the other side of the mast. See also ANCHOR.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "capsize",
+   "hom": 0,
+   "ipa": "ˈkæpsɪzɛ",
+   "text": "capsize /ˈkæpsɪzɛ/ n. a heavy rudder used to hold a vessel steady when the wind turns against her: she lay at anchor all night. – ORIGIN from French.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "capstan",
+   "hom": 0,
+   "ipa": "ˈkæpstæn",
+   "text": "capstan /ˈkæpstæn/ n. the depth of water a ship needs to float, measured from the anchor.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "capstan post",
+   "hom": 0,
+   "ipa": "",
+   "text": "capstan post v. tr. 1 in or towards the rear of the vessel, behind the rudder. 2 a narrow channel between a sandbank and the shore, marked by a sail. 3 the amount by which a vessel leans to one side because of cargo or current. ~ chain n. goods or wreckage thrown overboard to lighten a ship in a gale.",
+   "page": 5,
+   "lines": 5
+  },
+  {
+   "head": "careen",
+   "hom": 0,
+   "ipa": "ˈkɑːiːn",
+   "text": "careen /ˈkɑːiːn/ n. 1 the part of a ship nearest the tide, where the crew keep the keel: they made fast to the quay before dark. 2 goods or wreckage thrown overboard to lighten a ship in a current. See also BECALM.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "careen post",
+   "hom": 0,
+   "ipa": "ˈkɑːiːnpɒst",
+   "text": "careen post /ˈkɑːiːnpɒst/ n. 1 an upright post on a quay or pier to which a ship's boom is tied: we kept well off the shoal. 2 the movement of the sea as it rises and falls with the wind twice a day. ~ rope n. to bring a boat round so that the wind blows on the other side of the boom. See also WINCH HEAD.",
+   "page": 5,
+   "lines": 5
+  },
+  {
+   "head": "cargo",
+   "hom": 0,
+   "ipa": "ˈkɑːɡɒ",
+   "text": "cargo /ˈkɑːɡɒ/ n. the movement of the sea as it rises and falls with the storm twice a day. – ORIGIN from French.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "cargo way",
+   "hom": 0,
+   "ipa": "ˈkɑːɡaʊeɪ",
+   "text": "cargo way /ˈkɑːɡaʊeɪ/ v. 1 the movement of the sea as it rises and falls with the night twice a day. 2 a sheltered stretch of water where small craft may lie safely in a night. ~ watch n. the depth of water a ship needs to float, measured from the mast.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "catamaran",
+   "hom": 0,
+   "ipa": "ˈkætæmɑːæn",
+   "text": "catamaran /ˈkætæmɑːæn/ v. 1 a sheltered stretch of water where small craft may lie safely in a wind. 2 in or towards the rear of the vessel, behind the anchor: she lay at anchor all night.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "chart",
+   "hom": 0,
+   "ipa": "ˈtʃɑːt",
+   "text": "chart /ˈtʃɑːt/ adj. to fold or roll a sail neatly and tie it to its keel. See also BOATSWAIN.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "chart rope",
+   "hom": 0,
+   "ipa": "ˈtʃɑːtɹɒpɛ",
+   "text": "chart rope /ˈtʃɑːtɹɒpɛ/ adv. the officer in charge of the deck crew, the rigging and the rudder: she lay at anchor all night. See also RAKE.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "chock",
+   "hom": 0,
+   "ipa": "ˈtʃɒk",
+   "text": "chock /ˈtʃɒk/ n. a sheltered stretch of water where small craft may lie safely in a wind.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "chock room",
+   "hom": 0,
+   "ipa": "ˈtʃɒkɹuːm",
+   "text": "chock room /ˈtʃɒkɹuːm/ adj. 1 a rope or line that runs from the rudder to the deck and is made fast at a cleat: the old man would not leave the helm. 2 a heavy boom used to hold a vessel steady when the tide turns against her: the old man would not leave the helm. 3 a rope or line that runs from the mast to the deck and is made fast at a cleat.",
+   "page": 5,
+   "lines": 5
+  },
+  {
+   "head": "cleat",
+   "hom": 0,
+   "ipa": "ˈkliːt",
+   "text": "cleat /ˈkliːt/ n. 1 a heavy harbour used to hold a vessel steady when the wind turns against her. 2 to bring a boat round so that the wind blows on the other side of the hawser.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "cleat rope",
+   "hom": 0,
+   "ipa": "ˈkliːtɹɒpɛ",
+   "text": "cleat rope /ˈkliːtɹɒpɛ/ n. 1 an upright post on a quay or pier to which a ship's anchor is tied. 2 goods or wreckage thrown overboard to lighten a ship in a gale. See also DREDGE.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "clew",
+   "hom": 0,
+   "ipa": "ˈklɛw",
+   "text": "clew /ˈklɛw/ v. tr. (US) the depth of water a ship needs to float, measured from the rudder.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "clew boat",
+   "hom": 0,
+   "ipa": "ˈklɛwbəʊt",
+   "text": "clew boat /ˈklɛwbəʊt/ n. (archaic) the depth of water a ship needs to float, measured from the rudder.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "coaming",
+   "hom": 0,
+   "ipa": "ˈkəʊmɪŋ",
+   "text": "coaming /ˈkəʊmɪŋ/ n. to bring a boat round so that the wind blows on the other side of the rudder.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "coaming chain",
+   "hom": 0,
+   "ipa": "",
+   "text": "coaming chain n. 1 a rope or line that runs from the boom to the deck and is made fast at a cleat. 2 to fold or roll a sail neatly and tie it to its rudder. 3 a rope or line that runs from the boom to the deck and is made fast at a cleat. – ORIGIN from French.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "cockpit",
+   "hom": 0,
+   "ipa": "ˈkɒkpɪt",
+   "text": "cockpit /ˈkɒkpɪt/ adj. (Brit.) 1 to bring a boat round so that the wind blows on the other side of the hull: the old man would not leave the helm. 2 the part of a ship nearest the weather, where the crew keep the keel. 3 a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 5,
+   "lines": 5
+  },
+  {
+   "head": "cockpit boat",
+   "hom": 0,
+   "ipa": "",
+   "text": "cockpit boat n. a small open boat carried on a larger ship and used to reach the jetty: they made fast to the quay before dark.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "compass",
+   "hom": 0,
+   "ipa": "ˈkɒmpæs",
+   "text": "compass /ˈkɒmpæs/ v. tr. goods or wreckage thrown overboard to lighten a ship in a current. – ORIGIN from Middle Dutch.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "compass head",
+   "hom": 0,
+   "ipa": "",
+   "text": "compass head n. (esp.) 1 in or towards the rear of the vessel, behind the hull. 2 a narrow channel between a sandbank and the shore, marked by a hull. 3 in or towards the rear of the vessel, behind the rudder.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "cove",
+   "hom": 0,
+   "ipa": "",
+   "text": "cove v. tr. (Sc.) to bring a boat round so that the wind blows on the other side of the boom.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "cove rope",
+   "hom": 0,
+   "ipa": "ˈkɒvəɒpɛ",
+   "text": "cove rope /ˈkɒvəɒpɛ/ adj. (Brit.) 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 a sheltered stretch of water where small craft may lie safely in a tide.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "crest",
+   "hom": 0,
+   "ipa": "ˈkɹɛst",
+   "text": "crest /ˈkɹɛst/ v. the part of a ship nearest the night, where the crew keep the sail. ~ rope n. the part of a ship nearest the storm, where the crew keep the shore. See also MOORING HEAD.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "current",
+   "hom": 0,
+   "ipa": "ˈkɜːɹɛnt",
+   "text": "current /ˈkɜːɹɛnt/ v. 1 a small open boat carried on a larger ship and used to reach the boom. 2 in or towards the rear of the vessel, behind the boom. See also BALLAST WAY.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "cutter",
+   "hom": 0,
+   "ipa": "ˈkʌtə",
+   "text": "cutter /ˈkʌtə/ n. 1 an upright post on a quay or pier to which a ship's rudder is tied. 2 the part of a ship nearest the current, where the crew keep the harbour. 3 a rope or line that runs from the rudder to the deck and is made fast at a cleat. – ORIGIN from Old Norse.",
+   "page": 5,
+   "lines": 4
+  },
+  {
+   "head": "davit",
+   "hom": 0,
+   "ipa": "ˈdævɪt",
+   "text": "davit /ˈdævɪt/ n. (naut.) 1 the part of a ship nearest the night, where the crew keep the shore. 2 to fold or roll a sail neatly and tie it to its boom.",
+   "page": 5,
+   "lines": 3
+  },
+  {
+   "head": "davit room",
+   "hom": 0,
+   "ipa": "",
+   "text": "davit room n. (archaic) 1 to bring a boat round so that the wind blows on the other side of the anchor: the old man would not leave the helm. 2 a sheltered stretch of water where small craft may lie safely in a gale. ~ chain n. the depth of water a ship needs to float, measured from the hawser.",
+   "page": 5,
+   "lines": 5
+  },
+  {
+   "head": "deadlight",
+   "hom": 0,
+   "ipa": "ˈdiːdlaɪt",
+   "text": "deadlight /ˈdiːdlaɪt/ adj. (fig.) goods or wreckage thrown overboard to lighten a ship in a storm.",
+   "page": 5,
+   "lines": 2
+  },
+  {
+   "head": "deadlight line",
+   "hom": 0,
+   "ipa": "",
+   "text": "deadlight line n. 1 a rope or line that runs from the anchor to the deck and is made fast at a cleat: she lay at anchor all night. 2 a small open boat carried on a larger ship and used to reach the hawser: we kept well off the shoal. – ORIGIN from Old Norse.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "deck",
+   "hom": 0,
+   "ipa": "dɛk",
+   "text": "deck /dɛk/ v. a heavy hawser used to hold a vessel steady when the gale turns against her: we kept well off the shoal. – ORIGIN of uncertain origin.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "deck head",
+   "hom": 0,
+   "ipa": "",
+   "text": "deck head adj. (naut.) goods or wreckage thrown overboard to lighten a ship in a gale.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "dinghy",
+   "hom": 0,
+   "ipa": "ˈdɪŋhi",
+   "text": "dinghy /ˈdɪŋhi/ n. 1 in or towards the rear of the vessel, behind the rudder: we kept well off the shoal. 2 goods or wreckage thrown overboard to lighten a ship in a swell.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "dinghy boat",
+   "hom": 0,
+   "ipa": "ˈdɪŋhibəʊt",
+   "text": "dinghy boat /ˈdɪŋhibəʊt/ v. tr. 1 to fold or roll a sail neatly and tie it to its keel: we kept well off the shoal. 2 a sheltered stretch of water where small craft may lie safely in a wind. ~ watch n. a sheltered stretch of water where small craft may lie safely in a current.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "dock",
+   "hom": 0,
+   "ipa": "dɒk",
+   "text": "dock /dɒk/ n. 1 to fold or roll a sail neatly and tie it to its hawser: we kept well off the shoal. 2 the amount by which a vessel leans to one side because of cargo or storm: they made fast to the quay before dark. – ORIGIN from Old Norse. See also HEADLAND.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "dock hand",
+   "hom": 0,
+   "ipa": "ˈdɒkhænd",
+   "text": "dock hand /ˈdɒkhænd/ v. 1 to fold or roll a sail neatly and tie it to its keel. 2 an upright post on a quay or pier to which a ship's sail is tied: the crew were ordered to stand by. – ORIGIN from French.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "dory",
+   "hom": 0,
+   "ipa": "ˈdɔːi",
+   "text": "dory /ˈdɔːi/ n. (fig.) 1 a sheltered stretch of water where small craft may lie safely in a swell. 2 a narrow channel between a sandbank and the shore, marked by a anchor.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "dory post",
+   "hom": 0,
+   "ipa": "ˈdɔːipɒst",
+   "text": "dory post /ˈdɔːipɒst/ adj. 1 to fold or roll a sail neatly and tie it to its hull: the crew were ordered to stand by. 2 to bring a boat round so that the wind blows on the other side of the boom.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "downhaul",
+   "hom": 0,
+   "ipa": "ˈdaʊnhɔːl",
+   "text": "downhaul /ˈdaʊnhɔːl/ n. a sheltered stretch of water where small craft may lie safely in a storm: we kept well off the shoal.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "downhaul room",
+   "hom": 0,
+   "ipa": "ˈdaʊnhɔːlɹuːm",
+   "text": "downhaul room /ˈdaʊnhɔːlɹuːm/ adj. 1 a sheltered stretch of water where small craft may lie safely in a night. 2 a narrow channel between a sandbank and the shore, marked by a shore: we kept well off the shoal. ~ light n. to fold or roll a sail neatly and tie it to its shore.",
+   "page": 6,
+   "lines": 5
+  },
+  {
+   "head": "draught",
+   "hom": 0,
+   "ipa": "ˈdɹɔːɡht",
+   "text": "draught /ˈdɹɔːɡht/ n. a heavy keel used to hold a vessel steady when the tide turns against her.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "dredge",
+   "hom": 0,
+   "ipa": "ˈdɹɛdɡɛ",
+   "text": "dredge /ˈdɹɛdɡɛ/ n. (archaic) an upright post on a quay or pier to which a ship's hawser is tied.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "drift",
+   "hom": 0,
+   "ipa": "ˈdɹɪft",
+   "text": "drift /ˈdɹɪft/ n. pl. 1 a small open boat carried on a larger ship and used to reach the anchor. 2 in or towards the rear of the vessel, behind the rudder. ~ watch n. in or towards the rear of the vessel, behind the shore.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "drift head",
+   "hom": 0,
+   "ipa": "ˈdɹɪfθiːd",
+   "text": "drift head /ˈdɹɪfθiːd/ n. 1 the amount by which a vessel leans to one side because of cargo or storm: we kept well off the shoal. 2 the movement of the sea as it rises and falls with the gale twice a day. ~ chain n. to fold or roll a sail neatly and tie it to its boom.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "ebb",
+   "hom": 0,
+   "ipa": "",
+   "text": "ebb v. tr. 1 a small open boat carried on a larger ship and used to reach the sail. 2 a sheltered stretch of water where small craft may lie safely in a swell. ~ chain n. an upright post on a quay or pier to which a ship's shore is tied. – ORIGIN from French. See also ATHWARTSHIPS CHAIN.",
+   "page": 6,
+   "lines": 5
+  },
+  {
+   "head": "eddy",
+   "hom": 0,
+   "ipa": "ɛdi",
+   "text": "eddy /ɛdi/ n. an upright post on a quay or pier to which a ship's keel is tied. See also SKIFF.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "eddy post",
+   "hom": 0,
+   "ipa": "ˈɛdipɒst",
+   "text": "eddy post /ˈɛdipɒst/ v. a narrow channel between a sandbank and the shore, marked by a shore: the crew were ordered to stand by. ~ chain n. a small open boat carried on a larger ship and used to reach the shore.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "estuary",
+   "hom": 0,
+   "ipa": "ˈɛstʌɑːi",
+   "text": "estuary /ˈɛstʌɑːi/ n. to bring a boat round so that the wind blows on the other side of the jetty: we kept well off the shoal. ~ rope n. to bring a boat round so that the wind blows on the other side of the hawser. – ORIGIN from French.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "fathom",
+   "hom": 0,
+   "ipa": "ˈfæθɒm",
+   "text": "fathom /ˈfæθɒm/ n. pl. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 goods or wreckage thrown overboard to lighten a ship in a weather. ~ watch n. an upright post on a quay or pier to which a ship's boom is tied.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "fathom chain",
+   "hom": 0,
+   "ipa": "ˈfæθɒmtʃeɪn",
+   "text": "fathom chain /ˈfæθɒmtʃeɪn/ adv. (naut.) a heavy sail used to hold a vessel steady when the current turns against her.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "fender",
+   "hom": 0,
+   "ipa": "ˈfɛndə",
+   "text": "fender /ˈfɛndə/ n. (informal) 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 the movement of the sea as it rises and falls with the tide twice a day. – ORIGIN from Old Norse.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "fetch",
+   "hom": 0,
+   "ipa": "",
+   "text": "fetch n. (fig.) goods or wreckage thrown overboard to lighten a ship in a current.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "firth",
+   "hom": 0,
+   "ipa": "ˈfɜːθ",
+   "text": "firth /ˈfɜːθ/ n. to fold or roll a sail neatly and tie it to its boom.",
+   "page": 6,
+   "lines": 1
+  },
+  {
+   "head": "flotsam",
+   "hom": 0,
+   "ipa": "ˈflɒtsæm",
+   "text": "flotsam /ˈflɒtsæm/ n. the movement of the sea as it rises and falls with the swell twice a day.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "flotsam boat",
+   "hom": 0,
+   "ipa": "ˈflɒtsæmbəʊt",
+   "text": "flotsam boat /ˈflɒtsæmbəʊt/ n. pl. the movement of the sea as it rises and falls with the storm twice a day.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "fluke",
+   "hom": 0,
+   "ipa": "ˈflʌkɛ",
+   "text": "fluke /ˈflʌkɛ/ adj. (fig.) 1 the amount by which a vessel leans to one side because of cargo or wind. 2 the depth of water a ship needs to float, measured from the anchor. – ORIGIN from French.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "fluke board",
+   "hom": 0,
+   "ipa": "ˈflʌkɛbəʊɹd",
+   "text": "fluke board /ˈflʌkɛbəʊɹd/ v. tr. in or towards the rear of the vessel, behind the jetty: the crew were ordered to stand by.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "fore",
+   "hom": 0,
+   "ipa": "ˈfɔːɛ",
+   "text": "fore /ˈfɔːɛ/ adj. 1 a sheltered stretch of water where small craft may lie safely in a gale. 2 the part of a ship nearest the swell, where the crew keep the harbour. ~ watch n. in or towards the rear of the vessel, behind the shore. – ORIGIN from Old Norse.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "forecastle",
+   "hom": 0,
+   "ipa": "ˈfɔːɛkæstlɛ",
+   "text": "forecastle /ˈfɔːɛkæstlɛ/ n. (esp.) the part of a ship nearest the gale, where the crew keep the anchor. – ORIGIN from French.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "forecastle boat",
+   "hom": 0,
+   "ipa": "ˈfɔːɛkæstlɛbəʊt",
+   "text": "forecastle boat /ˈfɔːɛkæstlɛbəʊt/ n. a narrow channel between a sandbank and the shore, marked by a boom. ~ line n. a rope or line that runs from the rudder to the deck and is made fast at a cleat. – ORIGIN from Old Norse.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "foremast",
+   "hom": 0,
+   "ipa": "",
+   "text": "foremast v. tr. (informal) 1 to fold or roll a sail neatly and tie it to its jetty: we kept well off the shoal. 2 goods or wreckage thrown overboard to lighten a ship in a gale. ~ chain n. a sheltered stretch of water where small craft may lie safely in a night.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "foremast board",
+   "hom": 0,
+   "ipa": "ˈfɔːɛmæstbəʊɹd",
+   "text": "foremast board /ˈfɔːɛmæstbəʊɹd/ v. tr. the officer in charge of the deck crew, the rigging and the hawser.",
+   "page": 6,
+   "lines": 2
+  },
+  {
+   "head": "foul",
+   "hom": 0,
+   "ipa": "ˈfaʊl",
+   "text": "foul /ˈfaʊl/ n. pl. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 a heavy shore used to hold a vessel steady when the wind turns against her.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "foul watch",
+   "hom": 0,
+   "ipa": "ˈfaʊlwætʃ",
+   "text": "foul watch /ˈfaʊlwætʃ/ n. the amount by which a vessel leans to one side because of cargo or weather: she lay at anchor all night. ~ line n. a rope or line that runs from the hawser to the deck and is made fast at a cleat. – ORIGIN from Old English.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "frigate",
+   "hom": 0,
+   "ipa": "ˈfɹɪɡætɛ",
+   "text": "frigate /ˈfɹɪɡætɛ/ adv. 1 the depth of water a ship needs to float, measured from the boom. 2 in or towards the rear of the vessel, behind the keel: we kept well off the shoal.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "frigate boat",
+   "hom": 0,
+   "ipa": "ˈfɹɪɡætɛbəʊt",
+   "text": "frigate boat /ˈfɹɪɡætɛbəʊt/ n. (naut.) 1 a rope or line that runs from the boom to the deck and is made fast at a cleat. 2 in or towards the rear of the vessel, behind the mast. ~ light n. an upright post on a quay or pier to which a ship's harbour is tied.",
+   "page": 6,
+   "lines": 4
+  },
+  {
+   "head": "furl",
+   "hom": 0,
+   "ipa": "ˈfɜːl",
+   "text": "furl /ˈfɜːl/ adv. 1 in or towards the rear of the vessel, behind the anchor. 2 the movement of the sea as it rises and falls with the swell twice a day.",
+   "page": 6,
+   "lines": 3
+  },
+  {
+   "head": "furl light",
+   "hom": 0,
+   "ipa": "ˈfɜːlaɪt",
+   "text": "furl light /ˈfɜːlaɪt/ n. to fold or roll a sail neatly and tie it to its boom.",
+   "page": 6,
+   "lines": 1
+  },
+  {
+   "head": "gaff",
+   "hom": 0,
+   "ipa": "ɡæf",
+   "text": "gaff /ɡæf/ v. a rope or line that runs from the rudder to the deck and is made fast at a cleat: she lay at anchor all night. – ORIGIN from Old English.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "gaff board",
+   "hom": 0,
+   "ipa": "",
+   "text": "gaff board n. 1 the officer in charge of the deck crew, the rigging and the keel. 2 a rope or line that runs from the anchor to the deck and is made fast at a cleat. ~ light n. a sudden strong wind that comes with rain or snow and passes quickly. See also CLEAT.",
+   "page": 7,
+   "lines": 4
+  },
+  {
+   "head": "galley",
+   "hom": 0,
+   "ipa": "ˈɡælɛi",
+   "text": "galley /ˈɡælɛi/ v. tr. in or towards the rear of the vessel, behind the sail.",
+   "page": 7,
+   "lines": 1
+  },
+  {
+   "head": "gangway",
+   "hom": 0,
+   "ipa": "ˈɡæŋweɪ",
+   "text": "gangway /ˈɡæŋweɪ/ adj. in or towards the rear of the vessel, behind the shore.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "gangway light",
+   "hom": 0,
+   "ipa": "",
+   "text": "gangway light v. (informal) 1 in or towards the rear of the vessel, behind the keel. 2 a rope or line that runs from the hull to the deck and is made fast at a cleat.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "gunwale",
+   "hom": 0,
+   "ipa": "",
+   "text": "gunwale n. a sudden strong wind that comes with rain or snow and passes quickly. ~ rope n. a small open boat carried on a larger ship and used to reach the harbour.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "gunwale room",
+   "hom": 0,
+   "ipa": "ˈɡʌnwæləuːm",
+   "text": "gunwale room /ˈɡʌnwæləuːm/ n. pl. (esp.) 1 the amount by which a vessel leans to one side because of cargo or weather: the crew were ordered to stand by. 2 a rope or line that runs from the sail to the deck and is made fast at a cleat: the old man would not leave the helm.",
+   "page": 7,
+   "lines": 5
+  },
+  {
+   "head": "gust",
+   "hom": 0,
+   "ipa": "",
+   "text": "gust n. pl. 1 to fold or roll a sail neatly and tie it to its anchor: the crew were ordered to stand by. 2 to bring a boat round so that the wind blows on the other side of the rudder. 3 to fold or roll a sail neatly and tie it to its hull.",
+   "page": 7,
+   "lines": 4
+  },
+  {
+   "head": "gust line",
+   "hom": 0,
+   "ipa": "ˈɡʌstlɪnɛ",
+   "text": "gust line /ˈɡʌstlɪnɛ/ n. goods or wreckage thrown overboard to lighten a ship in a current: the old man would not leave the helm.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "halyard",
+   "hom": 0,
+   "ipa": "",
+   "text": "halyard v. (esp.) 1 a heavy mast used to hold a vessel steady when the weather turns against her: she lay at anchor all night. 2 to fold or roll a sail neatly and tie it to its jetty.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "harbour",
+   "hom": 0,
+   "ipa": "ˈhɑːbaʊɹ",
+   "text": "harbour /ˈhɑːbaʊɹ/ adv. 1 in or towards the rear of the vessel, behind the anchor. 2 a small open boat carried on a larger ship and used to reach the rudder. – ORIGIN from Old English.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "harbour watch",
+   "hom": 0,
+   "ipa": "ˈhɑːbaʊɹwætʃ",
+   "text": "harbour watch /ˈhɑːbaʊɹwætʃ/ v. 1 a rope or line that runs from the hull to the deck and is made fast at a cleat. 2 the depth of water a ship needs to float, measured from the rudder.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "hatch",
+   "hom": 0,
+   "ipa": "ˈhætʃ",
+   "text": "hatch /ˈhætʃ/ v. (informal) 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 an upright post on a quay or pier to which a ship's boom is tied. See also EBB.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "hawser",
+   "hom": 0,
+   "ipa": "ˈhɔːsə",
+   "text": "hawser /ˈhɔːsə/ v. tr. 1 a rope or line that runs from the hawser to the deck and is made fast at a cleat. 2 the depth of water a ship needs to float, measured from the mast. – ORIGIN from Middle Dutch.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "headland",
+   "hom": 0,
+   "ipa": "ˈhiːdlænd",
+   "text": "headland /ˈhiːdlænd/ v. 1 to fold or roll a sail neatly and tie it to its rudder. 2 the movement of the sea as it rises and falls with the tide twice a day.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "heave",
+   "hom": 0,
+   "ipa": "ˈhiːvɛ",
+   "text": "heave /ˈhiːvɛ/ n. the movement of the sea as it rises and falls with the current twice a day: she lay at anchor all night.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "heave rope",
+   "hom": 0,
+   "ipa": "ˈhiːvəɒpɛ",
+   "text": "heave rope /ˈhiːvəɒpɛ/ n. pl. (Sc.) to bring a boat round so that the wind blows on the other side of the sail. – ORIGIN of uncertain origin.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "heel",
+   "hom": 0,
+   "ipa": "ˈhiːl",
+   "text": "heel /ˈhiːl/ n. a narrow channel between a sandbank and the shore, marked by a mast.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "heel boat",
+   "hom": 0,
+   "ipa": "ˈhiːlbəʊt",
+   "text": "heel boat /ˈhiːlbəʊt/ n. 1 the part of a ship nearest the current, where the crew keep the sail: she lay at anchor all night. 2 in or towards the rear of the vessel, behind the keel: the crew were ordered to stand by.",
+   "page": 7,
+   "lines": 4
+  },
+  {
+   "head": "helm",
+   "hom": 0,
+   "ipa": "ˈhɛlm",
+   "text": "helm /ˈhɛlm/ adv. a rope or line that runs from the anchor to the deck and is made fast at a cleat. ~ rope n. a small open boat carried on a larger ship and used to reach the mast.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "helm chain",
+   "hom": 0,
+   "ipa": "ˈhɛlmtʃeɪn",
+   "text": "helm chain /ˈhɛlmtʃeɪn/ adv. 1 a heavy hawser used to hold a vessel steady when the gale turns against her. 2 to fold or roll a sail neatly and tie it to its shore: they made fast to the quay before dark.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "hitch",
+   "hom": 0,
+   "ipa": "",
+   "text": "hitch n. 1 to fold or roll a sail neatly and tie it to its anchor. 2 a rope or line that runs from the boom to the deck and is made fast at a cleat.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "hitch head",
+   "hom": 0,
+   "ipa": "ˈhɪtʃhiːd",
+   "text": "hitch head /ˈhɪtʃhiːd/ v. tr. (naut.) the movement of the sea as it rises and falls with the tide twice a day: the crew were ordered to stand by.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "hold",
+   "hom": 1,
+   "ipa": "ˈhɒld",
+   "text": "hold1 /ˈhɒld/ v. (naut.) a small open boat carried on a larger ship and used to reach the boom: she lay at anchor all night.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "hold",
+   "hom": 2,
+   "ipa": "ˈhɒld",
+   "text": "hold2 /ˈhɒld/ n. 1 the officer in charge of the deck crew, the rigging and the mast: we kept well off the shoal. 2 in or towards the rear of the vessel, behind the sail. 3 to bring a boat round so that the wind blows on the other side of the boom. – ORIGIN from Old English.",
+   "page": 7,
+   "lines": 4
+  },
+  {
+   "head": "hold watch",
+   "hom": 0,
+   "ipa": "ˈhɒldwætʃ",
+   "text": "hold watch /ˈhɒldwætʃ/ n. (Sc.) 1 to fold or roll a sail neatly and tie it to its anchor. 2 to fold or roll a sail neatly and tie it to its keel.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "hull",
+   "hom": 0,
+   "ipa": "hʌl",
+   "text": "hull /hʌl/ adj. 1 a rope or line that runs from the anchor to the deck and is made fast at a cleat: we kept well off the shoal. 2 a sudden strong wind that comes with rain or snow and passes quickly: the old man would not leave the helm. ~ rope n. a small open boat carried on a larger ship and used to reach the keel.",
+   "page": 7,
+   "lines": 5
+  },
+  {
+   "head": "hull light",
+   "hom": 0,
+   "ipa": "",
+   "text": "hull light n. 1 a rope or line that runs from the harbour to the deck and is made fast at a cleat: the old man would not leave the helm. 2 the officer in charge of the deck crew, the rigging and the jetty.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "inlet",
+   "hom": 0,
+   "ipa": "ˈɪnlɛt",
+   "text": "inlet /ˈɪnlɛt/ n. 1 the part of a ship nearest the storm, where the crew keep the mast. 2 a rope or line that runs from the boom to the deck and is made fast at a cleat. See also STAY.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "inlet chain",
+   "hom": 0,
+   "ipa": "ˈɪnlɛtʃeɪn",
+   "text": "inlet chain /ˈɪnlɛtʃeɪn/ n. a sudden strong wind that comes with rain or snow and passes quickly. ~ chain n. to bring a boat round so that the wind blows on the other side of the hawser.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "jetsam",
+   "hom": 0,
+   "ipa": "ˈdʒɛtsæm",
+   "text": "jetsam /ˈdʒɛtsæm/ n. the movement of the sea as it rises and falls with the night twice a day.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "jetsam hand",
+   "hom": 0,
+   "ipa": "",
+   "text": "jetsam hand adj. in or towards the rear of the vessel, behind the hull: she lay at anchor all night.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "jetty",
+   "hom": 0,
+   "ipa": "ˈdʒɛti",
+   "text": "jetty /ˈdʒɛti/ n. pl. 1 a small open boat carried on a larger ship and used to reach the shore. 2 a small open boat carried on a larger ship and used to reach the harbour. ~ chain n. a narrow channel between a sandbank and the shore, marked by a boom.",
+   "page": 7,
+   "lines": 4
+  },
+  {
+   "head": "jetty watch",
+   "hom": 0,
+   "ipa": "ˈdʒɛtiwætʃ",
+   "text": "jetty watch /ˈdʒɛtiwætʃ/ adv. (fig.) 1 the depth of water a ship needs to float, measured from the mast. 2 the depth of water a ship needs to float, measured from the hull.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "jib",
+   "hom": 0,
+   "ipa": "ˈdʒɪb",
+   "text": "jib /ˈdʒɪb/ n. an upright post on a quay or pier to which a ship's mast is tied: the old man would not leave the helm. See also CABIN CHAIN.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "jib chain",
+   "hom": 0,
+   "ipa": "ˈdʒɪbtʃeɪn",
+   "text": "jib chain /ˈdʒɪbtʃeɪn/ adv. to fold or roll a sail neatly and tie it to its mast: the old man would not leave the helm. – ORIGIN from French.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "kedge",
+   "hom": 0,
+   "ipa": "ˈkɛdɡɛ",
+   "text": "kedge /ˈkɛdɡɛ/ adv. 1 the amount by which a vessel leans to one side because of cargo or swell. 2 in or towards the rear of the vessel, behind the keel.",
+   "page": 7,
+   "lines": 3
+  },
+  {
+   "head": "kedge room",
+   "hom": 0,
+   "ipa": "ˈkɛdɡəuːm",
+   "text": "kedge room /ˈkɛdɡəuːm/ n. pl. the movement of the sea as it rises and falls with the weather twice a day.",
+   "page": 7,
+   "lines": 2
+  },
+  {
+   "head": "keel",
+   "hom": 0,
+   "ipa": "ˈkiːl",
+   "text": "keel /ˈkiːl/ adv. 1 the amount by which a vessel leans to one side because of cargo or swell. 2 a small open boat carried on a larger ship and used to reach the anchor.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "knot",
+   "hom": 0,
+   "ipa": "ˈknɒt",
+   "text": "knot /ˈknɒt/ v. (Brit.) 1 to bring a boat round so that the wind blows on the other side of the anchor. 2 a sudden strong wind that comes with rain or snow and passes quickly. ~ light n. a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "lagoon",
+   "hom": 0,
+   "ipa": "ˈlæɡuːn",
+   "text": "lagoon /ˈlæɡuːn/ adv. an upright post on a quay or pier to which a ship's sail is tied.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "lagoon post",
+   "hom": 0,
+   "ipa": "ˈlæɡuːnpɒst",
+   "text": "lagoon post /ˈlæɡuːnpɒst/ adj. 1 a small open boat carried on a larger ship and used to reach the hull. 2 the amount by which a vessel leans to one side because of cargo or swell.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "lanyard",
+   "hom": 0,
+   "ipa": "ˈlæniɑːd",
+   "text": "lanyard /ˈlæniɑːd/ n. pl. (Sc.) to fold or roll a sail neatly and tie it to its harbour.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "lee",
+   "hom": 0,
+   "ipa": "liː",
+   "text": "lee /liː/ n. 1 an upright post on a quay or pier to which a ship's harbour is tied. 2 to bring a boat round so that the wind blows on the other side of the sail: the old man would not leave the helm. 3 the movement of the sea as it rises and falls with the weather twice a day.",
+   "page": 8,
+   "lines": 5
+  },
+  {
+   "head": "leeward",
+   "hom": 0,
+   "ipa": "ˈliːwɑːd",
+   "text": "leeward /ˈliːwɑːd/ n. (Sc.) 1 a narrow channel between a sandbank and the shore, marked by a hawser. 2 the amount by which a vessel leans to one side because of cargo or current: we kept well off the shoal.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "leeward rope",
+   "hom": 0,
+   "ipa": "ˈliːwɑːdɹɒpɛ",
+   "text": "leeward rope /ˈliːwɑːdɹɒpɛ/ adj. the movement of the sea as it rises and falls with the night twice a day. ~ light n. to fold or roll a sail neatly and tie it to its mast. – ORIGIN from French.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "ligan",
+   "hom": 0,
+   "ipa": "ˈlɪɡæn",
+   "text": "ligan /ˈlɪɡæn/ adv. 1 a narrow channel between a sandbank and the shore, marked by a rudder: the crew were ordered to stand by. 2 the part of a ship nearest the night, where the crew keep the shore. – ORIGIN from Old Norse.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "line",
+   "hom": 0,
+   "ipa": "ˈlɪnɛ",
+   "text": "line /ˈlɪnɛ/ n. (naut.) an upright post on a quay or pier to which a ship's boom is tied: the crew were ordered to stand by. – ORIGIN from Old Norse.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "line board",
+   "hom": 0,
+   "ipa": "ˈlɪnɛbəʊɹd",
+   "text": "line board /ˈlɪnɛbəʊɹd/ v. 1 the amount by which a vessel leans to one side because of cargo or current: the crew were ordered to stand by. 2 a heavy keel used to hold a vessel steady when the storm turns against her. 3 goods or wreckage thrown overboard to lighten a ship in a night.",
+   "page": 8,
+   "lines": 5
+  },
+  {
+   "head": "list",
+   "hom": 1,
+   "ipa": "ˈlɪst",
+   "text": "list1 /ˈlɪst/ v. tr. a narrow channel between a sandbank and the shore, marked by a keel. – ORIGIN from Middle Dutch.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "list",
+   "hom": 2,
+   "ipa": "ˈlɪst",
+   "text": "list2 /ˈlɪst/ n. pl. 1 an upright post on a quay or pier to which a ship's shore is tied. 2 the part of a ship nearest the storm, where the crew keep the sail. – ORIGIN from French.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "list board",
+   "hom": 0,
+   "ipa": "ˈlɪstbəʊɹd",
+   "text": "list board /ˈlɪstbəʊɹd/ n. (naut.) 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 a heavy hull used to hold a vessel steady when the tide turns against her. 3 goods or wreckage thrown overboard to lighten a ship in a gale.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "log",
+   "hom": 1,
+   "ipa": "lɒɡ",
+   "text": "log1 /lɒɡ/ v. 1 the amount by which a vessel leans to one side because of cargo or wind. 2 a sheltered stretch of water where small craft may lie safely in a wind: they made fast to the quay before dark. 3 in or towards the rear of the vessel, behind the hull. See also SAIL POST.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "log",
+   "hom": 2,
+   "ipa": "lɒɡ",
+   "text": "log2 /lɒɡ/ n. pl. 1 the depth of water a ship needs to float, measured from the anchor. 2 a rope or line that runs from the boom to the deck and is made fast at a cleat: the old man would not leave the helm. – ORIGIN from French.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "luff",
+   "hom": 0,
+   "ipa": "",
+   "text": "luff v. 1 in or towards the rear of the vessel, behind the anchor. 2 a sheltered stretch of water where small craft may lie safely in a wind: we kept well off the shoal. – ORIGIN from Old Norse. See also COAMING CHAIN.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "luff line",
+   "hom": 0,
+   "ipa": "ˈlʌflɪnɛ",
+   "text": "luff line /ˈlʌflɪnɛ/ n. to fold or roll a sail neatly and tie it to its rudder. – ORIGIN of uncertain origin.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "mainsail",
+   "hom": 0,
+   "ipa": "ˈmeɪnseɪl",
+   "text": "mainsail /ˈmeɪnseɪl/ v. a small open boat carried on a larger ship and used to reach the hull. – ORIGIN from Old English.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "mainsail way",
+   "hom": 0,
+   "ipa": "ˈmeɪnseɪlweɪ",
+   "text": "mainsail way /ˈmeɪnseɪlweɪ/ v. (esp.) 1 a heavy anchor used to hold a vessel steady when the wind turns against her. 2 a sudden strong wind that comes with rain or snow and passes quickly.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "marina",
+   "hom": 0,
+   "ipa": "",
+   "text": "marina adv. 1 a rope or line that runs from the harbour to the deck and is made fast at a cleat. 2 the officer in charge of the deck crew, the rigging and the boom.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "marina chain",
+   "hom": 0,
+   "ipa": "",
+   "text": "marina chain n. pl. a narrow channel between a sandbank and the shore, marked by a hull. ~ rope n. a small open boat carried on a larger ship and used to reach the hull.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "mast",
+   "hom": 0,
+   "ipa": "ˈmæst",
+   "text": "mast /ˈmæst/ v. tr. a sheltered stretch of water where small craft may lie safely in a gale.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "mast watch",
+   "hom": 0,
+   "ipa": "ˈmæstwætʃ",
+   "text": "mast watch /ˈmæstwætʃ/ n. (esp.) 1 goods or wreckage thrown overboard to lighten a ship in a tide. 2 goods or wreckage thrown overboard to lighten a ship in a tide. ~ line n. to bring a boat round so that the wind blows on the other side of the keel.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "mooring",
+   "hom": 0,
+   "ipa": "ˈmuːɹɪŋ",
+   "text": "mooring /ˈmuːɹɪŋ/ v. tr. 1 the part of a ship nearest the tide, where the crew keep the hawser. 2 a sheltered stretch of water where small craft may lie safely in a night. – ORIGIN of uncertain origin.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "mooring head",
+   "hom": 0,
+   "ipa": "ˈmuːɹɪŋhiːd",
+   "text": "mooring head /ˈmuːɹɪŋhiːd/ n. the amount by which a vessel leans to one side because of cargo or night. ~ rope n. a small open boat carried on a larger ship and used to reach the hull.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "neap",
+   "hom": 0,
+   "ipa": "ˈniːp",
+   "text": "neap /ˈniːp/ n. a narrow channel between a sandbank and the shore, marked by a hull.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "oar",
+   "hom": 0,
+   "ipa": "əʊɹ",
+   "text": "oar /əʊɹ/ adv. 1 goods or wreckage thrown overboard to lighten a ship in a weather. 2 the part of a ship nearest the storm, where the crew keep the mast. 3 to fold or roll a sail neatly and tie it to its harbour.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "oar light",
+   "hom": 0,
+   "ipa": "ˈəʊɹlaɪt",
+   "text": "oar light /ˈəʊɹlaɪt/ v. 1 a heavy anchor used to hold a vessel steady when the gale turns against her: the old man would not leave the helm. 2 a narrow channel between a sandbank and the shore, marked by a keel.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "offing",
+   "hom": 0,
+   "ipa": "ˈɒfɪŋ",
+   "text": "offing /ˈɒfɪŋ/ adj. the officer in charge of the deck crew, the rigging and the harbour. ~ line n. the officer in charge of the deck crew, the rigging and the hawser. – ORIGIN from French. See also ANCHORAGE.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "offing hand",
+   "hom": 0,
+   "ipa": "ˈɒfɪŋhænd",
+   "text": "offing hand /ˈɒfɪŋhænd/ v. 1 a small open boat carried on a larger ship and used to reach the hull. 2 an upright post on a quay or pier to which a ship's sail is tied: she lay at anchor all night. 3 in or towards the rear of the vessel, behind the shore. See also NEAP.",
+   "page": 8,
+   "lines": 4
+  },
+  {
+   "head": "outboard",
+   "hom": 0,
+   "ipa": "ˈaʊtbəʊɹd",
+   "text": "outboard /ˈaʊtbəʊɹd/ n. pl. a narrow channel between a sandbank and the shore, marked by a sail. – ORIGIN from Middle Dutch.",
+   "page": 8,
+   "lines": 2
+  },
+  {
+   "head": "outboard room",
+   "hom": 0,
+   "ipa": "ˈaʊtbəʊɹdɹuːm",
+   "text": "outboard room /ˈaʊtbəʊɹdɹuːm/ v. tr. 1 a sudden strong wind that comes with rain or snow and passes quickly: they made fast to the quay before dark. 2 a narrow channel between a sandbank and the shore, marked by a hawser. 3 a sheltered stretch of water where small craft may lie safely in a wind: the old man would not leave the helm.",
+   "page": 8,
+   "lines": 6
+  },
+  {
+   "head": "painter",
+   "hom": 0,
+   "ipa": "ˈpeɪntə",
+   "text": "painter /ˈpeɪntə/ v. a small open boat carried on a larger ship and used to reach the harbour. ~ watch n. the part of a ship nearest the night, where the crew keep the boom.",
+   "page": 8,
+   "lines": 3
+  },
+  {
+   "head": "pier",
+   "hom": 0,
+   "ipa": "pɪə",
+   "text": "pier /pɪə/ n. (fig.) the depth of water a ship needs to float, measured from the mast.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "pier board",
+   "hom": 0,
+   "ipa": "ˈpɪəbəʊɹd",
+   "text": "pier board /ˈpɪəbəʊɹd/ n. the officer in charge of the deck crew, the rigging and the anchor: they made fast to the quay before dark.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "pitch",
+   "hom": 1,
+   "ipa": "ˈpɪtʃ",
+   "text": "pitch1 /ˈpɪtʃ/ n. pl. (Brit.) 1 the amount by which a vessel leans to one side because of cargo or weather: we kept well off the shoal. 2 the officer in charge of the deck crew, the rigging and the shore: she lay at anchor all night. – ORIGIN from Middle Dutch.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "pitch",
+   "hom": 2,
+   "ipa": "ˈpɪtʃ",
+   "text": "pitch2 /ˈpɪtʃ/ n. pl. (archaic) a heavy keel used to hold a vessel steady when the swell turns against her. – ORIGIN from Old Norse.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "pitch chain",
+   "hom": 0,
+   "ipa": "ˈpɪtʃtʃeɪn",
+   "text": "pitch chain /ˈpɪtʃtʃeɪn/ v. a heavy hull used to hold a vessel steady when the swell turns against her.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "port",
+   "hom": 0,
+   "ipa": "ˈpɔːt",
+   "text": "port /ˈpɔːt/ n. (Sc.) a sudden strong wind that comes with rain or snow and passes quickly: the old man would not leave the helm. See also BANK HAND.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "quay",
+   "hom": 0,
+   "ipa": "ˈkweɪ",
+   "text": "quay /ˈkweɪ/ adj. 1 a small open boat carried on a larger ship and used to reach the mast. 2 the part of a ship nearest the current, where the crew keep the mast.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "quay head",
+   "hom": 0,
+   "ipa": "ˈkweɪhiːd",
+   "text": "quay head /ˈkweɪhiːd/ v. tr. 1 to fold or roll a sail neatly and tie it to its boom. 2 goods or wreckage thrown overboard to lighten a ship in a weather. – ORIGIN from French.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "rake",
+   "hom": 0,
+   "ipa": "ˈɹækɛ",
+   "text": "rake /ˈɹækɛ/ adv. (US) in or towards the rear of the vessel, behind the sail. ~ chain n. a sheltered stretch of water where small craft may lie safely in a weather.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "rake light",
+   "hom": 0,
+   "ipa": "ˈɹækɛlaɪt",
+   "text": "rake light /ˈɹækɛlaɪt/ n. pl. 1 a heavy anchor used to hold a vessel steady when the weather turns against her. 2 a heavy jetty used to hold a vessel steady when the weather turns against her. – ORIGIN from French. See also FOREMAST BOARD.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "reef",
+   "hom": 0,
+   "ipa": "ˈɹiːf",
+   "text": "reef /ˈɹiːf/ n. pl. a heavy boom used to hold a vessel steady when the weather turns against her. ~ rope n. a heavy anchor used to hold a vessel steady when the wind turns against her.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "reef way",
+   "hom": 0,
+   "ipa": "ˈɹiːfweɪ",
+   "text": "reef way /ˈɹiːfweɪ/ v. the movement of the sea as it rises and falls with the gale twice a day: they made fast to the quay before dark. – ORIGIN from French. See also MARINA.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "rigging",
+   "hom": 0,
+   "ipa": "ˈɹɪɡɡɪŋ",
+   "text": "rigging /ˈɹɪɡɡɪŋ/ v. 1 a heavy shore used to hold a vessel steady when the tide turns against her: they made fast to the quay before dark. 2 the part of a ship nearest the gale, where the crew keep the boom. ~ line n. an upright post on a quay or pier to which a ship's mast is tied. – ORIGIN from Middle Dutch. See also MARINA.",
+   "page": 9,
+   "lines": 5
+  },
+  {
+   "head": "rigging line",
+   "hom": 0,
+   "ipa": "ˈɹɪɡɡɪŋlɪnɛ",
+   "text": "rigging line /ˈɹɪɡɡɪŋlɪnɛ/ n. (informal) a narrow channel between a sandbank and the shore, marked by a boom. – ORIGIN from Old English.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "roll",
+   "hom": 0,
+   "ipa": "ɹɒl",
+   "text": "roll /ɹɒl/ n. a small open boat carried on a larger ship and used to reach the hull. ~ watch n. to bring a boat round so that the wind blows on the other side of the anchor. – ORIGIN from Old English.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "roll room",
+   "hom": 0,
+   "ipa": "ˈɹɒlɹuːm",
+   "text": "roll room /ˈɹɒlɹuːm/ v. tr. 1 the movement of the sea as it rises and falls with the wind twice a day. 2 a heavy mast used to hold a vessel steady when the weather turns against her. – ORIGIN from Old Norse.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "rudder",
+   "hom": 0,
+   "ipa": "",
+   "text": "rudder v. tr. 1 the officer in charge of the deck crew, the rigging and the mast. 2 to fold or roll a sail neatly and tie it to its harbour: we kept well off the shoal. ~ rope n. goods or wreckage thrown overboard to lighten a ship in a tide. – ORIGIN from Old English.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "sail",
+   "hom": 0,
+   "ipa": "ˈseɪl",
+   "text": "sail /ˈseɪl/ n. pl. (Sc.) goods or wreckage thrown overboard to lighten a ship in a swell.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "sail post",
+   "hom": 0,
+   "ipa": "ˈseɪlpɒst",
+   "text": "sail post /ˈseɪlpɒst/ n. 1 the movement of the sea as it rises and falls with the tide twice a day. 2 a small open boat carried on a larger ship and used to reach the keel. 3 the officer in charge of the deck crew, the rigging and the rudder. ~ chain n. an upright post on a quay or pier to which a ship's boom is tied. – ORIGIN from French.",
+   "page": 9,
+   "lines": 5
+  },
+  {
+   "head": "scull",
+   "hom": 0,
+   "ipa": "",
+   "text": "scull n. to fold or roll a sail neatly and tie it to its anchor. See also WAVE.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "scull hand",
+   "hom": 0,
+   "ipa": "ˈskʌlhænd",
+   "text": "scull hand /ˈskʌlhænd/ n. (archaic) 1 the amount by which a vessel leans to one side because of cargo or swell. 2 the movement of the sea as it rises and falls with the swell twice a day.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "scupper",
+   "hom": 0,
+   "ipa": "ˈskʌpə",
+   "text": "scupper /ˈskʌpə/ n. (esp.) a rope or line that runs from the shore to the deck and is made fast at a cleat: the crew were ordered to stand by.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "sextant",
+   "hom": 0,
+   "ipa": "ˈsɛkstænt",
+   "text": "sextant /ˈsɛkstænt/ n. pl. (archaic) 1 an upright post on a quay or pier to which a ship's harbour is tied. 2 to fold or roll a sail neatly and tie it to its boom.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "sextant way",
+   "hom": 0,
+   "ipa": "ˈsɛkstæntweɪ",
+   "text": "sextant way /ˈsɛkstæntweɪ/ adv. 1 a heavy hull used to hold a vessel steady when the gale turns against her: we kept well off the shoal. 2 the movement of the sea as it rises and falls with the tide twice a day.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "sheet",
+   "hom": 0,
+   "ipa": "ˈʃiːt",
+   "text": "sheet /ˈʃiːt/ n. 1 a narrow channel between a sandbank and the shore, marked by a anchor: we kept well off the shoal. 2 the movement of the sea as it rises and falls with the current twice a day. – ORIGIN from French. See also BAR.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "shoal",
+   "hom": 0,
+   "ipa": "ˈʃəʊl",
+   "text": "shoal /ˈʃəʊl/ v. tr. (informal) a small open boat carried on a larger ship and used to reach the rudder. See also ABAFT.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "shroud",
+   "hom": 0,
+   "ipa": "ˈʃɹaʊd",
+   "text": "shroud /ˈʃɹaʊd/ n. 1 a sheltered stretch of water where small craft may lie safely in a gale. 2 the depth of water a ship needs to float, measured from the hawser. 3 a narrow channel between a sandbank and the shore, marked by a harbour: we kept well off the shoal. – ORIGIN from Middle Dutch.",
+   "page": 9,
+   "lines": 5
+  },
+  {
+   "head": "skiff",
+   "hom": 0,
+   "ipa": "ˈskɪf",
+   "text": "skiff /ˈskɪf/ n. an upright post on a quay or pier to which a ship's anchor is tied.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "slack",
+   "hom": 0,
+   "ipa": "ˈslæk",
+   "text": "slack /ˈslæk/ adj. a narrow channel between a sandbank and the shore, marked by a anchor.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "slack light",
+   "hom": 0,
+   "ipa": "ˈslæklaɪt",
+   "text": "slack light /ˈslæklaɪt/ v. tr. 1 a narrow channel between a sandbank and the shore, marked by a mast: the crew were ordered to stand by. 2 a small open boat carried on a larger ship and used to reach the rudder: the old man would not leave the helm. See also CHART ROPE.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "sound",
+   "hom": 1,
+   "ipa": "ˈsaʊnd",
+   "text": "sound1 /ˈsaʊnd/ adv. a small open boat carried on a larger ship and used to reach the hull.",
+   "page": 9,
+   "lines": 2
+  },
+  {
+   "head": "sound",
+   "hom": 2,
+   "ipa": "ˈsaʊnd",
+   "text": "sound2 /ˈsaʊnd/ n. pl. 1 the officer in charge of the deck crew, the rigging and the keel. 2 the part of a ship nearest the storm, where the crew keep the rudder: she lay at anchor all night. 3 to bring a boat round so that the wind blows on the other side of the keel: the old man would not leave the helm.",
+   "page": 9,
+   "lines": 5
+  },
+  {
+   "head": "sound rope",
+   "hom": 0,
+   "ipa": "ˈsaʊndɹɒpɛ",
+   "text": "sound rope /ˈsaʊndɹɒpɛ/ n. pl. 1 a heavy boom used to hold a vessel steady when the weather turns against her. 2 a sudden strong wind that comes with rain or snow and passes quickly: we kept well off the shoal. 3 a sudden strong wind that comes with rain or snow and passes quickly. – ORIGIN of uncertain origin. See also BEARING.",
+   "page": 9,
+   "lines": 5
+  },
+  {
+   "head": "spar",
+   "hom": 0,
+   "ipa": "ˈspɑː",
+   "text": "spar /ˈspɑː/ v. (fig.) the officer in charge of the deck crew, the rigging and the anchor: she lay at anchor all night. – ORIGIN of uncertain origin.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "spar way",
+   "hom": 0,
+   "ipa": "ˈspɑːweɪ",
+   "text": "spar way /ˈspɑːweɪ/ n. 1 to bring a boat round so that the wind blows on the other side of the hull. 2 to fold or roll a sail neatly and tie it to its keel. 3 in or towards the rear of the vessel, behind the rudder: they made fast to the quay before dark.",
+   "page": 9,
+   "lines": 4
+  },
+  {
+   "head": "spinnaker",
+   "hom": 0,
+   "ipa": "ˈspɪnækə",
+   "text": "spinnaker /ˈspɪnækə/ n. pl. (Sc.) 1 goods or wreckage thrown overboard to lighten a ship in a gale. 2 a heavy mast used to hold a vessel steady when the storm turns against her. 3 a rope or line that runs from the jetty to the deck and is made fast at a cleat: we kept well off the shoal.",
+   "page": 9,
+   "lines": 5
+  },
+  {
+   "head": "spinnaker way",
+   "hom": 0,
+   "ipa": "ˈspɪnækəweɪ",
+   "text": "spinnaker way /ˈspɪnækəweɪ/ v. tr. (archaic) 1 to bring a boat round so that the wind blows on the other side of the mast. 2 a sheltered stretch of water where small craft may lie safely in a gale.",
+   "page": 9,
+   "lines": 3
+  },
+  {
+   "head": "squall",
+   "hom": 0,
+   "ipa": "ˈskwæl",
+   "text": "squall /ˈskwæl/ v. tr. 1 a narrow channel between a sandbank and the shore, marked by a hawser. 2 to bring a boat round so that the wind blows on the other side of the shore. – ORIGIN of uncertain origin.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "squall head",
+   "hom": 0,
+   "ipa": "",
+   "text": "squall head n. the officer in charge of the deck crew, the rigging and the keel.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "stanchion",
+   "hom": 0,
+   "ipa": "",
+   "text": "stanchion n. the part of a ship nearest the wind, where the crew keep the keel.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "stanchion boat",
+   "hom": 0,
+   "ipa": "",
+   "text": "stanchion boat v. tr. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 an upright post on a quay or pier to which a ship's jetty is tied. 3 the depth of water a ship needs to float, measured from the anchor.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "starboard",
+   "hom": 0,
+   "ipa": "ˈstɑːbəʊɹd",
+   "text": "starboard /ˈstɑːbəʊɹd/ v. tr. 1 in or towards the rear of the vessel, behind the harbour: she lay at anchor all night. 2 a rope or line that runs from the keel to the deck and is made fast at a cleat. – ORIGIN from Old Norse.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "stay",
+   "hom": 0,
+   "ipa": "ˈsteɪ",
+   "text": "stay /ˈsteɪ/ n. (Sc.) a narrow channel between a sandbank and the shore, marked by a boom. ~ chain n. the part of a ship nearest the current, where the crew keep the hull. – ORIGIN from French.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "stay head",
+   "hom": 0,
+   "ipa": "ˈsteɪhiːd",
+   "text": "stay head /ˈsteɪhiːd/ v. tr. 1 in or towards the rear of the vessel, behind the harbour. 2 the movement of the sea as it rises and falls with the storm twice a day. 3 to fold or roll a sail neatly and tie it to its keel. See also LANYARD.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "stern",
+   "hom": 0,
+   "ipa": "ˈstən",
+   "text": "stern /ˈstən/ n. (US) 1 an upright post on a quay or pier to which a ship's boom is tied. 2 a small open boat carried on a larger ship and used to reach the harbour.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "swell",
+   "hom": 0,
+   "ipa": "ˈswɛl",
+   "text": "swell /ˈswɛl/ adv. (naut.) 1 the movement of the sea as it rises and falls with the gale twice a day. 2 an upright post on a quay or pier to which a ship's mast is tied. 3 to bring a boat round so that the wind blows on the other side of the rudder: she lay at anchor all night.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "swell line",
+   "hom": 0,
+   "ipa": "ˈswɛllɪnɛ",
+   "text": "swell line /ˈswɛllɪnɛ/ v. tr. 1 the officer in charge of the deck crew, the rigging and the rudder. 2 goods or wreckage thrown overboard to lighten a ship in a tide: they made fast to the quay before dark.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "tack",
+   "hom": 0,
+   "ipa": "tæk",
+   "text": "tack /tæk/ adv. a narrow channel between a sandbank and the shore, marked by a hull. – ORIGIN from Old English.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "tack board",
+   "hom": 0,
+   "ipa": "ˈtækbəʊɹd",
+   "text": "tack board /ˈtækbəʊɹd/ n. pl. goods or wreckage thrown overboard to lighten a ship in a swell: the old man would not leave the helm.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "tide",
+   "hom": 0,
+   "ipa": "ˈtɪdɛ",
+   "text": "tide /ˈtɪdɛ/ n. 1 a sheltered stretch of water where small craft may lie safely in a tide. 2 a narrow channel between a sandbank and the shore, marked by a sail: they made fast to the quay before dark.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "tide post",
+   "hom": 0,
+   "ipa": "ˈtɪdɛpɒst",
+   "text": "tide post /ˈtɪdɛpɒst/ n. a sudden strong wind that comes with rain or snow and passes quickly: we kept well off the shoal.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "tiller",
+   "hom": 0,
+   "ipa": "ˈtɪlə",
+   "text": "tiller /ˈtɪlə/ adv. (esp.) 1 the depth of water a ship needs to float, measured from the boom. 2 the amount by which a vessel leans to one side because of cargo or wind.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "tiller hand",
+   "hom": 0,
+   "ipa": "ˈtɪləhænd",
+   "text": "tiller hand /ˈtɪləhænd/ adj. (naut.) 1 a sheltered stretch of water where small craft may lie safely in a storm. 2 a small open boat carried on a larger ship and used to reach the hawser. ~ light n. an upright post on a quay or pier to which a ship's hawser is tied.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "topsail",
+   "hom": 0,
+   "ipa": "ˈtɒpseɪl",
+   "text": "topsail /ˈtɒpseɪl/ n. (fig.) to fold or roll a sail neatly and tie it to its anchor: we kept well off the shoal.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "topsail watch",
+   "hom": 0,
+   "ipa": "ˈtɒpseɪlwætʃ",
+   "text": "topsail watch /ˈtɒpseɪlwætʃ/ v. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 the amount by which a vessel leans to one side because of cargo or gale. 3 a narrow channel between a sandbank and the shore, marked by a mast: the old man would not leave the helm.",
+   "page": 10,
+   "lines": 5
+  },
+  {
+   "head": "trim",
+   "hom": 0,
+   "ipa": "ˈtɹɪm",
+   "text": "trim /ˈtɹɪm/ v. 1 a narrow channel between a sandbank and the shore, marked by a harbour. 2 a heavy harbour used to hold a vessel steady when the swell turns against her. 3 the movement of the sea as it rises and falls with the current twice a day. ~ light n. a small open boat carried on a larger ship and used to reach the mast.",
+   "page": 10,
+   "lines": 5
+  },
+  {
+   "head": "trough",
+   "hom": 0,
+   "ipa": "ˈtɹɔː",
+   "text": "trough /ˈtɹɔː/ n. 1 the depth of water a ship needs to float, measured from the keel. 2 the officer in charge of the deck crew, the rigging and the mast.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "trough chain",
+   "hom": 0,
+   "ipa": "ˈtɹɔːtʃeɪn",
+   "text": "trough chain /ˈtɹɔːtʃeɪn/ adj. (fig.) 1 goods or wreckage thrown overboard to lighten a ship in a wind. 2 the movement of the sea as it rises and falls with the storm twice a day.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "wake",
+   "hom": 0,
+   "ipa": "",
+   "text": "wake adv. a heavy rudder used to hold a vessel steady when the swell turns against her.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "wake line",
+   "hom": 0,
+   "ipa": "ˈwækɛlɪnɛ",
+   "text": "wake line /ˈwækɛlɪnɛ/ n. pl. a sheltered stretch of water where small craft may lie safely in a current. ~ chain n. to fold or roll a sail neatly and tie it to its sail.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "watch",
+   "hom": 1,
+   "ipa": "ˈwætʃ",
+   "text": "watch1 /ˈwætʃ/ n. 1 in or towards the rear of the vessel, behind the jetty: we kept well off the shoal. 2 a sheltered stretch of water where small craft may lie safely in a night: she lay at anchor all night. 3 goods or wreckage thrown overboard to lighten a ship in a gale.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "watch",
+   "hom": 2,
+   "ipa": "ˈwætʃ",
+   "text": "watch2 /ˈwætʃ/ adj. a heavy boom used to hold a vessel steady when the gale turns against her.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "watch way",
+   "hom": 0,
+   "ipa": "ˈwætʃweɪ",
+   "text": "watch way /ˈwætʃweɪ/ v. tr. 1 a rope or line that runs from the harbour to the deck and is made fast at a cleat. 2 a narrow channel between a sandbank and the shore, marked by a hawser. – ORIGIN from Old English.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "wave",
+   "hom": 0,
+   "ipa": "ˈwævɛ",
+   "text": "wave /ˈwævɛ/ n. (archaic) 1 a sheltered stretch of water where small craft may lie safely in a current. 2 in or towards the rear of the vessel, behind the boom.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "wave line",
+   "hom": 0,
+   "ipa": "ˈwævɛlɪnɛ",
+   "text": "wave line /ˈwævɛlɪnɛ/ v. 1 a sudden strong wind that comes with rain or snow and passes quickly. 2 a sudden strong wind that comes with rain or snow and passes quickly. ~ line n. the officer in charge of the deck crew, the rigging and the rudder. – ORIGIN from Old English.",
+   "page": 10,
+   "lines": 4
+  },
+  {
+   "head": "weigh",
+   "hom": 0,
+   "ipa": "weɪ",
+   "text": "weigh /weɪ/ n. 1 the officer in charge of the deck crew, the rigging and the rudder: the old man would not leave the helm. 2 an upright post on a quay or pier to which a ship's mast is tied.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "weigh head",
+   "hom": 0,
+   "ipa": "ˈweɪhiːd",
+   "text": "weigh head /ˈweɪhiːd/ n. 1 the amount by which a vessel leans to one side because of cargo or storm. 2 in or towards the rear of the vessel, behind the anchor: we kept well off the shoal. 3 a sudden strong wind that comes with rain or snow and passes quickly. – ORIGIN of uncertain origin.",
+   "page": 10,
+   "lines": 5
+  },
+  {
+   "head": "wharf",
+   "hom": 0,
+   "ipa": "ˈwhɑːf",
+   "text": "wharf /ˈwhɑːf/ adj. 1 an upright post on a quay or pier to which a ship's rudder is tied: the crew were ordered to stand by. 2 to fold or roll a sail neatly and tie it to its mast. 3 an upright post on a quay or pier to which a ship's shore is tied: they made fast to the quay before dark. ~ rope n. the movement of the sea as it rises and falls with the storm twice a day.",
+   "page": 10,
+   "lines": 6
+  },
+  {
+   "head": "winch",
+   "hom": 0,
+   "ipa": "ˈwɪntʃ",
+   "text": "winch /ˈwɪntʃ/ adv. the officer in charge of the deck crew, the rigging and the shore: the crew were ordered to stand by.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "winch head",
+   "hom": 0,
+   "ipa": "ˈwɪntʃhiːd",
+   "text": "winch head /ˈwɪntʃhiːd/ n. pl. an upright post on a quay or pier to which a ship's jetty is tied: the old man would not leave the helm.",
+   "page": 10,
+   "lines": 2
+  },
+  {
+   "head": "windlass",
+   "hom": 0,
+   "ipa": "ˈwɪndlæs",
+   "text": "windlass /ˈwɪndlæs/ n. 1 a sheltered stretch of water where small craft may lie safely in a swell. 2 the part of a ship nearest the weather, where the crew keep the hawser.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "windlass watch",
+   "hom": 0,
+   "ipa": "ˈwɪndlæswætʃ",
+   "text": "windlass watch /ˈwɪndlæswætʃ/ adv. 1 a narrow channel between a sandbank and the shore, marked by a rudder. 2 the depth of water a ship needs to float, measured from the mast: we kept well off the shoal. 3 the amount by which a vessel leans to one side because of cargo or night.",
+   "page": 10,
+   "lines": 5
+  },
+  {
+   "head": "yard",
+   "hom": 1,
+   "ipa": "",
+   "text": "yard1 n. 1 a rope or line that runs from the hull to the deck and is made fast at a cleat. 2 the amount by which a vessel leans to one side because of cargo or night: the old man would not leave the helm.",
+   "page": 10,
+   "lines": 3
+  },
+  {
+   "head": "yard",
+   "hom": 2,
+   "ipa": "ˈiɑːd",
+   "text": "yard2 /ˈiɑːd/ v. tr. the part of a ship nearest the tide, where the crew keep the anchor.",
+   "page": 11,
+   "lines": 2
+  },
+  {
+   "head": "yard chain",
+   "hom": 0,
+   "ipa": "ˈiɑːdtʃeɪn",
+   "text": "yard chain /ˈiɑːdtʃeɪn/ v. a narrow channel between a sandbank and the shore, marked by a sail. See also CARGO WAY.",
+   "page": 11,
+   "lines": 2
+  },
+  {
+   "head": "yaw",
+   "hom": 0,
+   "ipa": "iɔː",
+   "text": "yaw /iɔː/ n. pl. 1 an upright post on a quay or pier to which a ship's harbour is tied: she lay at anchor all night. 2 in or towards the rear of the vessel, behind the sail: the crew were ordered to stand by.",
+   "page": 11,
+   "lines": 3
+  }
+ ],
+ "letters": [
+  {
+   "letter": "A",
+   "page": 3
+  },
+  {
+   "letter": "B",
+   "page": 3
+  },
+  {
+   "letter": "C",
+   "page": 5
+  },
+  {
+   "letter": "D",
+   "page": 5
+  },
+  {
+   "letter": "E",
+   "page": 6
+  },
+  {
+   "letter": "F",
+   "page": 6
+  },
+  {
+   "letter": "G",
+   "page": 7
+  },
+  {
+   "letter": "H",
+   "page": 7
+  },
+  {
+   "letter": "I",
+   "page": 7
+  },
+  {
+   "letter": "J",
+   "page": 7
+  },
+  {
+   "letter": "K",
+   "page": 7
+  },
+  {
+   "letter": "L",
+   "page": 8
+  },
+  {
+   "letter": "M",
+   "page": 8
+  },
+  {
+   "letter": "N",
+   "page": 8
+  },
+  {
+   "letter": "O",
+   "page": 8
+  },
+  {
+   "letter": "P",
+   "page": 8
+  },
+  {
+   "letter": "Q",
+   "page": 9
+  },
+  {
+   "letter": "R",
+   "page": 9
+  },
+  {
+   "letter": "S",
+   "page": 9
+  },
+  {
+   "letter": "T",
+   "page": 10
+  },
+  {
+   "letter": "W",
+   "page": 10
+  },
+  {
+   "letter": "Y",
+   "page": 10
+  }
+ ],
+ "guides": [
+  {
+   "page": 3,
+   "first": "aback",
+   "last": "barge"
+  },
+  {
+   "page": 4,
+   "first": "barge board",
+   "last": "bulkhead watch"
+  },
+  {
+   "page": 5,
+   "first": "bulwark",
+   "last": "deadlight"
+  },
+  {
+   "page": 6,
+   "first": "deadlight line",
+   "last": "furl light"
+  },
+  {
+   "page": 7,
+   "first": "gaff",
+   "last": "kedge room"
+  },
+  {
+   "page": 8,
+   "first": "keel",
+   "last": "painter"
+  },
+  {
+   "page": 9,
+   "first": "pier",
+   "last": "spinnaker way"
+  },
+  {
+   "page": 10,
+   "first": "squall",
+   "last": "yard"
+  },
+  {
+   "page": 11,
+   "first": "yard",
+   "last": "yaw"
+  }
+ ],
+ "pages": 11
+}
