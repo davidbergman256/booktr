@@ -15,8 +15,8 @@ from pathlib import Path
 
 from ..errors import BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
-from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, footnote_id,
-                       margin_key, note_tokens, without_running_margins)
+from .document import (NOTE_TOKEN, SCHEMA_VERSION, extract_layout, extract_oriented_layout,
+                       footnote_id, margin_key, note_tokens, without_running_margins)
 
 log = logging.getLogger("booktr.ingest")
 # 11: text-free pages printed as raster tiles/line strips are OCR'd;
@@ -230,17 +230,38 @@ def _save_crop(page, bbox: list[float], destination: Path) -> None:
         bitmap.close()
 
 
-def _displayed_bounds(obj, width, height):
+def _display_box(page, left, bottom, right, top) -> list[float]:
+    """Map a PDF user-space rectangle to top-down coordinates as displayed.
+
+    PDFium object bounds ignore the page /Rotate entry, while the page size,
+    rendering and pdfplumber characters all use the displayed orientation.
+    """
+    box_left, box_bottom, box_right, box_top = page.get_bbox()
+    w, h = box_right - box_left, box_top - box_bottom
+    u0, u1, v0, v1 = left - box_left, right - box_left, box_top - top, box_top - bottom
+    rotation = page.get_rotation() % 360
+    if rotation == 90:
+        return [h - v1, u0, h - v0, u1]
+    if rotation == 180:
+        return [w - u1, h - v1, w - u0, h - v0]
+    if rotation == 270:
+        return [v0, w - u1, v1, w - u0]
+    return [u0, v0, u1, v1]
+
+
+def _displayed_bounds(obj, page_box):
     """Intersect a raster's native PDF bounds with page and rectangular clips.
 
     A stored picture may extend outside the visible plate. Exporting the raw
     bitmap in that case can restore a hidden caption or even an adjacent page.
+    Returns the visible (left, bottom, right, top) in PDF user space.
     """
     import ctypes
     import pypdfium2.raw as raw
 
     left, bottom, right, top = obj.get_bounds()
-    left, bottom, right, top = max(0, left), max(0, bottom), min(width, right), min(height, top)
+    left, bottom = max(page_box[0], left), max(page_box[1], bottom)
+    right, top = min(page_box[2], right), min(page_box[3], top)
     clip = raw.FPDFPageObj_GetClipPath(obj)
     for path in range(raw.FPDFClipPath_CountPaths(clip) if clip else 0):
         points = []
@@ -255,7 +276,7 @@ def _displayed_bounds(obj, width, height):
             if len(set(xs)) == len(set(ys)) == 2:
                 left, bottom = max(left, min(xs)), max(bottom, min(ys))
                 right, top = min(right, max(xs)), min(top, max(ys))
-    return [left, height - top, right, height - bottom]
+    return left, bottom, right, top
 
 
 def _original_jpeg(obj, picture):
@@ -287,14 +308,20 @@ def _original_jpeg(obj, picture):
 
 def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
     import pypdfium2.raw as raw
+    from PIL import Image
 
     width, height = page.get_size()
+    page_box = page.get_bbox()
+    # Object bitmaps are in user space; turn them as the reader sees the page.
+    turn = {90: Image.Transpose.ROTATE_270, 180: Image.Transpose.ROTATE_180,
+            270: Image.Transpose.ROTATE_90}.get(page.get_rotation() % 360)
     assets: list[dict] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_IMAGE], max_depth=15):
         x0, y0, x1, y1 = obj.get_bounds()
-        bbox = _displayed_bounds(obj, width, height)
-        if bbox[2] <= bbox[0] or bbox[3] <= bbox[1]:
+        left, bottom, right, top = _displayed_bounds(obj, page_box)
+        if right <= left or top <= bottom:
             continue
+        bbox = _display_box(page, left, bottom, right, top)
         ident = f"img-p{page_no:04d}-{len(assets) + 1:03d}"
         relative = f"assets/{ident}.png"
         # Preserve the original raster resolution and its PDF alpha mask.
@@ -304,15 +331,17 @@ def _extract_images(page, page_no: int, directory: Path) -> list[dict]:
             # The PIL view can share PDFium's buffer. Release the view first
             # and let the bitmap finalizer free the buffer when unreferenced.
             with bitmap.to_pil() as picture:
-                crop = (round((bbox[0] - x0) * picture.width / (x1 - x0)),
-                        round((bbox[1] - height + y1) * picture.height / (y1 - y0)),
-                        round((bbox[2] - x0) * picture.width / (x1 - x0)),
-                        round((bbox[3] - height + y1) * picture.height / (y1 - y0)))
+                crop = (round((left - x0) * picture.width / (x1 - x0)),
+                        round((y1 - top) * picture.height / (y1 - y0)),
+                        round((right - x0) * picture.width / (x1 - x0)),
+                        round((y1 - bottom) * picture.height / (y1 - y0)))
                 jpeg = None
                 if crop != (0, 0, picture.width, picture.height):
                     picture = picture.crop(crop)
-                else:
+                elif not turn:
                     jpeg = _original_jpeg(obj, picture)
+                if turn:
+                    picture = picture.transpose(turn)
                 if jpeg:
                     relative = f"assets/{ident}.jpg"
                     (directory / relative).write_bytes(jpeg)
@@ -431,8 +460,8 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
     width, height = page.get_size()
     groups: list[list[float]] = []
     for obj in page.get_objects(filter=[raw.FPDF_PAGEOBJ_PATH, raw.FPDF_PAGEOBJ_SHADING], max_depth=15):
-        x0, y0, x1, y1 = obj.get_bounds()
-        box = [max(0, x0), max(0, height - y1), min(width, x1), min(height, height - y0)]
+        box = _display_box(page, *obj.get_bounds())
+        box = [max(0, box[0]), max(0, box[1]), min(width, box[2]), min(height, box[3])]
         if box[2] - box[0] < .5 or box[3] - box[1] < .5:
             continue  # rules, including footnote separators
         if (box[2] - box[0]) * (box[3] - box[1]) > width * height * .85:
@@ -944,14 +973,11 @@ def run(engine):
                         continue
                 if native_narration or (not full_scan and not large_partial_scan):
                     pl_page = layout_pdf.pages[index]
-                    separators = [line["top"] for line in pl_page.lines
-                                  if abs(line["bottom"] - line["top"]) < 2
-                                  and width * .08 < line["x1"] - line["x0"] < width * .7]
                     chars = native_chars if narration_only else without_running_margins(
                         pl_page.chars, height, repeated_margins)
-                    layout = extract_layout(chars, width, height, index + 1, separators,
-                                            annotations[index], previous_note, narration_only=narration_only,
-                                            typst_text=typst_text)
+                    layout = extract_oriented_layout(chars, pl_page.lines, width, height, index + 1,
+                                                     annotations[index], previous_note,
+                                                     narration_only=narration_only, typst_text=typst_text)
                     if layout["footnotes"]:
                         previous_note = layout["footnotes"][-1]
                     if layout["warnings"]:

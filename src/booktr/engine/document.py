@@ -173,6 +173,102 @@ def without_running_margins(chars: list[dict], height: float,
     return [char for char in chars if id(char) not in omitted]
 
 
+def text_orientation(char: dict) -> int:
+    """Counter-clockwise quarter turns of a glyph's writing direction.
+
+    A sideways landscape table or appendix is often printed with a rotated
+    text matrix instead of a page /Rotate entry. Skewed text stays 0.
+    """
+    matrix = char.get("matrix") or (1, 0)
+    a, b = float(matrix[0]), float(matrix[1])
+    if abs(b) <= abs(a) * .09:
+        return 2 if a < 0 else 0
+    if abs(a) <= abs(b) * .09:
+        return 1 if b > 0 else 3
+    return 0
+
+
+def to_text_frame(items: list[dict], quarter: int, width: float, height: float) -> list[dict]:
+    """Copy top-down page boxes into the upright reading frame of turned text."""
+    framed = []
+    for item in items:
+        x0, x1, top, bottom = item["x0"], item["x1"], item["top"], item["bottom"]
+        if quarter == 1:  # reads bottom to top
+            x0, x1, top, bottom = height - bottom, height - top, x0, x1
+        elif quarter == 2:  # upside down
+            x0, x1, top, bottom = width - x1, width - x0, height - bottom, height - top
+        elif quarter == 3:  # reads top to bottom
+            x0, x1, top, bottom = top, bottom, width - x1, width - x0
+        copy = {**item, "x0": x0, "x1": x1, "top": top, "bottom": bottom}
+        if quarter and "size" in item:
+            # pdfminer reports a sideways glyph's advance as its size.
+            copy["size"], copy["upright"] = bottom - top, True
+        framed.append(copy)
+    return framed
+
+
+def _from_text_frame(box: list[float], quarter: int, width: float, height: float) -> list[float]:
+    x0, top, x1, bottom = box
+    if quarter == 1:
+        return [top, height - x1, bottom, height - x0]
+    if quarter == 2:
+        return [width - x1, height - bottom, width - x0, height - top]
+    if quarter == 3:
+        return [width - bottom, x0, width - top, x1]
+    return box
+
+
+def note_separators(rules: list[dict], width: float) -> list[float]:
+    return [rule["top"] for rule in rules
+            if abs(rule["bottom"] - rule["top"]) < 2 and width * .08 < rule["x1"] - rule["x0"] < width * .7]
+
+
+def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, height: float, page: int,
+                            annotations: list[dict] | None = None, previous_note: dict | None = None,
+                            **options) -> dict:
+    """Read each text direction on the page in its own upright frame.
+
+    Grouping sideways glyphs by page baselines turns every printed column of
+    letters into a one-letter "line". Block boxes stay in page coordinates.
+    """
+    groups: dict[int, list[dict]] = {}
+    for char in chars:
+        groups.setdefault(text_orientation(char), []).append(char)
+    if set(groups) <= {0}:
+        return extract_layout(chars, width, height, page, note_separators(rules, width),
+                              annotations, previous_note, **options)
+    visible = {q: sum(bool(c.get("text", "").strip()) for c in group) for q, group in groups.items()}
+    dominant = max(groups, key=lambda q: (visible[q], q == 0))
+    merged: dict | None = None
+    for quarter in sorted(groups, key=lambda q: (q != dominant, q)):
+        w, h = (height, width) if quarter % 2 else (width, height)
+        main = quarter == dominant
+        layout = extract_layout(to_text_frame(groups[quarter], quarter, width, height), w, h, page,
+                                note_separators(to_text_frame(rules, quarter, width, height), w),
+                                to_text_frame(annotations or [], quarter, width, height) if main else None,
+                                previous_note if main else None, **options)
+        for block in layout["blocks"]:
+            block["bbox"] = _from_text_frame(block["bbox"], quarter, width, height)
+        if merged is None:
+            merged = layout
+            continue
+        # Keep generated note IDs unique across the page's text directions.
+        used, renamed = {note["id"] for note in merged["footnotes"]}, {}
+        for note in layout["footnotes"]:
+            number = len(used) + 1
+            while footnote_id(page, number) in used:
+                number += 1
+            renamed[note["id"]] = note["id"] = footnote_id(page, number)
+            used.add(note["id"])
+        for block in layout["blocks"]:
+            block["text"] = NOTE_TOKEN.sub(lambda m: f"[[FN:{renamed.get(m[1], m[1])}]]", block["text"])
+        merged["blocks"].extend(layout["blocks"])
+        merged["footnotes"].extend(layout["footnotes"])
+        merged["warnings"].extend(layout["warnings"])
+    merged["text"] = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in merged["blocks"])
+    return merged
+
+
 def extract_layout(chars: list[dict], width: float, height: float, page: int,
                    separators: list[float] | None = None,
                    annotations: list[dict] | None = None,
