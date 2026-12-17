@@ -171,6 +171,7 @@ def _lines(chars: list[dict], *, ltr_base: bool = False) -> list[dict]:
         else:
             lines.append({"chars": [char], "baseline": char["bottom"], "size": size,
                           "top": char["top"], "bottom": char["bottom"]})
+    lines = [part for line in lines for part in _split_mark_tiers(line)]
     for line in lines:
         line["chars"] = _with_composed_accents(sorted(line["chars"], key=lambda c: (c["x0"], order[id(c)])))
         line["x0"] = min(c["x0"] for c in line["chars"])
@@ -182,6 +183,50 @@ def _lines(chars: list[dict], *, ltr_base: bool = False) -> list[dict]:
         if logical is not line["chars"]:
             line["chars"], line["logical"] = logical, True
     return lines
+
+
+def _split_mark_tiers(line: dict) -> list[dict]:
+    """Read a tier of small glyphs drawn over the letters as a line of its own.
+
+    Grouping takes small glyphs whose boxes reach into a line's top as its
+    superscripts. Footnote markers and exponents sit after a word; a
+    scansion tier (– ⏑ | over the syllables) or interlinear gloss words
+    printed tight above a verse sit over the letters. Merged into the line
+    they would be spliced into its words ("A– rma⏑ vi⏑r|"). A tier is three
+    or more small glyphs on one raised baseline, most of them centred over
+    letters of the line; spacing accents (¯ ´ ῀) are left to be composed.
+    """
+    size = line["size"]
+
+    def raised(char):
+        small = float(char["size"])
+        return small < size * .85 and line["baseline"] - char["bottom"] > max(1.8, small * .22)
+
+    small = sorted((c for c in line["chars"] if raised(c)), key=lambda c: c["bottom"])
+    if len(small) < 3:
+        return [line]
+    letters = [c for c in line["chars"] if not raised(c) and c["text"].strip()]
+    tiers: list[list[dict]] = []
+    for char in small:
+        if tiers and char["bottom"] - tiers[-1][-1]["bottom"] <= max(1.0, float(char["size"]) * .15):
+            tiers[-1].append(char)
+        else:
+            tiers.append([char])
+    parts: list[dict] = []
+    for tier in tiers:
+        glyphs = [c for c in tier if c["text"].strip() and c["text"] not in _SPACING_ACCENTS]
+        over = sum(1 for c in glyphs
+                   if any(b["x0"] < (c["x0"] + c["x1"]) / 2 < b["x1"] for b in letters))
+        if len(glyphs) >= 3 and over * 3 >= len(glyphs) * 2:
+            parts.append({"chars": tier, "baseline": statistics.median(c["bottom"] for c in tier),
+                          "size": max(float(c["size"]) for c in tier),
+                          "top": min(c["top"] for c in tier), "bottom": max(c["bottom"] for c in tier)})
+    if not parts or not letters:
+        return [line]
+    moved = {id(c) for part in parts for c in part["chars"]}
+    rest = [c for c in line["chars"] if id(c) not in moved]
+    line.update(chars=rest, top=min(c["top"] for c in rest), bottom=max(c["bottom"] for c in rest))
+    return [*parts, line]
 
 
 def _math_symbol(text: str) -> bool:
@@ -215,7 +260,17 @@ def _rebase_big_operators(line: dict) -> None:
 # Spacing accents that TeX (OT1) and some DTP tools draw as separate glyphs.
 _SPACING_ACCENTS = {"\u00b4": "\u0301", "`": "\u0300", "\u02c6": "\u0302", "\u02dc": "\u0303",
                     "\u00a8": "\u0308", "\u00b8": "\u0327", "\u02c7": "\u030c", "\u02d8": "\u0306",
-                    "\u02dd": "\u030b", "\u02da": "\u030a", "\u00af": "\u0304", "\u02d9": "\u0307"}
+                    "\u02dd": "\u030b", "\u02da": "\u030a", "\u00af": "\u0304", "\u02d9": "\u0307",
+                    # Greek spacing breathings and accents (polytonic overstrike)
+                    "\u1fc0": "\u0342", "\u1fbf": "\u0313", "\u1fbd": "\u0313", "\u1ffe": "\u0314",
+                    "\u1fcd": "\u0313\u0300", "\u1fce": "\u0313\u0301", "\u1fcf": "\u0313\u0342",
+                    "\u1fdd": "\u0314\u0300", "\u1fde": "\u0314\u0301", "\u1fdf": "\u0314\u0342",
+                    "\u1fed": "\u0308\u0300", "\u1fee": "\u0308\u0301", "\u1fc1": "\u0308\u0342",
+                    "\u1ffd": "\u0301", "\u1fef": "\u0300", "\u0384": "\u0301", "\u0385": "\u0308\u0301",
+                    "\u037a": "\u0345"}
+# Stacked marks compose in this order: breathing or diaeresis next to the
+# letter, then the accent (ἄ is α + psili + oxia, ΐ is ι + dialytika + tonos).
+_MARK_ORDER = {"\u0313": 0, "\u0314": 0, "\u0308": 1}
 
 
 def _with_composed_accents(chars: list[dict]) -> list[dict]:
@@ -228,6 +283,7 @@ def _with_composed_accents(chars: list[dict]) -> list[dict]:
     if not any(c.get("text") in _SPACING_ACCENTS for c in chars):
         return chars
     result = list(chars)
+    applied: dict[int, tuple[str, str]] = {}  # composed glyph -> (letter, marks)
     for accent in [c for c in chars if c.get("text") in _SPACING_ACCENTS]:
         center = (float(accent["x0"]) + float(accent["x1"])) / 2
         width = max(float(accent["x1"]) - float(accent["x0"]), .1)
@@ -240,10 +296,12 @@ def _with_composed_accents(chars: list[dict]) -> list[dict]:
             overlap = min(float(base["x1"]), float(accent["x1"])) - max(float(base["x0"]), float(accent["x0"]))
             if (len(text) == 1 and text.isalpha() and text not in _SPACING_ACCENTS and float(base["x0"]) < center < float(base["x1"])
                     and overlap >= width * .5):
-                letter = {"\u0131": "i", "\u0237": "j"}.get(text, text)
-                composed = unicodedata.normalize("NFC", letter + _SPACING_ACCENTS[accent["text"]])
+                letter, marks = applied.get(id(base), ({"\u0131": "i", "\u0237": "j"}.get(text, text), ""))
+                marks = "".join(sorted(marks + _SPACING_ACCENTS[accent["text"]], key=lambda m: _MARK_ORDER.get(m, 2)))
+                composed = unicodedata.normalize("NFC", letter + marks)
                 if len(composed) == 1:
                     result[n] = {**base, "text": composed}
+                    applied[id(result[n])] = (letter, marks)
                     del result[position]
                 break
     return result

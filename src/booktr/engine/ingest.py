@@ -145,7 +145,9 @@ log = logging.getLogger("booktr.ingest")
 # 52: a shadow/echo copy of a native text run (the same letters drawn again
 #     behind it, shifted by one small vector) is read once, and a plain
 #     call-out box behind live prose is not reprinted as an illustration.
-EXTRACTION_VERSION = 52
+# 53: a raised tier of metrical marks or gloss words centred over a native
+#     line reads as its own line; stacked Greek spacing accents compose.
+EXTRACTION_VERSION = 53
 
 # Share of visible glyphs without a character mapping that makes the native
 # text layer unusable. A few unmapped math symbols do not.
