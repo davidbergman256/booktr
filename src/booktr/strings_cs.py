@@ -42,7 +42,7 @@ QUIT = "Zavřít"
 ERRORS = {
     "network": "Služba překladu neodpovídá. Zkontrolujte připojení a zkuste to znovu. Hotové části jsou uložené.",
     "model": "Tento účet nemá přístup ke zvolenému modelu. Zkontrolujte názvy modelů a oprávnění v účtu OpenAI.",
-    "request": "Služba odmítla požadavek. Zkontrolujte modely a nastavení překladu v souboru config.json.",
+    "request": "Služba překladu odmítla požadavek. Hotové části jsou uložené.\nZkuste to prosím znovu. Pokud se to opakuje, zavolejte: {helper_name} {helper_phone}",
     "truncated": "Překlad byl příliš dlouhý. Zkuste to znovu s menšími částmi knihy.",
     "validation": "Překlad se nepodařilo ověřit. Hotové části jsou uložené. Zkuste prosím pokračovat.",
     "cancelled": "Práci jsme zastavili. Hotové části jsou uložené a můžete pokračovat.",

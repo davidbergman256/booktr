@@ -321,6 +321,7 @@ class Engine:
         started = time.monotonic()
         if hasattr(self.api, "start_job"):
             self.api.start_job()
+        stage = "prepare"
         try:
             self.job.set_progress(status="running")
             self._prepare_extraction(ingest, segment)
@@ -373,8 +374,13 @@ class Engine:
             self._refuse(err)
             raise
         except Exception as exc:
-            log.exception("engine failed")
-            err = categorize(exc)
+            err = categorize(exc, stage)
+            if err.detail.startswith("API request failed"):
+                # Identifiers only (errors.api_failure_detail); the provider's
+                # message and traceback can echo the request, so they stay out.
+                log.error("engine failed: category=%s %s", err.code, err.detail)
+            else:
+                log.exception("engine failed")
             self._refuse(err)
             raise err from exc
         finally:

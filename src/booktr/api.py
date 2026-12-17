@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .errors import BookTrError
+from .errors import BookTrError, api_failure_detail
 from .usage import Usage
 
 log = logging.getLogger("booktr.api")
@@ -135,9 +135,11 @@ class ApiClient:
                     if self.cancel_event.wait(delay):
                         self._check_cancelled()
                     continue
-                log.warning("API failure category=%s type=%s status=%s", kind, type(exc).__name__,
-                            getattr(exc, "status_code", None))
-                failure = BookTrError(kind, f"API request failed ({type(exc).__name__}, HTTP {getattr(exc, 'status_code', 'unknown')})")
+                # The prompt tag ([OCR], [TRANSLATE]...) names the stage; the
+                # detail holds identifiers only, never the prompt or book text.
+                detail = api_failure_detail(exc, system.partition("]")[0].lstrip("[")[:24])
+                log.warning("API failure category=%s %s", kind, detail)
+                failure = BookTrError(kind, detail)
                 if kind in ("auth", "quota", "model"):
                     with self._gate:
                         self._fatal = failure

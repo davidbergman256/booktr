@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import errno
 import logging
+import re
 
 from . import strings_cs
 
@@ -29,8 +30,69 @@ class BookTrError(Exception):
         super().__init__(f"{code}: {detail}")
 
 
-def categorize(exc: Exception) -> BookTrError:
-    """Zařadí libovolnou výjimku do kategorie s českou hláškou."""
+# Diagnostic tokens are identifiers only: a value that could carry prompt text,
+# book content or a key (spaces, quotes, base64 padding...) is never recorded.
+_TOKEN = re.compile(r"[A-Za-z0-9_.:/\[\]-]{1,80}")
+
+
+def _token(value) -> str:
+    value = str(value) if value is not None else ""
+    return value if _TOKEN.fullmatch(value) and not value.startswith("sk-") else ""
+
+
+def api_failure_detail(exc: Exception, stage: str = "") -> str:
+    """Diagnostics of a failed API call for the log and the helper.
+
+    Names the stage, HTTP status, provider error code/param, request id and
+    endpoint; never the message, prompt, book text, images or credentials.
+    """
+    body = getattr(exc, "body", None)
+    error = body.get("error", body) if isinstance(body, dict) else None
+    error = error if isinstance(error, dict) else {}
+    request_id = getattr(exc, "request_id", None)
+    if request_id is None:
+        try:
+            request_id = exc.response.headers.get("x-request-id")
+        except AttributeError:
+            pass
+    try:
+        endpoint = exc.request.url.path
+    except AttributeError:
+        endpoint = None
+    fields = [
+        ("stage", stage),
+        ("type", type(exc).__name__),
+        ("http", getattr(exc, "status_code", None)),
+        ("code", getattr(exc, "code", None) or error.get("code")),
+        ("param", getattr(exc, "param", None) or error.get("param")),
+        ("request_id", request_id),
+        ("endpoint", endpoint),
+    ]
+    return "API request failed: " + " ".join(
+        f"{key}={val}" for key, raw in fields if (val := _token(raw)))
+
+
+def api_status_category(status) -> str | None:
+    """Category of an HTTP error status from the translation service."""
+    if not isinstance(status, int):
+        return None
+    if status == 401:
+        return "auth"
+    if status in (403, 404):
+        return "model"
+    if status in (408, 409, 429) or status >= 500:
+        return "network"
+    if 400 <= status < 500:
+        return "request"
+    return None
+
+
+def categorize(exc: Exception, stage: str = "") -> BookTrError:
+    """Zařadí libovolnou výjimku do kategorie s českou hláškou.
+
+    ``stage`` names the engine stage that failed; it is recorded in the
+    diagnostics of translation-service failures.
+    """
     if isinstance(exc, BookTrError):
         return exc
     name = type(exc).__name__
@@ -40,6 +102,12 @@ def categorize(exc: Exception) -> BookTrError:
         return BookTrError("auth", text)
     if name == "RateLimitError" and "insufficient_quota" in text:
         return BookTrError("quota", text)
+    # Any other OpenAI status error (400 Bad Request, 422, 5xx...) is the
+    # service's answer, not a crash: blame the service with a request id.
+    if hasattr(exc, "response") and (kind := api_status_category(getattr(exc, "status_code", None))):
+        return BookTrError(kind, api_failure_detail(exc, stage))
+    if name in ("APIConnectionError", "APITimeoutError"):
+        return BookTrError("network", api_failure_detail(exc, stage))
     if name == "PdfiumError" and getattr(exc, "err_code", None) in PDFIUM_LOCKED:
         return BookTrError("encrypted", text)
     if name == "PdfiumError" or "PDF" in name:
