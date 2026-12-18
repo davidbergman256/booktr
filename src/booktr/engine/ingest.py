@@ -554,8 +554,22 @@ def _xfa_shell(pdf) -> bool:
             # Printed text: boilerplate draws and field captions.
             if isinstance(element.tag, str) and local(element.tag) in ("draw", "caption"):
                 for value in element:
-                    if isinstance(value.tag, str) and local(value.tag) == "value":
-                        template_words.update(re.findall(r"[^\W\d_]{4,}", " ".join(value.itertext()).casefold()))
+                    if not (isinstance(value.tag, str) and local(value.tag) == "value"):
+                        continue
+                    for content in value:
+                        # Only text contents print words; an <image> (or a
+                        # non-text <exData>) holds base64 data whose runs of
+                        # letters would swamp the template's real words.
+                        if not isinstance(content.tag, str):
+                            continue
+                        kind = local(content.tag)
+                        if kind == "exData":
+                            if (not content.get("contentType", "text/").startswith("text/")
+                                    or content.get("transferEncoding", "none") != "none"):
+                                continue
+                        elif kind != "text":
+                            continue
+                        template_words.update(re.findall(r"[^\W\d_]{4,}", " ".join(content.itertext()).casefold()))
     if len(template_words) < 15:
         return False  # too little template text to compare
     shown_words = set(re.findall(r"[^\W\d_]{4,}", shown.casefold()))
