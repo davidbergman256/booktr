@@ -44,7 +44,8 @@ log = logging.getLogger("booktr.ingest")
 #   top number stays a heading), note rules (a table rule continues no
 #   finished note), labels and endnote links.
 # - pictures: page backgrounds, panels, plates, diagram labels, initials,
-#   gutter strips and cell grids; rotated and CropBox-offset pages.
+#   gutter strips, cell grids and folio badges; pictures sliced into bands
+#   or tiles are joined; rotated and CropBox-offset pages.
 # - files: FreeText and form-field text, XFA shells, damaged or cut-off
 #   cross-reference data (encrypted ones too), joined PDFs and per-stream
 #   crypt filters.
@@ -1351,6 +1352,77 @@ def _extract_images(page, page_no: int, directory: Path, hidden: frozenset[str] 
     return assets
 
 
+def _join_slices(pieces: list[dict], directory: Path) -> list[tuple[dict, list[dict]]]:
+    """Join pictures placed edge to edge into one illustration.
+
+    Word and other office exporters slice a large picture into bands or
+    tiles that meet exactly. Printed as separate pictures, each in its own
+    block, they come apart with gaps that cut the drawing's lines. Two pieces
+    join when they share a whole edge (the same span across, touching within
+    1 pt along), so every joined group is still a rectangle.
+
+    Returns (joined asset, pieces it replaces) for each group of two or more.
+    """
+    from PIL import Image
+
+    def shares_edge(a, b):
+        for across, along in ((0, 1), (1, 0)):
+            if (abs(a[across] - b[across]) <= 1 and abs(a[across + 2] - b[across + 2]) <= 1
+                    and (abs(a[along + 2] - b[along]) <= 1 or abs(b[along + 2] - a[along]) <= 1)):
+                return True
+        return False
+
+    groups = [[piece] for piece in pieces]
+    boxes = [list(piece["bbox"]) for piece in pieces]
+    joined = True
+    while joined:
+        joined = False
+        for i in range(len(groups)):
+            j = next((j for j in range(i + 1, len(groups)) if shares_edge(boxes[i], boxes[j])), None)
+            if j is not None:
+                a, b = boxes[i], boxes.pop(j)
+                boxes[i] = [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
+                groups[i] += groups.pop(j)
+                joined = True
+                break
+    result = []
+    for group, box in zip(groups, boxes):
+        if len(group) < 2:
+            continue
+        try:
+            images = []
+            for piece in group:
+                with Image.open(directory / piece["path"]) as picture:
+                    picture.load()
+                    images.append(picture.convert("RGBA") if picture.mode in ("RGBA", "LA", "PA")
+                                  or "transparency" in picture.info else picture.convert("RGB"))
+        except (OSError, ValueError, Image.DecompressionBombError):
+            continue  # an unreadable piece: keep the pieces as they are
+        # The finest piece sets the resolution, within the picture budget.
+        density = max(max(image.width / max(p["bbox"][2] - p["bbox"][0], 1e-6),
+                          image.height / max(p["bbox"][3] - p["bbox"][1], 1e-6))
+                      for image, p in zip(images, group))
+        density = min(density, (IMAGE_MAX_PIXELS / max((box[2] - box[0]) * (box[3] - box[1]), 1e-6)) ** .5)
+        mode = "RGBA" if any(image.mode == "RGBA" for image in images) else "RGB"
+        canvas = Image.new(mode, (max(1, round((box[2] - box[0]) * density)),
+                                  max(1, round((box[3] - box[1]) * density))), (255, 255, 255, 0)[:len(mode)])
+        for image, piece in zip(images, group):
+            x0, y0, x1, y1 = (round((piece["bbox"][k] - box[k % 2]) * density) for k in range(4))
+            if x1 > x0 and y1 > y0:
+                canvas.paste(image.convert(mode).resize((x1 - x0, y1 - y0), Image.Resampling.LANCZOS), (x0, y0))
+        first = group[0]
+        photo = mode == "RGB" and all(piece["path"].endswith(".jpg") for piece in group)
+        relative = f"assets/{first['id']}.{'jpg' if photo else 'png'}"
+        for piece in group:
+            (directory / piece["path"]).unlink(missing_ok=True)
+        if photo:
+            canvas.save(directory / relative, "JPEG", quality=92)
+        else:
+            canvas.save(directory / relative, "PNG", compress_level=2)
+        result.append(({**first, "path": relative, "bbox": box, "role": "illustration"}, group))
+    return result
+
+
 # Visible glyphs painted over a picture that make it a page background rather
 # than a scan or a labelled figure: running prose, not a few map labels.
 BACKGROUND_TEXT_CHARS = 2 * MIN_TEXT_CHARS
@@ -1963,6 +2035,30 @@ def _drawing_boxes(page):
         yield box
 
 
+def _folio_badge(page, bbox) -> bool:
+    """A small shape in the top or bottom margin drawn behind the page number.
+
+    Word footers put the folio on a filled box, tab or circle. It is page
+    furniture, never artwork to print in the body.
+    """
+    import pypdfium2.raw as raw
+
+    width, height = page.get_size()
+    if (bbox[2] - bbox[0] > width * .2 or bbox[3] - bbox[1] > height * .06
+            or (bbox[1] < height * .9 and bbox[3] > height * .1)):
+        return False
+    text_page = page.get_textpage()
+    try:
+        inside = ""
+        for i in range(text_page.count_chars()):
+            box = _display_box(page, *text_page.get_charbox(i))
+            if bbox[0] <= (box[0] + box[2]) / 2 <= bbox[2] and bbox[1] <= (box[1] + box[3]) / 2 <= bbox[3]:
+                inside += chr(raw.FPDFText_GetUnicode(text_page.raw, i) or 32)
+    finally:
+        text_page.close()
+    return folio_number(inside) is not None
+
+
 def _vector_images(page, page_no: int, directory: Path, first_index: int,
                    raster_boxes: list[list[float]]) -> list[dict]:
     """Retain vector illustrations, joining nearby drawing components."""
@@ -1986,7 +2082,7 @@ def _vector_images(page, page_no: int, directory: Path, first_index: int,
     images: list[dict] = []
     for bbox in _join_repeats(groups):
         if (bbox[2] - bbox[0] < 18 * scale or bbox[3] - bbox[1] < 18 * scale
-                or _decorative_band(bbox, width, height)):
+                or _decorative_band(bbox, width, height) or _folio_badge(page, bbox)):
             continue
         ident = f"img-p{page_no:04d}-{first_index + len(images):03d}"
         relative = f"assets/{ident}.png"
@@ -3552,6 +3648,13 @@ def run(engine):
                     for asset in _cover_assets(assets, getattr(pl_page, "_booktr_covers", []), rasters, job.dir):
                         assets.remove(asset)
                         (job.dir / asset["path"]).unlink(missing_ok=True)
+                    # One picture sliced into bands or tiles is printed whole.
+                    for whole, pieces in _join_slices(
+                            [a for a in rasters if a in assets and a["role"] == "illustration"], job.dir):
+                        for target in (assets, rasters):
+                            target[target.index(pieces[0])] = whole
+                            for piece in pieces[1:]:
+                                target.remove(piece)
                     chars = native_chars if narration_only else without_running_margins(
                         with_actual_text(page, pl_page.chars) if has_rtl(text) else pl_page.chars,
                         height, repeated_margins)
