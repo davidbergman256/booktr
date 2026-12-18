@@ -1,0 +1,7 @@
+{"pdf": "form_210966.pdf",
+ "harness_args": ["--mock", "pseudo"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/form_210966.pdf",
+ "also_in": "PyPI sdist pikepdf==10.18.5, pikepdf-10.18.5/tests/resources/form_210966.pdf",
+ "sha256": "784040814eb4777eccb161755d436ccf70c0d285c7dbbfe0c800173806abc83a",
+ "note": "US Department of Veterans Affairs VA Form 21-0966 (Intent to File a Claim), 2 Letter pages, LiveCycle Designer 6.5 static XFA form with full AcroForm pages: every viewer (PDFium, MuPDF, Chrome, Edge) draws the complete printed form with a real text layer (~7400 chars) and the VA logo banner. The XFA template embeds the logo as base64 inside <draw><value><image>, which ingest._xfa_shell counts as ~3500 template 'words', so the real page text (286 words, all of them in the template) looks like <20% overlap and the form is refused as a 'dynamic XFA placeholder'. Same-source sibling tests/resources/form_dd0293.pdf (DD Form 293) is refused differently: its numbered field labels '1. BRANCH ...' are taken as footnotes -> OCR_ANCHORS -> bad_pdf."}

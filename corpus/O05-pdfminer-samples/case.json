@@ -1,0 +1,6 @@
+{"pdf": "naacl06-shinyama.pdf",
+ "harness_args": ["--mock", "pseudo"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/nonfree/naacl06-shinyama.pdf",
+ "sha256": "dba819e283771c323a116b940c0c511d50efcdafb20d7740b88b84568377bf32",
+ "note": "Shinyama & Sekine, 'Preemptive Information Extraction using Unrestricted Relation Discovery' (NAACL 2006), 8-page born-digital two-column LaTeX (Times + CM math) paper from pdfminer.six samples/nonfree. Real footnotes are three superscript-marked notes (p5: 1,2; p6: 3); p8 has a table with (1)(2)(3) cell markers and a numbered list under it. The app takes the bottom-of-column numbered section headings '4 Experiment and Evaluation' (p6) and '5 Conclusion' (p7, with its whole paragraph) and Table 6's '* Rita' starred rows (p8) for footnotes, cannot anchor them, sends three digital pages to OCR_ANCHORS vision and refuses the paper as bad_pdf; with a cooperative anchor model footnote 3 also swallows the next page's Figure 6, Tables 3-4 and an example box, and CM-extension sigma glyphs leak as '(cid:88)'/'(cid:80)'."}

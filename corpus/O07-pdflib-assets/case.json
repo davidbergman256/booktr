@@ -1,0 +1,1 @@
+{"pdf": "us_constitution.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300, "source_url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/us_constitution.pdf", "sha256": "743be5472d1569b4bfdea0063986ae7baa5fb3b54a75c0c83f3744d4895ad896"}

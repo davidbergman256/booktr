@@ -1,0 +1,4 @@
+{"pdf": "tagged.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/030-tagged-pdf/tagged.pdf",
+ "sha256": "20fed4503acd72cc1646b1214f24a6b56b579199eb30e2351e0578c3dc324c79",
+ "note": "py-pdf/sample-files 030-tagged-pdf: 3-page tagged A4 document (Helvetica text layer, StructTreeRoot, Pagination artifacts). Page 2 has a colour-swatch figure: a 4x2-pixel RGB image drawn at 200x100 pt. BookTr typesets it correctly, then publication._check_art rejects its own good output ('typeset: Unexpected illustration at img-p0002-001') because PDFium's get_bitmap(render=True) returns a 5x3 bitmap for the 4x2 image and the 48x48 previews differ by ~18 > 12."}

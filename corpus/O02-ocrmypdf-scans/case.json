@@ -1,0 +1,7 @@
+{"pdf": "cardinal.pdf",
+ "harness_args": ["--mock", "pseudo", "--ocr-truth", "ocr_truth.json"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/cardinal.pdf",
+ "also_in": "PyPI sdist ocrmypdf==17.15.1, ocrmypdf-17.15.1/tests/resources/cardinal.pdf",
+ "sha256": "ebd7b2233aea5f320562df9635901bbd8e734cb42c85defa1059163d4b1d6ccb",
+ "note": "OCRmyPDF's 'four cardinal directions' scan: 4 bilevel JBIG2 pages (300 dpi) of the same LinnSequencer brochure, page 1 upright, page 2 turned 90 deg in a landscape MediaBox, page 3 upside down, page 4 turned 270 deg; no /Rotate, no text layer. ocr_truth.json is what a good vision model returns for the UPRIGHT brochure page (JSON blocks, no figures)."}

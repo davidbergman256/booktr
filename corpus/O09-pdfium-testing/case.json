@@ -1,0 +1,6 @@
+{"pdf": "bug_650.pdf",
+ "harness_args": ["--mock", "pseudo"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_650.pdf",
+ "sha256": "6ff67975c0a90b85e880f968b365b08a977eb3cae8200fdb3d32265cc27f7964",
+ "note": "Page 26 of the e-book 'Learn AutoCAD Basics in 21 DAYS' (tutorial45.com), exported from Microsoft Word (re-saved by PDFium). Word slices the large CAD drawing into three full-width JPEG bands (1650x491, 1650x491, 1650x489 px) placed edge to edge (y 134.6-252.5, 252.5-370.3, 370.3-487.7 pt). The app keeps them as three separate pictures, each in its own Typst block with 0.9em above/below, so the drawing is printed cut into three slices with white gaps that break its curves and dimension lines. The footer page-number badge (dark-red box with the white folio '26') is also cropped as a vector 'illustration' and printed in the body."}

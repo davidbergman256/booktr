@@ -1,0 +1,71 @@
+{
+ "case_id": "O10-corkami-adversarial",
+ "pdf_path": "/home/user/harden/corpus/O10-corkami-adversarial/collision1.pdf",
+ "source_url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/collision1.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "collision1.pdf is the MD5-colliding half of corkami's \"spectre.pdf <-> meltdown.pdf\" pair. It is the real, unmodified Meltdown paper: USENIX Sec 2018, 18 pages, cairo 1.14.6, two-column born-digital. It also carries the Spectre paper's objects unreferenced, collision blocks in the catalog, and a wrong startxref. All libraries and viewers show the 18 Meltdown pages. The collision structure turned out not to be what trips the app. What does is ordinary academic layout: framed, line-numbered code listings at the top of the page and hexdump listings. These all start with numbers, sit just under a short box rule, and use smaller type.\n\nThe cause is in document.extract_layout (snap src/booktr/engine/document.py around lines 2684-2690 and 2726-2745). When a column has no link-defined notes, it takes any short column rule as the footnote separator if the line below it (within 25 pt) matches _NOTE_START. That includes the frame rule at the top of p5, and there is no lower-half check, which the other separator path has (y > 0.45h). After that:\n- every line below the rule counts as \"in region\";\n- \"1 raise_exception();\" etc. become notes 1-3;\n- every following line within 2 pt of the note size is appended to the open note.\n\nSo the Listing 1 caption, the Figure 3 caption and three full body paragraphs end up in a single bogus \"footnote 3\" (2109 chars). The same happens on p8 (Listing 2, plus a body paragraph in note 7) and on p18 (21 hexdump lines labelled '79'). The result is 34 notes where the paper prints 3.\n\nThe p18 notes have no printed marker, so the page goes to OCR_ANCHORS. In the stock run that call fails on the mock's \"OK\", which ends in bad_pdf. That part depends on the mock, so I checked it separately with a scratch runner whose vision answer references every supplied note. The run still stops: segment raises bad_pdf \"unanchored footnotes: ['fn-p0008-003']\", which is the Listing-2 line \"retry:\". The paper is refused whatever the model answers.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/collision1.pdf",
+   "outcome": "CHOSEN. Meltdown paper, 18 p. Refused with bad_pdf. Code listings and hexdumps on p5, p8 and p18 become 31 bogus footnotes, two of which swallow body paragraphs. OCR_ANCHORS is called on p18. With a compliant anchor mock it still ends in segment bad_pdf 'unanchored footnotes'."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/collision2.pdf",
+   "outcome": "Spectre paper, 19 p, the other half of the same collision. Refused with bad_pdf after 2 OCR_ANCHORS calls. Line-numbered C/asm code in the appendix ('117 }', '7 void bhb_update(...') and bibliography lines are taken for notes. Same root cause."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/shattered1.pdf",
+   "outcome": "SHAttered paper (pdfTeX), 23 p. The app reports damaged xref and reads the PDFium-repaired copy. Refused with bad_pdf on p5. SHA-1 step-function table rows ('0 <= i < 20 ...') and the section heading '4 Overview of our SHA-1 collision attack' are taken for footnotes, and OCR_ANCHORS is called. Same root cause."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/poeMD5_A.pdf",
+   "outcome": "1-page poem with no /MediaBox. pdfplumber raises TypeError, so the app refuses it as bad_pdf with the English detail \"'NoneType' object is not iterable\". PDFium and pypdf default to Letter and display it. The Czech refusal is clean but false: a viewable file is called unreadable. Minor, separate defect."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/png-pdf.pdf",
+   "outcome": "PNG/PDF collision 'Hello World!' with no /MediaBox. Same false bad_pdf refusal as poeMD5_A, raised from layout_pdf.close() inside the damaged-xref branch."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/pepdf.pdf",
+   "outcome": "PE/PDF polyglot poster of the PDF format. Success: 5 output pages, all poster text translated. Not a meaningful failure."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/pileup.pdf",
+   "outcome": "PE/PNG/MP4/PDF pileup, a Commodore diagram poster with number labels. Success: 4 output pages with the diagram split into 5 pieces and stray numbers. It is a poster, not prose, so I did not count it."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/corkami/collisions/master/examples/jpgpage1.pdf",
+   "outcome": "Downloaded (1 page, JPEG only) but not run. The higher-value candidates above were prioritised."
+  }
+ ],
+ "app_reported_success": false,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Ordinary born-digital paper refused as bad_pdf (code/hexdump listings misread as footnotes)",
+   "severity": "blocker",
+   "symptom": "Engine.run raises BookTrError bad_pdf, so the user sees 'Tento soubor se nepodařilo přečíst. Zkuste prosím jiný soubor s knihou.' for the Meltdown paper, which every viewer opens. The stock run fails with 'Cannot confidently locate source footnotes on page 18' after an OCR_ANCHORS call. With a vision answer that references every supplied note, it fails in segment with 'unanchored footnotes: [fn-p0008-003]' (the Listing-2 line 'retry:').",
+   "expected": "Success: a complete Czech translation of all 18 pages. Exactly 3 footnotes (9 and 10 on p1, 11 on p10, all with raised markers resolved natively). No OCR_ANCHORS call is needed.",
+   "evidence": "runs/check-normal/report.json: exception bad_pdf, api_calls {'OCR_ANCHORS': 1}. A scratch run with a compliant-anchor mock (/tmp/claude-0/s/926889442711/scratchpad/o10/dbg/out-collision1/report.json) gives extraction_report footnotes=34 and bad_pdf 'unanchored footnotes: ['fn-p0008-003']'. The OCR_ANCHORS request for p18 lists 21 notes labelled '79' with texts like 'cbb80: 6c4c 48 32 5a ...', taken from the hexdump Listing 3. check.py exits 1.",
+   "suspected_area": "src/booktr/engine/document.py:extract_layout. The separator scan for columns without definitions (~l.2684-2690) accepts any short column rule, even the frame rule at the top of a page, when the next line matches _NOTE_START. The note-start match (~l.2733) also accepts number-led code lines in that region."
+  },
+  {
+   "title": "Code listings and following body paragraphs silently moved into footnotes",
+   "severity": "major",
+   "symptom": "On p5, Listing 1's lines 1-3 become footnotes 1-3. Note 3 then absorbs the Listing 1 caption, the Figure 3 caption and three left-column body paragraphs ('of whether this exception is raised ...' through '... for this example.'), 2109 chars in all. On p8, Listing 2's 7 lines become notes 1-7, and note 7 absorbs the caption plus a body paragraph ('... passwords and private keys, or any other valuable information.'). These pages raise no warning, so the misreading is silent.",
+   "expected": "The listings, their captions and the body paragraphs stay in the body in reading order. Only printed footnotes become notes.",
+   "evidence": "job_dir/chunks/ingest-p0004.json: footnotes fn-p0005-001..003, note 3 is 2109 chars long. ingest-p0007.json: fn-p0008-001..007, note 7 is 502 chars. Rendered source p5 shows Listing 1 in a framed box at the TOP of the left column, not in a footnote area. check.py reports 'p5 bogus note '3' swallowed 2109 chars of captions/body prose'.",
+   "suspected_area": "src/booktr/engine/document.py:extract_layout. in_region is 'line top > separator' with no size limit once a high separator is chosen, and the 'current and in_region and abs(size - font_size) < 2' continuation joins captions and body-size lines (~l.2726-2745) into the open note."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "angea-pocorgtfo-articles",
+   "theme": "raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/NN-MM.pdf (index: the repo's README.md). These are real two-column English articles full of line-numbered code listings, hexdumps and asm, the exact pattern that trips extract_layout's note detection. The releases/pocorgtfoNN.pdf issues add polyglot/ZIP-appended structure but are large."
+  },
+  {
+   "slug": "corkami-collisions-minimal-no-mediabox",
+   "theme": "corkami/collisions examples (poeMD5_A/B.pdf, png-pdf.pdf) and corkami/docs PDF/PoCs/helloworld-*.pdf: hand-written minimal PDFs without /MediaBox (or with truncated signatures) that viewers show as Letter. pdfplumber raises TypeError and the app falsely refuses them as bad_pdf."
+  }
+ ]
+}

@@ -1,0 +1,83 @@
+{
+ "case_id": "O06-pdfplumber-realworld",
+ "pdf_path": "/home/user/harden/corpus/O06-pdfplumber-realworld/federal-register-2020-17221.pdf",
+ "source_url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/federal-register-2020-17221.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "This is a real US Federal Register issue: 85 FR 47698-47712, the Boeing 737 MAX proposed AD followed by the start of the next document. It has 15 pages, is born-digital and set in three columns, with 9 pt Melior body text and 7 pt footnotes that have raised markers. The footnote detector (document.py extract_layout, around lines 2725-2760) reads three pieces of body text as footnotes:\n(1) Page 3: note 13 wraps onto a line that starts with a digit, \"10 seconds.\". That line becomes a separate note with label \"10\". The continuation guard does not run, because \"10\" is also a raised body marker (the `match[0] not in body_marks` condition), and `_continues_sentence_above` returns False whenever the line above is a note-start line (`m in note_lines`). The resulting duplicate label also leaves the real note 10 unlinked.\n(2) Page 6: the 8 pt Helvetica-Bold section heading \"§39.13 [Amended]\" sits below 0.58h and is smaller than the body text, so `_NOTE_START` accepts it as a note with label \"§\". The note absorbs 77 words of body text: the amendatory paragraph \"■ 2. The FAA amends §39.13 ...\" plus sections (a) and (b).\n(3) Page 15: the next document's bold heading \"14 CFR Part 39\" sits under the rule between the two documents, which is taken as a footnote separator, so the heading becomes a note with label \"14\".\nEach of these pages then has warnings and is sent to the OCR_ANCHORS vision repair. _repair_anchors (ingest.py:2358-2394) requires every listed note to be referenced, but these notes have no printed marker. An honest model therefore cannot satisfy it, and the whole 15-page document is refused with bad_pdf \"Cannot confidently locate source footnotes\". If a lenient model inserts tokens anyway, the body text ends up as footnotes.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/federal-register-2020-17221.pdf",
+   "outcome": "FAIL (kept): bad_pdf 'Cannot confidently locate source footnotes on page 3' at ingest. Body text was misread as notes on pages 3, 6 and 15, and OCR_ANCHORS was called on a born-digital document. With a lenient anchor mock the run continues, and book.json stores the '§39.13 [Amended]' section, the '14 CFR Part 39' heading block and 'seconds.' as footnotes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/issue-982-example.pdf",
+   "outcome": "pass-ish: two-column ML paper, success, 96% word coverage (the misses come from pdfplumber's own no-space extraction)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/scotus-transcript-p1.pdf",
+   "outcome": "success, 100% word coverage; line numbers are kept in the paragraphs, which is acceptable"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/issue-598-example.pdf",
+   "outcome": "success, 98% coverage (textbook chapter)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/issue-463-example.pdf",
+   "outcome": "success, 99% coverage (fables)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/issue-33-lorem-ipsum.pdf",
+   "outcome": "success, 99% coverage (the clipped column text is clipped in the source too)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/jsvine/pdfplumber/stable/tests/pdfs/issue-848.pdf",
+   "outcome": "success but mirrored pages come out as garbled paragraphs. Rejected as synthetic: mirrored and reversed text transforms are fuzz, not a real document."
+  }
+ ],
+ "app_reported_success": false,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Born-digital Federal Register refused with bad_pdf because body text is misread as footnotes",
+   "severity": "blocker",
+   "symptom": "Engine.run raises BookTrError bad_pdf 'Cannot confidently locate source footnotes on page 3' during ingest. api_calls shows OCR:7 and OCR_ANCHORS:2. A real model is asked to reference notes 'seconds.' (label 10), '39.13 [Amended] ...' (label §) and 'CFR Part 39 ...' (label 14), none of which has a printed marker, so the whole 15-page translation fails.",
+   "expected": "Success, or under the offline mock only the mock-limit validation 'Untranslated'. All markers on these pages are printed raised digits, so once extraction is correct no visual anchor repair is needed. An experiment that only relaxed the page-3 continuation guard linked every page-3 note deterministically without OCR_ANCHORS.",
+   "evidence": "runs/official/report.json: exception bad_pdf on page 3, caused by a JSONDecodeError on the mock reply. A dumped OCR_ANCHORS request for page 3 contains notes fn-p0003-004 label 13 'More than 10 degrees difference for more than' and fn-p0003-005 label 10 'seconds. '. For page 6 it contains fn-p0006-001 label '§' '39.13 [Amended] ■ 2. The FAA amends § 39.13 by removing ...' (77 words). For page 15 it contains fn-p0015-001 label '14' 'CFR Part 39 [Docket No. FAA–2020–0746; Product Identifier 2019–CE–012–AD] RIN ...'.",
+   "suspected_area": "src/booktr/engine/document.py: extract_layout footnote loop (~2725-2760) together with ingest.py:_repair_anchors, which requires every note to be referenced"
+  },
+  {
+   "title": "Wrapped footnote line starting with a number becomes a new note",
+   "severity": "major",
+   "symptom": "Footnote 13 'More than 10 degrees difference for more than 10 seconds.' is split into note 13 ('... for more than') and a bogus note labelled 10 ('seconds.'). Two notes now share label 10, so the real note 10 ('laws 10 associated') is no longer linked deterministically.",
+   "expected": "One note 13 containing the full text; note 10 linked to 'laws'.",
+   "evidence": "Patching only document.py so that `m in note_lines` no longer blocks _continues_sentence_above and `match[0] not in body_marks` no longer skips it removed the page-3 anchor repair entirely (OCR_ANCHORS was then requested only for pages 6 and 15).",
+   "suspected_area": "src/booktr/engine/document.py:_continues_sentence_above (line ~1249, `m in note_lines` returns False) and the `match[0] not in body_marks` guard at ~2735"
+  },
+  {
+   "title": "Small bold section heading in the lower page region is taken as a '§' footnote",
+   "severity": "major",
+   "symptom": "Page 6: the 8 pt Helvetica-Bold heading '§39.13 [Amended]' (top 570 of 792, below 0.58h) and the amendatory paragraphs after it (sections (a) Comments Due Date and (b) Affected ADs, 77 words) become footnote fn-p0006-001 with label '§'. They disappear from the body and the page has to go through vision anchor repair.",
+   "expected": "Heading and paragraphs stay body text. A § line in a bold sans font with no matching raised § marker in the body and no separator rule is not a note.",
+   "evidence": "pdfplumber shows line '§39.13 [Amended]' as Helvetica-Bold 8.0 against a body of Melior 9.0. book.json from the lenient-anchor run has a footnote '39.13 [Amended] ■ 2. The FAA amends §39.13 by removing Airworthiness Directive ...'.",
+   "suspected_area": "src/booktr/engine/document.py: _NOTE_START / _original_note_start applied when `in_region and small`"
+  },
+  {
+   "title": "Rule between two documents taken as a footnote separator, so the next document's heading becomes a note",
+   "severity": "major",
+   "symptom": "Page 15: the heading block that opens the next FR document ('14 CFR Part 39', '[Docket No. FAA–2020–0746; Product Identifier 2019–CE–012–AD]', 'RIN 2120–AA64', 'Airworthiness Directives; ...') becomes footnote fn-p0015-001 with label '14'.",
+   "expected": "The heading and docket lines stay body text. A 9 pt bold line the same size as the body is not a note just because it sits under a full-column rule.",
+   "evidence": "pdfplumber shows '14 CFR Part 39' as Helvetica-Bold 9.0 at top 631. The note text in the lenient run is 'CFR Part 39 [Docket No. FAA–2020–0746; Product Identifier 2019–CE–012–AD] RIN 2120–AA64 Airworthines...'.",
+   "suspected_area": "src/booktr/engine/document.py: footnote separator detection (separator_of) and the `line['top'] > separator` path in extract_layout"
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "govinfo-federal-register-pdfs",
+   "theme": "Other Federal Register, CFR or Congressional Record PDFs shipped as fixtures, for example in the camelot-py sdist (tests/files/*.pdf) or tabula-py tests/resources. Their three-column layout, small bold § headings, inter-document rules and dense numeric note labels exercise the same footnote misclassification and the all-or-nothing anchor repair."
+  },
+  {
+   "slug": "pdfminer-six-samples",
+   "theme": "pdfminer.six samples (raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/, e.g. nonfree/ and contrib/) include real reports and papers with footnotes, wrapped numeric note lines and mixed font sizes, likely to produce more bogus notes and bad_pdf refusals."
+  }
+ ]
+}

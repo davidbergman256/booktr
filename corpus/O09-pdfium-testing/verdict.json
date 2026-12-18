@@ -1,0 +1,7 @@
+{
+ "case_id": "O09-pdfium-testing",
+ "real_failure": true,
+ "oracle_fair": true,
+ "check_py_fixed": false,
+ "reason": "The failure reproduces on a fresh snapshot of the claude/pdf-hardening tip (4a7db06) with --mock pseudo. The source page holds one CAD drawing that Word stored as three full-width JPEG bands touching edge to edge (x 70.6-466.6, y 134.6/252.5/370.3/487.7). In the output each band gets its own block, with 12.6 pt white gaps between them (y 177-296, 309-428, 440-559). On the rendered page you can see the curves and dimension lines cut in two horizontal places, so the illustration is no longer intact (issue #2 asks for intact illustrations). Second defect: the footer's dark-red badge holding the folio '26' is cropped as a 49x21 pt vector image and printed centred in the body, between the last sentence and the footer text. That is visible junk, not a dropped footer, so it is a fair minor failure. check.py is fair and I left it unchanged. It passes either a single merged picture or bands that touch within 1 pt at the same x. It also checks the aspect ratio, that the drawing stays on one page and in the same position between the two sentences, and that no picture narrower than 150 pt is printed (the badge is the only small graphic on the page). Text and heading checks pass now. No BASELINE_PASS created. Files: /home/user/harden/corpus/O09-pdfium-testing/check.py, /home/user/harden/corpus/O09-pdfium-testing/runs/final/report.json."
+}

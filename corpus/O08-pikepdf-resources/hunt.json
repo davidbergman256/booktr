@@ -1,0 +1,63 @@
+{
+ "case_id": "O08-pikepdf-resources",
+ "pdf_path": "/home/user/harden/corpus/O08-pikepdf-resources/form_210966.pdf",
+ "source_url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/form_210966.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "The file is VA Form 21-0966, a real US government form made with LiveCycle Designer 6.5. It is a static (\"hybrid\") XFA form: its two ordinary PDF pages carry the complete printed form with a real text layer (about 7,460 characters) and the VA logo banner. PDFium, MuPDF and every browser render it in full. The XFA template stores the logo as base64 inside <draw><value><image>. ingest._xfa_shell runs \" \".join(value.itertext()) over every draw/caption <value>, so the base64 is cut into about 3,500 junk \"words\" (for example 'aaaaaaaahb', 'abrrrqauuuu...'). The template word set grows to 3,812 words. The pages show 286 words, and all 286 are in the template, so the overlap is 286/3812 = 7.5%. That is below the 20% threshold, so the form is classed as a \"dynamic XFA placeholder\". If <image> children are left out, the template has 286 words and overlap is 100%. Result: the whole document is refused as xfa_form. The Czech message tells the reader that only Adobe Acrobat Reader can show the content and that she should print it to PDF, which is false. With _xfa_shell forced to False (diagnostic run only), the same snapshot translates 100% of the 322 distinct source words across 5 output pages, with the logo shown once, and check.py passes.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/form_210966.pdf",
+   "outcome": "KEPT. Falsely refused as xfa_form ('dynamic XFA form: pages are only a placeholder'), although the pages hold the full form text. check.py exits 1."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/form_dd0293.pdf",
+   "outcome": "Also fails. DD Form 293 (4 pages, Designer 6.4 static XFA) passes the XFA check, but extract_layout takes its numbered field labels ('1. BRANCH AT TIME...', '2. COMPONENT...', up to 19 on page 1, then 22 to 25 and '251' on page 2) as footnotes. This sends pages 1 and 2 to OCR_ANCHORS, and _repair_anchors then raises bad_pdf ('Cannot confidently locate source footnotes on page 1: not every original footnote has a reference'). I confirmed this with a model stand-in that returns the blocks unchanged (the honest answer, since nothing is a note marker), not only with the default mock's 'OK'. This is a second genuine defect, not kept as the case file."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/sandwich.pdf",
+   "outcome": "Passes. LinnSequencer brochure, CCITT scan with a Ghostscript OCR text layer. With JSON OCR truth it is re-OCR'd: 27 paragraphs, 4 pages, no scan raster reproduced. The title falls back to the file name 'sandwich' (minor, already covered by FB13)."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/pdfa/tagged.pdf",
+   "outcome": "Succeeds. LibreOffice dot-leader TOC lines are merged into one translated paragraph (cosmetic)."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/outlines.pdf",
+   "outcome": "Succeeds (xdvipdfmx, nested sections)."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/pdfa/cmyk.pdf",
+   "outcome": "Succeeds. Photoshop's byte-swapped text ('䴀甀氀琀...') is correctly treated as undecodable and OCR'd."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/graph-encrypted.pdf",
+   "outcome": "Clean 'encrypted' refusal for a user-password file. Correct."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pikepdf/pikepdf/main/tests/resources/jbig2global.pdf",
+   "outcome": "Succeeds. JBIG2 scan with a Dutch text layer, routed to OCR."
+  }
+ ],
+ "app_reported_success": false,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Readable static XFA form refused as a 'dynamic XFA placeholder' because the template's base64 logo is counted as words",
+   "severity": "blocker",
+   "symptom": "Engine.run raises BookTrError('xfa_form', 'dynamic XFA form: pages are only a placeholder', permanent=True) in 0.4 s with no API calls and no output. The reader sees strings_cs 'xfa_form': 'Tento soubor je elektronický formulář Adobe. Jeho obsah umí zobrazit jen program Adobe Acrobat Reader...' and is told to print it to PDF from Adobe Reader. That is false: the pages are the document and render everywhere.",
+   "expected": "Success with a complete Czech PDF. Every printed field label, the instructions and the page-2 Privacy Act / Respondent Burden text should be translated (at least 85% of distinct source words per page), the form title on page 1 kept, the VA logo banner shown at most once, and no empty pages. With _xfa_shell disabled the same snapshot does exactly this (100% of 322 words, 5 pages, 1 logo).",
+   "evidence": "runs/baseline/report.json: success=false, exception xfa_form, api_calls {}. check.py: 'FAIL: readable static XFA form refused: BookTrError/xfa_form: dynamic XFA form: pages are only a placeholder'. tools/xfa_rootcause.py: 'image values: 1; template words incl. images: 3812 overlap 7.5%; text-only template words: 286 overlap 100.0%; page words 286'. pymupdf/pdfium extract 7,462 chars from the 2 pages, starting 'NOTE: You may complete the form online or by hand... INTENT TO FILE A CLAIM FOR COMPENSATION AND/OR PENSION'. Diagnostic run runs/f210966-noxfa (with _xfa_shell forced False): success, 9 chapters, 46 paragraphs, and check.py prints 'OK: 100% of 322 source words translated across 5 pages'.",
+   "suspected_area": "src/booktr/engine/ingest.py:_xfa_shell. The template_words loop does ' '.join(value.itertext()) on every <draw>/<caption> <value>, including <image> children whose text is base64 data (and probably <exData> rich-text markup). Only text-bearing children (<text>, <exData> text, not <image>) should be counted, or base64 runs should be ignored. A ratio over shown words, as in 'shown words found in the template', would also be more robust."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pdfjs-xfa-forms",
+   "theme": "mozilla/pdf.js test/pdfs (find names through raw test/test_manifest.json): the committed xfa_*.pdf files (for example xfa_filled_imm1344e.pdf and the xfa_issue*.pdf files) are real government and immigration XFA forms, both static and dynamic. Their template images, rich text and hidden subforms are likely to hit the same _xfa_shell word-overlap heuristic in either direction: false refusal, or a 'Please wait' shell passed as a translated book."
+  },
+  {
+   "slug": "pypdf-resources-forms",
+   "theme": "py-pdf/pypdf main/resources/ (names in raw tests/*.py and resources listings): real AcroForm/Word/LibreOffice forms and reports with numbered field labels and numbered lists low on the page. Same-source evidence (pikepdf form_dd0293.pdf) shows such numbering is taken as footnotes and the whole document is refused as bad_pdf through OCR_ANCHORS."
+  }
+ ]
+}

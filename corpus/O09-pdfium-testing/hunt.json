@@ -1,0 +1,59 @@
+{
+ "case_id": "O09-pdfium-testing",
+ "pdf_path": "/home/user/harden/corpus/O09-pdfium-testing/bug_650.pdf",
+ "source_url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_650.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "This is a real page from an e-book exported by Microsoft Word: page 26 of \"Learn AutoCAD Basics in 21 DAYS\". Word cut the large CAD drawing into three full-width JPEG bands placed edge to edge (1650x491, 1650x491 and 1650x489 px, at y 134.6-252.5, 252.5-370.3 and 370.3-487.7 pt). ingest._extract_images turns every raster XObject into its own asset and never joins bands that touch. The vector grouping in _vector_images, which does merge nearby parts, only handles drawn paths. typeset then puts each band in its own breakable:false block with 0.9em above and below, so the drawing comes out in three slices with white gaps that break its curves and dimension lines. Separately, the footer page-number badge (a dark-red filled box with the white folio \"26\") is a vector shape of about 49x21 pt. That passes _vector_images' 18 pt minimum and its decorative-band filter, so it is cropped and printed in the body as an \"illustration\".",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_650.pdf",
+   "outcome": "FAIL (chosen): success=true, but the Word-sliced CAD drawing is printed as 3 separate slices with 12.6 pt gaps between them, and the footer page-number badge '26' is printed in the body as a 49x21 pt picture"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_1029.pdf",
+   "outcome": "pass: an excerpt from the Bigtable paper. Prose translated, and the PDFium soft-hyphen U+FFFE joins ('initiated') were handled correctly"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_781804.pdf",
+   "outcome": "minor/doubtful: a slide page. 'User‐ generated' (hard hyphen U+2010 at a line end) was joined as 'Usergenerated', dropping the hyphen. Too small and ambiguous to use as the case"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_921.pdf",
+   "outcome": "not judged: Russian prose whose fonts lack a font descriptor (MuPDF renders it blank). The app fell back to OCR, which is acceptable, and the OCR mock cannot show the real result"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/chromium/pdfium/main/testing/resources/bug_717.pdf",
+   "outcome": "not judged: a page with no text (one framed box). It went to OCR and only placeholder mock text came back, so it is not a fair failure"
+  }
+ ],
+ "app_reported_success": true,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Word-sliced illustration printed as separate slices with gaps",
+   "severity": "major",
+   "symptom": "The CAD drawing, stored by Word as three JPEG bands that touch exactly, comes out as three separate pictures stacked with 12.6 pt white gaps between them (output page 2, y 177-296, 309-428 and 440-559). Its curves, arcs and dimension lines are visibly cut in two places.",
+   "expected": "The illustration is printed once and whole: the bands are merged into one picture, or kept touching (gap of 1 pt or less, same x extent), between 'You will need tips...' and 'All information...'.",
+   "evidence": "check.py: 'the drawing is printed as 3 separate slices with gaps of [12.6, 12.6] pt between them (source bands abut exactly)'. book.typ has three separate `#block(width: 100%, breakable: false, above: 0.9em, below: 0.9em)[#align(center)[#image(\"assets/img-p0001-00N.jpg\", width: 82.96%)]]` entries. In the source the band bboxes are y 134.64-252.48, 252.48-370.32 and 370.32-487.68 at x 70.56-466.56. The render (runs/final/output) shows the gaps cutting through the drawing.",
+   "suspected_area": "src/booktr/engine/ingest.py:_extract_images (no merging of abutting raster bands of the same width into one illustration; compare _vector_images, which joins drawn parts) and src/booktr/engine/typeset.py image block emission (each asset gets its own block with 0.9em spacing)"
+  },
+  {
+   "title": "Footer page-number badge printed as an illustration",
+   "severity": "minor",
+   "symptom": "The footer's dark-red folio badge, with the white text '26', is cropped as a vector 'illustration' (assets/img-p0001-004.png, 106x45 px) and printed in the body of the Czech page, centred, between the closing paragraph and the footer line.",
+   "expected": "Print furniture in the bottom margin (a page-number box drawn behind the folio) is dropped and never reprinted as artwork.",
+   "evidence": "check.py: '1 small picture(s) printed that are not artwork (footer page-number badge '26' cropped as an illustration): page 2 49x21pt (106x45px)'. The source content stream fills 498.72 48.72 48.24 20.64 re in rg 0.58 0.21 0.20 and draws white '26' text on it, at the page foot (y < 70 of 792).",
+   "suspected_area": "src/booktr/engine/ingest.py:_vector_images (keeps any group of at least 18 pt; there is no rule for a small filled shape in the footer/header band whose only text is the folio)"
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pdfjs-word-exports",
+   "theme": "mozilla/pdf.js test/pdfs/*.pdf files listed in test/test_manifest.json that come from Word or Office: Office exports often split large pictures into bands or tiles and draw page-number shapes, so they should hit the same unjoined-raster and footer-badge weaknesses."
+  },
+  {
+   "slug": "pdfbox-testfiles",
+   "theme": "apache/pdfbox files under pdfbox/src/test/resources/input/ (names found in PDFBox test sources on raw.githubusercontent) include real-world rendering-regression PDFs from JIRA bugs, such as InDesign, Word and scanner output with tiled images and odd page furniture."
+  }
+ ]
+}

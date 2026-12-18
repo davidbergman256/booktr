@@ -1,0 +1,75 @@
+{
+ "case_id": "O07-pdflib-assets",
+ "pdf_path": "/home/user/harden/corpus/O07-pdflib-assets/us_constitution.pdf",
+ "source_url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/us_constitution.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "This is the National Constitution Center's 19-page booklet, made in InDesign 2.0 with Adobe PDF Library 5.0. It is set in two columns, and every body page has a running footer in 6 pt small caps with wide letter spacing: \"C O N S T I T U T I O N  O F  T H E  U N I T E D  S T A T E S\". The app finds repeated margin lines with ingest._running_margins, which reads PDFium's text in stream order. That text keeps the letter spacing, so the key is 'c o n s t i t u t i o n o f t h e u n i t e d s t a t e s'. document.without_running_margins then builds its candidate keys from document._line_text, which closes up uniform letter spacing, so its key is 'constitution of the united states'. The two keys never match, so the footer is never removed. It is read as body text after the left column, gets translated as its own paragraph on almost every page, and on page 2 it lands in the middle of a sentence that runs from the left column into the right one.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/us_constitution.pdf",
+   "outcome": "CHOSEN. Reported success, but the running footer was translated as body text 17-18 times and the sentence 'The actual Enumeration shall be made | within three Years' was cut by it. Also noticed but not in the oracle: the title is the file name ('us constitution'), and a title-page ornament sits alone on its own page."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/with_annots.pdf",
+   "outcome": "bad_pdf 'Cannot confidently locate source footnotes' because the OCR_ANCHORS response was not JSON. That is a limit of the mock (pseudo does not answer the OCR_ANCHORS tag), not a fair failure, so it was discarded."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/with_cropbox.pdf",
+   "outcome": "Succeeded. It is a CV template whose callout boxes get interleaved with nearby text. Weak and arguable, so not pursued."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/with_newline_whitespace_in_indirect_object_numbers.pdf",
+   "outcome": "Succeeded. Google Slides deck in Russian and English; 8 output pages, 23 images. No clear defect."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/with_missing_endstream_eol_and_polluted_ctm.pdf",
+   "outcome": "Succeeded. Qt receipt; output looks reasonable."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/bixby_guide.pdf",
+   "outcome": "Downloaded (24 MB, 176 pages, InDesign) but not run, to keep CPU use low."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/with_large_page_count.pdf",
+   "outcome": "Downloaded (756 pages, FrameMaker) but not run because it is too slow."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/linearized_with_object_streams.pdf",
+   "outcome": "Downloaded (206 pages, Illustrator) but not run."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/Hopding/pdf-lib/master/assets/pdfs/simple_pdf_2_example.pdf",
+   "outcome": "404, not available."
+  }
+ ],
+ "app_reported_success": true,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Letter-spaced running footer is never removed and is translated as body text on almost every page",
+   "severity": "major",
+   "symptom": "The footer 'CONSTITUTION OF THE UNITED STATES', which repeats on 18 body pages, appears as its own translated paragraph ('CZ: CONSTITUTIONš OFš THEš UNITEDš STATESš', once with the folio '10') 17 times in the output, on pages [4, 5, 7, 8, 10, 11, 12, 13, 14, 17, 17, 19, 21, 24, 25, 26, 28]. Each copy sits between the end of the left column and the start of the right one.",
+   "expected": "Repeated page furniture is dropped. In a correct output this line appears at most once.",
+   "evidence": "check.py on runs/usc/report.json: \"running footer ... kept as body text 17x\". ingest._running_margins(pdf) returns {'c o n s t i t u t i o n o f t h e u n i t e d s t a t e s'}, while for the same pdfplumber footer line on page 2, document._margin_runs gives margin_key values ['constitution of the united states', 'constitution of the united states', '#']. I tested a scratch copy of the snapshot (not the repo) where margin_key ignores spaces: the footer disappeared, the sentence below was joined again, and check.py passed (coverage 97.6%, 0 footer lines, 4 images).",
+   "suspected_area": "src/booktr/engine/document.py:margin_key / without_running_margins. The PDFium key in ingest._running_margins keeps the letter spacing, but _line_text closes it up, so the two keys never match. Fix by normalising letter spacing, or ignoring spaces, inside margin_key on both sides."
+  },
+  {
+   "title": "Sentence cut at the column break by the leftover footer",
+   "severity": "major",
+   "symptom": "On source page 2 the left column ends '... The actual Enumeration shall be made' and the sentence continues in the right column with 'within three Years after the first Meeting of the Congress'. The output prints 'Theš actualš Enumerationš shallš beš madeš', then a separate paragraph 'CZ: CONSTITUTIONš OFš THEš UNITEDš STATESš', then a new paragraph 'CZ: withinš threeš Yearsš ...'. One sentence is sent to translation as two fragments with the footer between them.",
+   "expected": "The sentence that runs across the columns stays one paragraph: '... shall be made within three Years ...'.",
+   "evidence": "check.py: \"sentence ... is cut at the column break; continues with: ' CONSTITUTION OF THE UNITED STATES within three Years after the fi rst Meeting o'\". In runs/usc_out.txt, output page 3 shows the split. With the footer removed (scratch patch), the sentence is joined.",
+   "suspected_area": "Same cause, document.py without_running_margins via margin_key. The leftover footer line ends the left column's paragraph before the column-continuation join in document.py/_column_lines can apply."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pdfjs-test-corpus",
+   "theme": "mozilla/pdf.js test/pdfs (file names from test/test_manifest.json on raw.githubusercontent.com): real-world PDFs with Type3 fonts, tracked or letter-spaced text, broken ToUnicode maps and odd running heads, likely to hit the margin_key and _line_text mismatch and reading-order bugs."
+  },
+  {
+   "slug": "pypdf-sample-files",
+   "theme": "py-pdf/sample-files (raw.githubusercontent.com, indexed by its files.json): many producers (InDesign, LaTeX, Word, scanners), including multi-column booklets and files with small-cap running headers, the same family as this case."
+  }
+ ]
+}

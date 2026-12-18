@@ -1,0 +1,6 @@
+{"pdf": "TAMReview.pdf",
+ "harness_args": ["--mock", "pseudo", "--ocr-truth", "ocr_truth.json"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/TAMReview.pdf",
+ "sha256": "a6db6d2f5e4f97e1e28a5919a875a40b89e38d0229b33cc023ca4d353f3ab3ec",
+ "note": "Real 23-page Sprouts working paper (Word export, 2009) from the pdf.js corpus. Pages 2-22 set the body in a subset Cambria Type1/CFF font whose /Encoding /Differences names glyphs /gNNN and which has no /ToUnicode: PDFium (and PyMuPDF/pdfplumber) read control characters, so BookTr rightly OCRs 21 pages. ocr_truth.json = real text of pages 2-22 (decoded from the Cambria glyph ids), one string per page in page order (harness round-robin). Every page also carries a small 80x16 CC-BY-NC-ND badge and the Sprouts logo."}
