@@ -1407,6 +1407,10 @@ def without_running_margins(chars: list[dict], height: float,
     lines = _lines(chars)
     sizes = Counter(round(float(c["size"]), 1) for c in chars if c.get("text", "").strip())
     body_size = sizes.most_common(1)[0][0] if sizes else 0
+    # PDFium's stream-order text keeps the gaps of letter-spaced small caps
+    # ("C O N S T I T U T I O N"), while _line_text closes them up: compare
+    # the keys without spaces so such a running head or footer still matches.
+    compact = {key.replace(" ", "") for key in repeated}
     omitted = set()
     for line in lines:
         # The same bands as ingest._running_margins: PDFium places a line by
@@ -1417,8 +1421,8 @@ def without_running_margins(chars: list[dict], height: float,
         # glyph by glyph from right to left (an LTR line written backwards)
         # reads mirrored there but in visual order here: accept either.
         if in_margin and line["size"] <= body_size * 1.1 and any(
-                margin_key(text) in repeated or margin_key(text[::-1]) in repeated
-                for text in _margin_runs(line)):
+                margin_key(variant).replace(" ", "") in compact
+                for text in _margin_runs(line) for variant in (text, text[::-1])):
             omitted.update(id(char) for char in line["chars"])
     return [char for char in chars if id(char) not in omitted]
 
