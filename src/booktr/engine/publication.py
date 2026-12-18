@@ -155,7 +155,24 @@ def _check_art(obj, asset, directory):
                 or abs((x1 - x0) * picture.height / ((y1 - y0) * picture.width) - 1) > .02):
             raise BookTrError("typeset", f"Distorted illustration: {asset['id']}")
         original = _preview(picture)
-    bitmap = obj.get_bitmap(render=True)
+        size = picture.size
+    # PDFium renders the placed image at its pixel size but rounds the
+    # bitmap outwards from the fractional page position: an 80x16 badge
+    # comes back 81x17 with a transparent fringe and a 4x2 swatch 5x3,
+    # which shifts small pictures by a large share of their size. Render
+    # an upright image on the asset's own pixel grid instead; the colour
+    # space, masks and decoding still go through PDFium's renderer.
+    import pypdfium2 as pdfium
+
+    matrix = obj.get_matrix()
+    upright = matrix.a > 0 and matrix.d > 0 and not matrix.b and not matrix.c
+    if upright:
+        obj.set_matrix(pdfium.PdfMatrix(size[0], 0, 0, size[1], 0, 0))
+    try:
+        bitmap = obj.get_bitmap(render=True)
+    finally:
+        if upright:
+            obj.set_matrix(matrix)
     with bitmap.to_pil() as picture:
         rendered = _preview(picture)
     # PDF decoders can differ slightly on JPEG colors and antialiasing.
