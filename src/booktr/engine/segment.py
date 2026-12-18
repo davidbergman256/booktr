@@ -196,6 +196,9 @@ def _keep_captions_with_art(chapters, images):
     """
     entries = {p["id"]: (ch, p) for ch in chapters for p in ch["paragraphs"]}
     moved = False
+    # Captions moved to one place keep the pictures' order (two columns
+    # each opening with a figure): the published PDF is audited in it.
+    stacked: dict[tuple, str] = {}
     for image in images:
         ident = image.get("caption_id")
         kind = next((k for k in _ANCHORS if image.get(k)), None)
@@ -203,14 +206,12 @@ def _keep_captions_with_art(chapters, images):
             continue
         home, caption = entries[ident]
         target = image[kind]
-        if kind == "before_paragraph" and target == ident:
+        if (kind == "before_paragraph" and target == ident
+                or kind == "after_heading" and target == f"{home['id']}-h000" and home["paragraphs"][0] is caption
+                or kind == "after_paragraph" and target in entries and entries[target][0] is home
+                and home["paragraphs"].index(entries[target][1]) + 1 == home["paragraphs"].index(caption)):
+            stacked.setdefault((kind, target), ident)
             continue
-        if kind == "after_heading" and target == f"{home['id']}-h000" and home["paragraphs"][0] is caption:
-            continue
-        if kind == "after_paragraph" and target in entries:
-            chapter, anchor = entries[target]
-            if chapter is home and chapter["paragraphs"].index(anchor) + 1 == chapter["paragraphs"].index(caption):
-                continue
         if not home["heading"] and len(home["paragraphs"]) == 1:
             continue  # would leave an empty section behind
         if kind.endswith("paragraph"):
@@ -227,6 +228,10 @@ def _keep_captions_with_art(chapters, images):
                 position = len(chapter["paragraphs"])
             else:
                 chapter, position = chapters[heading], 0
+        if (kind, target) in stacked:
+            chapter, last = entries[stacked[kind, target]]
+            position = chapter["paragraphs"].index(last) + 1
+        stacked[kind, target] = ident
         removed = home["paragraphs"].index(caption)
         home["paragraphs"].pop(removed)
         if chapter is home and removed < position:

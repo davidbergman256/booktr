@@ -39,11 +39,13 @@ log = logging.getLogger("booktr.ingest")
 # - native text: only what a viewer shows (layers, clips, covers, whiteout,
 #   watermarks, echoes, reflections), read in order (columns, two-up sheets,
 #   parallel texts, RTL, CJK, backwards lines), decoded (ActualText, symbol,
-#   legacy, CID and Type3 fonts, ligatures, accents) and grouped (verse,
-#   tables, maths, quotes, sidebars, dialogue, redactions, page turns).
+#   legacy, CID, Type3 and TeX math-extension fonts, ligatures, accents)
+#   and grouped (verse, tables, maths, quotes, sidebars, dialogue,
+#   redactions, page turns).
 # - furniture and notes: running heads and folios (a bold or foot-folioed
-#   top number stays a heading), note rules (a table rule continues no
-#   finished note), labels and endnote links.
+#   top number stays a heading), note rules (a table rule or a framed
+#   figure opening a column continues no finished note), notes only at the
+#   foot of a column and never in heading-size type, labels and endnote links.
 # - pictures: page backgrounds, panels (plain frames round any text too),
 #   plates, diagram labels, initials, gutter strips, cell grids and folio
 #   badges; pictures sliced into bands or tiles are joined; rotated and

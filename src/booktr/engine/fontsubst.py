@@ -59,6 +59,13 @@ _DINGBATS = (
     '➠➡➢➣➤➥➦➧➨➩➪➫➬➭➮➯\x00➱➲➳➴➵➶➷➸➹➺➻➼➽➾\x00'
 )
 _BUILTIN = {"Symbol": _SYMBOL, "ZapfDingbats": _DINGBATS, "Dingbats": _DINGBATS}
+# TeX's math extension fonts (CMEX, its clones) name each size of a big
+# operator or delimiter apart: "summationdisplay", "parenleftBig". The Adobe
+# Glyph List knows only the base names; these few it lacks.
+_TEX_SIZE = re.compile(r"(?:text|display|big|Big|bigg|Bigg|BIG|BIGG)$")
+_TEX_GLYPHS = {"contintegral": "∮", "coproduct": "∐", "circledot": "⨀", "circleplus": "⨁",
+               "circlemultiply": "⨂", "unionsq": "⨆", "unionmulti": "⨄",
+               "angbracketleft": "⟨", "angbracketright": "⟩", "radical": "√"}
 _SUBSET = re.compile(r"^[A-Z]{6}\+")
 _FIXED = re.compile(r"courier|mono|consol|typewriter", re.I)
 _SANS = re.compile(r"arial|helvetica|sans|gothic|verdana|tahoma|calibri|segoe|univers|frutiger|futura", re.I)
@@ -138,6 +145,8 @@ def repair_font(font, spec) -> None:
                     widths[code] = 250 if ch == " " else width if width is not None else 800
                 font.widths = widths
             return
+    if embedded and "Encoding" not in spec and "ToUnicode" not in spec:
+        _read_tex_sizes(font)
     if has_widths or name in FONT_METRICS:
         return
     standard = _substitute(name, font)
@@ -220,6 +229,36 @@ def _font_cmap(data: bytes) -> dict[int, int]:
                 continue
             gid2char[gid] = 0xF000 | char & 0xFF if symbol else char
     return gid2char
+
+
+def _read_tex_sizes(font) -> None:
+    """Read the sized operators of an embedded Type1 font's built-in encoding.
+
+    pdfminer drops glyph names outside the Adobe Glyph List, so a TeX
+    summation sign reads as "(cid:88)".
+    """
+    from io import BytesIO
+
+    from pdfminer.encodingdb import name2unicode
+    from pdfminer.pdffont import Type1FontHeaderParser
+    from pdfminer.psparser import PSEOF
+
+    fontfile = getattr(font, "fontfile", None)
+    if fontfile is None:
+        return
+    parser = Type1FontHeaderParser(BytesIO(fontfile.get_data()[:int(fontfile["Length1"])]))
+    while True:
+        try:
+            code, name = parser.nextobject()
+        except PSEOF:
+            break
+        if code in font.cid2unicode or not isinstance(name, str) or not _TEX_SIZE.search(name):
+            continue
+        base = _TEX_SIZE.sub("", name)
+        try:
+            font.cid2unicode[code] = _TEX_GLYPHS.get(base) or name2unicode(base)
+        except (KeyError, ValueError):
+            pass
 
 
 def repair_glyph_ids(font, spec) -> bool:

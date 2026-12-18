@@ -2676,6 +2676,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     # notes (endnotes) start lines here although no marker on this page cites them.
     raised_labels |= set(pending_labels or ())
     separator_of: dict = {}
+    own_separator_of: dict = {}
+    own_confirmed_of: dict = {}
     continuation_of: dict = {}
     # A rule some note text hangs from (a linked note, a note start or a
     # continuation right under it), not just any short rule low on the page
@@ -2697,6 +2699,8 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                     separator = y
                     confirmed = True
                     break
+        own_separator_of[column] = separator
+        own_confirmed_of[column] = confirmed
         continuation_region = False
         unfinished = previous_note is not None and not re.search(
             r"[.!?][”\"\u2019)\]]?$", previous_note.get("text", "").rstrip())
@@ -2712,11 +2716,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                     continue
                 # Text set like the text above the rule (a table's rows under
                 # its header rule, the body after a section rule) goes on a
-                # note only if the note broke off mid-sentence.
+                # note only if the note broke off mid-sentence; so does a
+                # framed figure or table that opens the column.
                 above = Counter(round(float(c["size"]), 1) for n in members if lines[n]["bottom"] <= y
                                 for c in lines[n]["chars"] if c.get("text", "").strip())
-                if (not unfinished and above
-                        and abs(following["size"] - above.most_common(1)[0][0]) < .5):
+                if not unfinished and (not above or abs(following["size"] - above.most_common(1)[0][0]) < .5):
                     continue
                 separator = min(separator, y)
                 continuation_region = True
@@ -2730,56 +2734,88 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                                 Counter(round(float(c["size"]), 1) for c in body_chars))
     # Raised markers of the body text, numeric ones included.
     body_marks = {label for line in lines if line["bottom"] < reference_bottom for _, label in _raised_runs(line)}
-    footnotes: list[dict] = []
-    note_lines: set[int] = set()
-    current = None
-    continuations = []
-    active_continuation = None
-    for n, line in enumerate(lines):
-        text = _line_text(line)
-        separator = separator_of[line.get("column")]
-        continuation_region = continuation_of[line.get("column")]
-        small = line["size"] < body_size * .92
-        in_region = line["top"] > height * .58 or line["top"] > separator
-        # Body-size type below a rule starts notes only under a note rule.
-        match = (_original_note_start(line, definitions.get(n), raised_labels)
-                 if n in definitions or (in_region and (small or (line["top"] > separator
-                                                                   and confirmed_of[line.get("column")])))
-                 else None)
-        if (match and n not in definitions and match[0] not in body_marks
-                and _continues_sentence_above(lines, n, note_lines, separator)):
-            match = None  # "48 (1941), 436–452." wrapped from a reference entry
-        elif (match and n not in definitions and current and match[0].isdigit() and current["label"].isdigit()
-              and int(match[0]) <= int(current["label"]) and _continues_sentence_above(lines, n, set(), separator)):
-            # Notes count up: "10 seconds." under note 13's open "... for
-            # more than" wraps that note, it is no second note 10.
-            match = None
-        elif (match and n not in definitions and match[0] in ("§", "¶") and match[0] not in body_marks
-              and match[1][:1].isdigit()):
-            match = None  # "§ 39.13 [Amended]": a section heading, no § note
-        if match:
-            ident = (definitions[n]["footnote_id"] if n in definitions
-                     else footnote_id(page, note_offset + len(footnotes) + 1))
-            current = {"id": ident, "label": match[0], "font_size": line["size"],
-                       "text": match[1].strip(), "source_page": page}
-            footnotes.append(current)
-            note_lines.add(n)
-            active_continuation = None
-        elif current and in_region and abs(line["size"] - current["font_size"]) < 2 and not is_folio(text):
-            current["text"] = _join_lines([current["text"], text], typst_text=typst_text)
-            note_lines.add(n)
-        elif (continuation_region and not footnotes and line["top"] > separator
-              and abs(line["size"] - previous_note.get("font_size", 0)) < 1.5
-              and not is_folio(text)):
-            if active_continuation is None:
-                active_continuation = {"id": previous_note["id"], "text": text, "source_page": page}
-                continuations.append(active_continuation)
+    # Notes stand at the foot of their column. Numbered or starred lines
+    # with lines of prose at least the body's size below them in the same
+    # column (a list or table rows under a table's rule, then its caption; a
+    # framed example under a "continued" note) are body text: read the page
+    # again without taking them for notes.
+    def prose_below(last):
+        return sum(m not in note_lines and other.get("column") == lines[last].get("column")
+                   and other["top"] >= lines[last]["bottom"] and other["size"] >= body_size * .95
+                   and not is_folio(_line_text(other)) for m, other in enumerate(lines)) >= 2
+
+    barred: set[int] = set()
+    while True:
+        footnotes: list[dict] = []
+        spans: list[list[int]] = []  # first and last line of each note
+        note_lines: set[int] = set()
+        current = None
+        continuations = []
+        continued_lines: list[list[int]] = []
+        active_continuation = None
+        for n, line in enumerate(lines):
+            text = _line_text(line)
+            separator = separator_of[line.get("column")]
+            continuation_region = continuation_of[line.get("column")]
+            small = line["size"] < body_size * .92
+            in_region = line["top"] > height * .58 or line["top"] > separator
+            # Type larger than the body is a heading ("4 Experiment and
+            # Evaluation" low in a column), never a note.
+            # Body-size type below a rule starts notes only under a note rule.
+            match = (_original_note_start(line, definitions.get(n), raised_labels)
+                     if n in definitions or (n not in barred and line["size"] <= body_size * 1.05 and in_region
+                                             and (small or (line["top"] > separator
+                                                            and confirmed_of[line.get("column")])))
+                     else None)
+            if (match and n not in definitions and match[0] not in body_marks
+                    and _continues_sentence_above(lines, n, note_lines, separator)):
+                match = None  # "48 (1941), 436–452." wrapped from a reference entry
+            elif (match and n not in definitions and current and match[0].isdigit() and current["label"].isdigit()
+                  and int(match[0]) <= int(current["label"]) and _continues_sentence_above(lines, n, set(), separator)):
+                # Notes count up: "10 seconds." under note 13's open "... for
+                # more than" wraps that note, it is no second note 10.
+                match = None
+            elif (match and n not in definitions and match[0] in ("§", "¶") and match[0] not in body_marks
+                  and match[1][:1].isdigit()):
+                match = None  # "§ 39.13 [Amended]": a section heading, no § note
+            if match:
+                ident = (definitions[n]["footnote_id"] if n in definitions
+                         else footnote_id(page, note_offset + len(footnotes) + 1))
+                current = {"id": ident, "label": match[0], "font_size": line["size"],
+                           "text": match[1].strip(), "source_page": page}
+                footnotes.append(current)
+                spans.append([n, n])
+                note_lines.add(n)
+                active_continuation = None
+            elif (current and in_region and abs(line["size"] - current["font_size"]) < 2 and not is_folio(text)
+                  # Prose of the body's size does not go on a note set smaller.
+                  and not (current["font_size"] < body_size * .92 and line["size"] >= body_size * .97)):
+                current["text"] = _join_lines([current["text"], text], typst_text=typst_text)
+                spans[-1][1] = n
+                note_lines.add(n)
+            elif (continuation_region and not footnotes and line["top"] > separator
+                  and abs(line["size"] - previous_note.get("font_size", 0)) < 1.5
+                  and not is_folio(text)):
+                if active_continuation is None:
+                    active_continuation = {"id": previous_note["id"], "text": text, "source_page": page}
+                    continuations.append(active_continuation)
+                    continued_lines.append([n, n])
+                else:
+                    active_continuation["text"] = _join_lines([active_continuation["text"], text],
+                                                              typst_text=typst_text)
+                    continued_lines[-1][1] = n
+                note_lines.add(n)
             else:
-                active_continuation["text"] = _join_lines([active_continuation["text"], text],
-                                                          typst_text=typst_text)
-            note_lines.add(n)
-        else:
-            current = None
+                current = None
+        stranded = {first for first, last in spans if first not in definitions and prose_below(last)}
+        unfounded = {lines[first].get("column") for first, last in continued_lines if prose_below(last)}
+        if not stranded and not unfounded:
+            break
+        barred |= stranded
+        for column in unfounded:
+            separator_of[column] = own_separator_of[column]
+            confirmed_of[column] = own_confirmed_of[column]
+            continuation_of[column] = False
     # A bare printed number cannot disambiguate two restarted sequences.
     counts = Counter(note["label"] for note in footnotes)
     labels = {note["label"]: note["id"] for note in footnotes if counts[note["label"]] == 1}
