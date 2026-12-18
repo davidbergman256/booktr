@@ -507,6 +507,13 @@ def _xfa_value(values: list[tuple[list[tuple[str, int]], str]], field_name: str)
 
 # Adobe's stand-in page of a dynamic XFA form, for viewers that cannot draw it.
 _XFA_PLACEHOLDER = re.compile(r"eventually\s+replaced\s+by\s+the\s+proper\s+contents", re.IGNORECASE)
+# Other stock viewer notices on such a page. A real form may carry one of
+# these as a note, so they only count on a page that holds little else.
+_XFA_NOTICE = re.compile(
+    r"requires\s+(?:the\s+)?Adobe\s+(?:Acrobat\s+)?Reader\s+(?:version\s+)?\d+(?:\.\d+)?\s+or\s+(?:higher|later)"
+    r"|pdf_forms_configure|XFA[\s-]*capable\s+viewer", re.IGNORECASE)
+# Distinct words (4+ letters) a viewer notice page holds at most.
+_XFA_NOTICE_WORDS = 60
 
 
 def _xfa_shell(pdf) -> bool:
@@ -514,10 +521,14 @@ def _xfa_shell(pdf) -> bool:
 
     LiveCycle Designer saves a dynamic form with one static "Please wait...
     If this message is not eventually replaced by the proper contents of the
-    document" page; Adobe Reader draws the real pages from the XFA template.
-    A static XFA form prints its template text on the pages, so a template
-    whose words the pages do not show (or that viewers must render
-    themselves, /NeedsRendering) means the pages are not the document.
+    document" page (or "The document you are trying to load requires Adobe
+    Reader 8 or higher"); Adobe Reader draws the real pages from the XFA
+    template. A static XFA form prints its template text on the pages, so a
+    template whose words the pages do not show (or that viewers must render
+    themselves, /NeedsRendering) means the pages are not the document. A
+    short notice page that viewers must replace (/NeedsRendering, which
+    PDFium reports as FORMTYPE_XFA_FULL) or that reads like Adobe's notice
+    is a stand-in however small the template is.
     """
     import xml.etree.ElementTree as ElementTree
 
@@ -575,9 +586,13 @@ def _xfa_shell(pdf) -> bool:
                         elif kind != "text":
                             continue
                         template_words.update(re.findall(r"[^\W\d_]{4,}", " ".join(content.itertext()).casefold()))
+    shown_words = set(re.findall(r"[^\W\d_]{4,}", shown.casefold()))
+    if (0 < len(shown_words) <= _XFA_NOTICE_WORDS
+            and (pdf.get_formtype() == raw.FORMTYPE_XFA_FULL or _XFA_NOTICE.search(shown))
+            and len(template_words & shown_words) <= .5 * len(template_words)):
+        return True  # a short notice, not the template's text
     if len(template_words) < 15:
         return False  # too little template text to compare
-    shown_words = set(re.findall(r"[^\W\d_]{4,}", shown.casefold()))
     if not shown_words and pdf.get_formtype() != raw.FORMTYPE_XFA_FULL:
         return False  # pages without a text layer: a scan or outlined text
     return len(template_words & shown_words) < .2 * len(template_words)
