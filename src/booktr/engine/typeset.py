@@ -186,15 +186,18 @@ def _page_starting_chapters(book: dict, illustrated: set[str]) -> set[str]:
     Chapters of ordinary length each start a page. When most headed sections
     are short (a manual or FAQ with a heading above every paragraph), a page
     per heading would print a near-empty page for each: there a heading
-    opens a page only after a long or illustrated section.
+    opens a page only after a long or illustrated section, and a heading set
+    below text on its source page (a section of an article) never does.
     """
     chapters = book["chapters"]
     lengths = [sum(len(p.get("text", "")) for p in ch["paragraphs"]) for ch in chapters]
     headed = sorted(lengths[n] for n, ch in enumerate(chapters) if ch.get("heading"))
     dense = len(headed) >= 6 and headed[(len(headed) - 1) // 2] < SHORT_SECTION_CHARS
+    # A heading printed below text on its source page is a section heading:
+    # the source did not start a page there, nor does the translation.
     return {ch["id"] for n, ch in enumerate(chapters)
-            if not dense or n == 0 or lengths[n - 1] >= SHORT_SECTION_CHARS
-            or chapters[n - 1]["id"] in illustrated}
+            if not ch.get("mid_page") and (not dense or n == 0 or lengths[n - 1] >= SHORT_SECTION_CHARS
+                                           or chapters[n - 1]["id"] in illustrated)}
 
 
 # A verse line starting like Typst list/enum/term markup stays text.

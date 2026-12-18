@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .errors import BookTrError, api_failure_detail
+from .errors import BookTrError, api_failure_detail, long_rate_limit
 from .usage import Usage
 
 log = logging.getLogger("booktr.api")
@@ -218,7 +218,7 @@ class ApiClient:
         if name == "AuthenticationError":
             return "auth"
         if name == "RateLimitError":
-            return "quota" if "insufficient_quota" in text else "retry"
+            return "quota" if "insufficient_quota" in text or long_rate_limit(exc) else "retry"
         status = getattr(exc, "status_code", None)
         if name in ("NotFoundError", "PermissionDeniedError") or status in (403, 404):
             return "model"

@@ -77,6 +77,8 @@ Return one JSON object:
  "footnote_continuations":[{"text":"continued original note from the previous page"}],
  "figures":[{"bbox":[left,top,right,bottom]}], "decorative_cover": false}
 Preserve every paragraph, quotation, caption and footnote; join line-wrap hyphens.
+Copy every letter with its exact accents and diacritics (macrons, dots below,
+carons, apostrophe-like ʿ ʾ); never normalize or drop one.
 Drop running headers, footers, and standalone page numbers.
 Heading means a genuine chapter title, never shouted dialogue.
 A note definition is its physical printed entry, not each reference in the prose.
@@ -86,6 +88,8 @@ Give each physical definition a unique key, even when printed markers restart
 (two separately printed notes labeled 1). Separate identical entries at distinct
 printed locations remain separate definitions. Include each definition's original bbox.
 At each reference write [[FN:note key]] in its exact text position, matching that note.
+If a reference's note is not printed on this page (endnotes, or a note on a missing
+page), write [[REF:printed marker]] there instead, e.g. [[REF:1]], and add no footnotes record.
 Extract its complete body separately in footnotes, excluding its printed marker.
 If a bottom note continues from the preceding page without a new printed marker,
 put its text in footnote_continuations, never body prose and never invent a marker.
@@ -2162,9 +2166,13 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
             continued.append({"text": text.strip(), "source_page": metadata["index"]})
         page_no = metadata["index"]
         footnotes, labels = [], {}
+        elsewhere = {}  # key -> printed marker of a note whose body is not on this page
         for note in notes:
             label, text = str(note["label"]).strip(), str(note["text"]).strip()
             key = str(note.get("key", label)).strip()
+            if key and label and not text:
+                elsewhere.setdefault(key, label)
+                continue
             if not key or not label or not text:
                 raise ValueError("empty OCR footnote")
             bbox = None
@@ -2209,15 +2217,15 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
             if bbox is not None:
                 normalized_note["bbox"] = bbox
             footnotes.append(normalized_note)
-        blocks = []
+        blocks, unmatched = [], 0
         for block in data["blocks"]:
             text = str(block["text"]).strip()
             if not text:
                 continue
             for label, ident in labels.items():
                 text = text.replace(f"[[FN:{label}]]", f"[[FN:{ident}]]")
-            if re.search(r"\[\[FN:(?!fn-p)[^\]]+\]\]", text):
-                raise ValueError("OCR reference has no matching note")
+            text, missing = _unmatched_markers(text, elsewhere)
+            unmatched += missing
             normalized = {"type": "heading" if block.get("type") == "heading" else "paragraph", "text": text}
             if block.get("bbox") is not None:
                 box = block["bbox"]
@@ -2306,10 +2314,42 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
             raise ValueError("OCR reference has no matching original note")
         warnings = [f"Footnote {note['label']} on source page {page_no} needs visual anchor repair."
                     for note in footnotes if note["id"] not in references]
+        if unmatched:
+            log.info("OCR page %d: %d note markers without a printed note", page_no, unmatched)
         return {**metadata, "text": text, "blocks": blocks, "footnotes": footnotes,
                 "images": images, "warnings": warnings, "footnote_continuations": continued}
     except (ValueError, TypeError, KeyError) as exc:
         raise BookTrError("bad_pdf", f"Invalid OCR layout for page {metadata['index']}: {exc}") from exc
+
+
+def _unmatched_markers(text: str, elsewhere: dict) -> tuple[str, int]:
+    """Markers whose note is not printed on this page, as [[REF:label]] tokens.
+
+    An excerpt or a book with endnotes cites notes printed on other pages.
+    _link_endnotes links such a marker to a later note with its label, or
+    prints the label back. A key without a known printed label is dropped
+    rather than guessed. Returns the text and the number of markers changed.
+    """
+    count = 0
+
+    def label(raw: str) -> str:
+        raw = unicodedata.normalize("NFKC", raw).strip()
+        return raw if REF_TOKEN.fullmatch(f"[[REF:{raw}]]") else ""
+
+    def known(match):
+        nonlocal count
+        count += 1
+        printed = label(elsewhere.get(match[1], "")) or label(match[1])
+        return f"[[REF:{printed}]]" if printed else ""
+
+    def reference(match):
+        if REF_TOKEN.fullmatch(match[0]):
+            return match[0]
+        printed = label(match[1])
+        return f"[[REF:{printed}]]" if printed else match[1]
+
+    text = re.sub(r"\[\[FN:(?!fn-p)([^\]]+)\]\]", known, text)
+    return re.sub(r"\[\[REF:([^\]]*)\]\]", reference, text), count
 
 
 def _repair_anchors(raw: str, metadata: dict) -> dict:
@@ -2337,7 +2377,7 @@ def _repair_anchors(raw: str, metadata: dict) -> dict:
                 positions = {position + len(prefix) for position in positions
                              if original.startswith(prefix, position)}
                 label = notes[ident]
-                choices = (f"[[FN:{ident}]]", f"[{label}]", label, "")
+                choices = (f"[[FN:{ident}]]", f"[[REF:{label}]]", f"[{label}]", label, "")
                 positions = {position + len(choice) for position in positions for choice in choices
                              if original.startswith(choice, position)}
                 seen.add(ident)

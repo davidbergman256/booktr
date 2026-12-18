@@ -1,6 +1,10 @@
 // BookTr — šablona knihy (preambule; obsah se připojuje programově)
 #let small-page = "{{PAPER}}" == "a5"
 #set page(paper: "{{PAPER}}", margin: if small-page { (x: 14.5mm, y: 17.5mm) } else { (x: 20mm, y: 22mm) }, numbering: "1")
+// Písma pro znaky mimo Libertinus (arabština, hebrejština…): Times New Roman
+// a Arial jsou ve Windows i v macOS a arabské písmo správně spojují. Bez
+// seznamu by Typst vzal první systémové písmo se znakem, i bez spojování.
+#set text(font: ("Libertinus Serif", "Times New Roman", "Arial", "Noto Naskh Arabic", "Noto Sans Hebrew", "DejaVu Sans"))
 #set text(lang: "cs", size: {{FONT_SIZE}}pt, hyphenate: true)
 #set par(justify: true, first-line-indent: 1.2em, spacing: 0.65em, leading: 0.58em)
 #set smartquote(enabled: true)

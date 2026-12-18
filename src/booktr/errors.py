@@ -72,6 +72,27 @@ def api_failure_detail(exc: Exception, stage: str = "") -> str:
         f"{key}={val}" for key, raw in fields if (val := _token(raw)))
 
 
+# A rate limit lifted only in hours (a daily or free-tier budget) cannot be
+# waited out by retrying: tell the user the service is exhausted for now.
+LONG_RATE_LIMIT_SECONDS = 600
+_RETRY_IN = re.compile(r"try again in\s+(?:(\d+)h)?\s*(?:(\d+)m(?!s))?\s*(?:([\d.]+)s)?", re.I)
+
+
+def long_rate_limit(exc: Exception) -> bool:
+    """A 429 whose wait (Retry-After or "try again in 9h39m") is ten minutes or more."""
+    if type(exc).__name__ != "RateLimitError" and getattr(exc, "status_code", None) != 429:
+        return False
+    wait = 0.0
+    try:
+        wait = float(getattr(exc, "response", None).headers.get("retry-after", 0) or 0)
+    except (AttributeError, ValueError, TypeError):
+        pass
+    if match := _RETRY_IN.search(str(exc)):
+        hours, minutes, seconds = match.groups()
+        wait = max(wait, int(hours or 0) * 3600 + int(minutes or 0) * 60 + float(seconds or 0))
+    return wait >= LONG_RATE_LIMIT_SECONDS
+
+
 def api_status_category(status) -> str | None:
     """Category of an HTTP error status from the translation service."""
     if not isinstance(status, int):
@@ -102,6 +123,8 @@ def categorize(exc: Exception, stage: str = "") -> BookTrError:
         return BookTrError("auth", text)
     if name == "RateLimitError" and "insufficient_quota" in text:
         return BookTrError("quota", text)
+    if long_rate_limit(exc):
+        return BookTrError("quota", api_failure_detail(exc, stage))
     # Any other OpenAI status error (400 Bad Request, 422, 5xx...) is the
     # service's answer, not a crash: blame the service with a request id.
     if hasattr(exc, "response") and (kind := api_status_category(getattr(exc, "status_code", None))):

@@ -114,6 +114,13 @@ def _place_images(chapters, images, cover):
     images.sort(key=order)
     captions = set()
     plate_counts = Counter(image["source_page"] for image in images if image.get("role") != "scan_background")
+    # "Fig. 1." lines per page: with a single figure on the page, its only
+    # such line is its caption wherever OCR placed or listed it.
+    labelled_lines = defaultdict(list)
+    for page, page_units in units.items():
+        for kind, ident, _, text in page_units:
+            if kind == "paragraph" and len(text) <= 180 and _CAPTION_LABEL.match(text):
+                labelled_lines[page].append(ident)
     for image in images:
         page = image["source_page"]
         if page == 1 and cover:
@@ -146,22 +153,100 @@ def _place_images(chapters, images, cover):
         if (not local and box and plate_counts[page] == 1
                 and box[2] - box[0] > image.get("page_width", 540) * .3):
             image["standalone"] = True
+        lone = labelled_lines[page] if plate_counts[page] == 1 and len(labelled_lines[page]) == 1 else []
+        if lone and lone[0] not in captions:
+            image["caption_id"] = lone[0]
+            captions.add(lone[0])
+            continue
         if not after or not box:
             continue
-        kind, ident, bounds, text = after[0]
+        # The nearest text below the picture and across its width; OCR may
+        # list a caption after the prose that follows it on the page.
+        below = [unit for unit in after
+                 if min(unit[2][2], box[2]) - max(unit[2][0], box[0]) > 0]
+        nearest = min(below or after, key=lambda unit: unit[2][1])
+        kind, ident, bounds, text = nearest
         # A caption remains an ordinary translated entry. Only typesetting
         # joins it to its picture, so it cannot turn into an orphan next page.
         gap = bounds[1] - box[3]
         centered = abs((bounds[0] + bounds[2]) - (box[0] + box[2])) < 18
-        labelled = re.match(r"^(?:fig(?:ure)?\.?|plate|obr(?:ázek)?\.?)\s+\d", text, re.I)
+        labelled = _CAPTION_LABEL.match(text)
         if (kind == "paragraph" and ident not in captions and len(text) <= 180
                 and gap <= 24 and (labelled or (centered and len(text) <= 95))
-                and local.index(after[0]) == len(before)):
+                and (local.index(nearest) == len(before) or labelled)):
             image["caption_id"] = ident
             captions.add(ident)
             if (len(local) == 1 and plate_counts[page] == 1
                     and box[2] - box[0] > image.get("page_width", 540) * .3):
                 image["standalone"] = True
+    _keep_captions_with_art(chapters, images)
+
+
+_CAPTION_LABEL = re.compile(r"^(?:fig(?:ure)?\.?|plate|obr(?:ázek)?\.?)\s+\d", re.I)
+_ANCHORS = ("before_heading", "after_heading", "before_paragraph", "after_paragraph")
+
+
+def _keep_captions_with_art(chapters, images):
+    """Move each caption entry next to its picture in the manuscript.
+
+    Typesetting prints a caption under its picture, and the published PDF
+    must read in manuscript order. OCR may list a caption after the prose
+    that follows the figure, even in a later section; then the entry moves
+    to where the picture is printed and the picture anchors at it.
+    """
+    entries = {p["id"]: (ch, p) for ch in chapters for p in ch["paragraphs"]}
+    moved = False
+    for image in images:
+        ident = image.get("caption_id")
+        kind = next((k for k in _ANCHORS if image.get(k)), None)
+        if ident not in entries or kind is None:
+            continue
+        home, caption = entries[ident]
+        target = image[kind]
+        if kind == "before_paragraph" and target == ident:
+            continue
+        if kind == "after_heading" and target == f"{home['id']}-h000" and home["paragraphs"][0] is caption:
+            continue
+        if kind == "after_paragraph" and target in entries:
+            chapter, anchor = entries[target]
+            if chapter is home and chapter["paragraphs"].index(anchor) + 1 == chapter["paragraphs"].index(caption):
+                continue
+        if not home["heading"] and len(home["paragraphs"]) == 1:
+            continue  # would leave an empty section behind
+        if kind.endswith("paragraph"):
+            if target not in entries:
+                continue
+            chapter, anchor = entries[target]
+            position = chapter["paragraphs"].index(anchor) + (kind == "after_paragraph")
+        else:
+            heading = next((n for n, ch in enumerate(chapters) if f"{ch['id']}-h000" == target), None)
+            if heading is None:
+                continue
+            if kind == "before_heading" and heading > 0:
+                chapter = chapters[heading - 1]
+                position = len(chapter["paragraphs"])
+            else:
+                chapter, position = chapters[heading], 0
+        removed = home["paragraphs"].index(caption)
+        home["paragraphs"].pop(removed)
+        if chapter is home and removed < position:
+            position -= 1
+        chapter["paragraphs"].insert(position, caption)
+        entries[ident] = (chapter, caption)
+        del image[kind]
+        image["before_paragraph"] = ident
+        moved = True
+    if not moved:
+        return
+    for ch in chapters:
+        for n, p in enumerate(ch["paragraphs"], start=1):
+            p["id"] = f"{ch['id']}-p{n:03d}"
+    # Map by the entries' previous IDs, recorded before renumbering.
+    previous = {old: entry[1]["id"] for old, entry in entries.items()}
+    for image in images:
+        for key in (*_ANCHORS, "caption_id"):
+            if image.get(key) in previous:
+                image[key] = previous[image[key]]
 
 
 _TITLE_BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
@@ -294,6 +379,34 @@ def _names_title(printed: str, name: str) -> bool:
             or (2 * len(named) >= len(title) and within(named, title)))
 
 
+_FRONT_MATTER = re.compile(
+    r"(?:preface|foreword|introduction|prologue|contents|table of contents|acknowledg(?:e)?ments?|"
+    r"abstract|dedication|epigraph|copyright|about the author|author'?s? note|předmluva|úvod|obsah)\W*",
+    re.I)
+
+
+def _folded_words(text: str) -> set[str]:
+    """Words of four or more letters, without accents or case (Qālūnyā = qalunya)."""
+    text = "".join(ch for ch in unicodedata.normalize("NFKD", text) if not unicodedata.combining(ch))
+    return {word for word in re.findall(r"[^\W\d_]+", text.casefold()) if len(word) >= 4}
+
+
+def _opening_heading(pages) -> str:
+    """The heading that opens page 1 (an article or book title above its text)."""
+    first = pages[0] if pages and isinstance(pages[0], dict) else None
+    if not first or first.get("cover"):
+        return ""
+    blocks = [b for b in first.get("blocks") or [] if b.get("type") in ("paragraph", "heading")
+              and b.get("text", "").strip()]
+    if len(blocks) < 2 or blocks[0].get("type") != "heading":
+        return ""
+    text = blocks[0]["text"].strip().lstrip("# ").strip()
+    if (len(text) > 100 or "[[" in text or _CHAPTER_RE.match(text) or _FRONT_MATTER.fullmatch(text)
+            or is_blank_page_notice(text)):
+        return ""
+    return _usable_title(text)
+
+
 def book_title(job, pages) -> str:
     """Book title: the file name unless it is producer boilerplate.
 
@@ -308,7 +421,15 @@ def book_title(job, pages) -> str:
     name = filename_title(stem)
     if name and not placeholder_title(name) and not _SHORT_NAME.fullmatch(stem):
         printed = _printed_titles(pages)[:1]
-        return printed[0] if printed and _names_title(printed[0], name) else name
+        if printed and _names_title(printed[0], name):
+            return printed[0]
+        # "Moza-Qalunya-1-2.pdf" opening with "An Interdisciplinary Study of
+        # Qālūnyā": a file name without spaces that shares a word with the
+        # printed title only abbreviates it.
+        opening = _opening_heading(pages)
+        if opening and " " not in name and _folded_words(opening) & _folded_words(name):
+            return opening
+        return name
     stem = name or stem
     printed = _printed_titles(pages)
     metadata = [t for t in map(_usable_title, _metadata_titles(job.source_pdf)) if t]
@@ -534,6 +655,11 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 new_chapter(para)
                 current["source_page"] = page_no
                 current["bbox"] = block.get("bbox")
+                if not first_in_page and not _CHAPTER_RE.match(current["heading"]):
+                    # Printed below text of the same page and not labelled as a
+                    # chapter: a section heading of an article, which does not
+                    # open a new page of the translation either.
+                    current["mid_page"] = True
                 first_in_page = False
                 continue
             if current is None:
