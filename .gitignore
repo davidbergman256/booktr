@@ -10,3 +10,6 @@ corpus/*/fix-i*/
 corpus/*/runs/
 __pycache__/
 review/
+corpus/O*/*.pdf
+corpus/O*/*.PDF
+corpus/O*/downloads/
