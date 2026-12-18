@@ -43,13 +43,14 @@ log = logging.getLogger("booktr.ingest")
 #   and grouped (verse, tables, maths, quotes, sidebars, dialogue,
 #   redactions, page turns).
 # - furniture and notes: running heads and folios (a bold or foot-folioed
-#   top number stays a heading), note rules (a table rule or a framed
+#   top number stays a heading; a running head on a page of tiny diagram
+#   labels is still furniture), note rules (a table rule or a framed
 #   figure opening a column continues no finished note), notes only at the
 #   foot of a column and never in heading-size type, labels and endnote links.
 # - pictures: page backgrounds, panels (plain frames round any text too),
-#   plates, diagram labels, initials, gutter strips, cell grids and folio
-#   badges; pictures sliced into bands or tiles are joined; rotated and
-#   CropBox-offset pages.
+#   plates, diagram labels (with the diagram's title and long code-list
+#   entries), initials, gutter strips, cell grids and folio badges; pictures
+#   sliced into bands or tiles are joined; rotated and CropBox-offset pages.
 # - files: FreeText and form-field text, XFA shells, damaged or cut-off
 #   cross-reference data (encrypted ones too), joined PDFs and per-stream
 #   crypt filters.
@@ -2285,10 +2286,10 @@ def _text_runs(chars: list[dict], width: float, height: float) -> list[dict]:
             for pair in line:
                 size = float(pair[0].get("size") or 0) or pair[0]["bottom"] - pair[0]["top"]
                 if run and pair[0]["x0"] - run[-1][0]["x1"] > max(size, 2.0):
-                    runs.append(_run(run))
+                    runs.append({**_run(run), "quarter": quarter})
                     run = []
                 run.append(pair)
-            runs.append(_run(run))
+            runs.append({**_run(run), "quarter": quarter})
     return runs
 
 
@@ -2316,8 +2317,11 @@ def _diagram_labels(chars: list[dict], figures: list[dict], width: float, height
     reader sees every label twice. A figure owns the text inside its drawing
     when that text is labels: at least three short runs (up to six words, no
     larger than 12 pt on a book page), side by side somewhere, sparse in the
-    drawing. Tinted prose boxes, boxed lists, cover titles and captions are
-    left as text. Short label-sized runs hugging the drawing (arrow labels
+    drawing. A UML or chart drawing may also carry its title (up to 18 pt)
+    and a few long code-list entries; those go with the labels as long as
+    labels make up three quarters of its text, or the drawing has sideways
+    text (an axis title) and its other text is short. Tinted prose boxes,
+    boxed lists, cover titles and captions are left as text. Short label-sized runs hugging the drawing (arrow labels
     above boxes, a connector label overhanging it) belong to it too, and the
     picture's crop is widened to include them.
 
@@ -2333,6 +2337,16 @@ def _diagram_labels(chars: list[dict], figures: list[dict], width: float, height
         return (0 < len(words) <= 6 and run["size"] <= 12 * scale
                 and not _CAPTION_START.match(run["text"]))
 
+    def title(run):
+        # A diagram's own title or a boxed package name, set a little larger.
+        return (0 < len(run["text"].split()) <= 6 and run["size"] <= 18 * scale
+                and not _CAPTION_START.match(run["text"]))
+
+    def entry(run):
+        # A long code-list entry ("Start and End of Flow = 4:") at label size.
+        return (len(run["text"].split()) <= 12 and run["size"] <= 12 * scale
+                and run["text"][-1:] not in ".!?" and not _CAPTION_START.match(run["text"]))
+
     def centre_in(run, box):
         x, y = (run["box"][0] + run["box"][2]) / 2, (run["box"][1] + run["box"][3]) / 2
         return box[0] <= x <= box[2] and box[1] <= y <= box[3]
@@ -2345,9 +2359,17 @@ def _diagram_labels(chars: list[dict], figures: list[dict], width: float, height
         area = max(1.0, (box[2] - box[0]) * (box[3] - box[1]))
         inked = sum((r["box"][2] - r["box"][0]) * (r["box"][3] - r["box"][1]) for r in inside)
         side_by_side = any(a["box"][2] < b["box"][0] for a in inside for b in inside)
-        if len(inside) < 3 or not side_by_side or inked > area * .35 or not all(map(label, inside)):
+        if len(inside) < 3 or not side_by_side or inked > area * .35:
             continue
-        biggest = max(run["size"] for run in inside)
+        # One title or long entry does not make a diagram prose: labels must
+        # dominate, unless sideways text (a chart's axis title) marks it as a
+        # chart whose few words are all short.
+        others = [run for run in inside if not label(run)]
+        if others and not (len(others) * 4 <= len(inside) and all(title(r) or entry(r) for r in others)
+                           or len({r["quarter"] for r in inside}) > 1 and len(others) < len(inside)
+                           and all(map(title, others))):
+            continue
+        biggest = max(run["size"] for run in inside if label(run))
         taken = list(inside)
         for run in runs:
             if id(run) in owned or run in inside or not label(run) or run["size"] > biggest * 1.2:
@@ -3832,12 +3854,17 @@ def run(engine):
                         # A diagram's labels stay in its picture, not the prose.
                         # A drawn table grid is no diagram: its cells are text
                         # (the grid itself is dropped after the layout below).
+                        before = len(chars)
                         chars, grown = _diagram_labels(
                             chars, [a for a in assets if a not in rasters and a["role"] == "illustration"
                                     and not _table_grid(page, a["bbox"], chars)],
                             width, height)
                         for asset in grown:
                             _save_crop(page, asset["bbox"], job.dir / asset["path"])
+                        if len(chars) < before:
+                            # Hundreds of tiny diagram labels made the running
+                            # head look heading-sized; judge it by the prose.
+                            chars = without_running_margins(chars, height, repeated_margins)
                     layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page) + _dark_boxes(pl_page), assets, width, height,
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
