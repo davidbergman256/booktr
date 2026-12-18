@@ -660,3 +660,44 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
 - Files: src/booktr/engine/document.py
 - Behaviour: a column's note separator only lets body-size lines start notes once confirmed (linked note above it, or a note start/continuation right under it); small type unchanged. A numeric label <= the open note's label on a line continuing that note's unfinished sentence is a wrapped line of the note. A § or ¶ label followed by a digit is a section reference unless the body carries a raised § marker. EXTRACTION_VERSION unchanged.
 - Batch validated tip 1c03c0d: pytest 685 passed/24 skipped, smoke OK, O08/O09/O06 cases OK, gate 93/93 (--tag integ).
+
+## O03-qpdf-structure — 7f78212b638f1dc06e9f603d43bd1c93a7666d57 (cherry-pick of 3a44a42)
+- Root cause: ingest._text_panel only treated a drawn shape as the background of live text when a paragraph inside it was a 6+ word sentence ending in .!?…, also in the _bare_box branch (plain fill/frame, nothing else drawn inside). A page border / page-box frame round labels, a list, verse, a contents or title page stayed as a vector "illustration" whose crop reprinted the English page text above the Czech translation (qpdf boxes.pdf: TrimBox frame ~72% of the page on pp. 1/3/5/7).
+- Files: src/booktr/engine/ingest.py
+- Behaviour: a bare box holding >= 40 characters of text is a text panel whatever the text (crop dropped, text translated normally); non-bare shapes still need >= 90% of the page's text plus a sentence (charts with labels keep their picture); framed vertical text box rule and 40-char minimum unchanged. EXTRACTION_VERSION stays 11 (v11 header comment merged with O09's "folio badges; sliced pictures joined" wording — the only conflict).
+- Tests: none added.
+
+## O02-ocrmypdf-scans — 78d884de3d64c25f87fc7297f40e4b6cf858b7e4 (cherry-pick of 8f11d13)
+- Root cause: ingest.run sent OCR page bitmaps (ocr-pages/pNNNN.png, or assets/cover.png on page 1) to the vision OCR model as stored; only /Rotate was honoured. Scans fed sideways/upside down without /Rotate were OCRed in the turned frame, and _normalize_ocr cut figure crops from the turned image, so illustrations came out sideways or upside down.
+- Files: src/booktr/engine/ingest.py
+- Behaviour: new _page_turn() (Pillow only) detects a 0/90/180/270 turn from row vs column profile variance plus two agreeing up/down cues (ascender/descender ink around the x-height band; flush-left starts vs ragged right ends), needs >= 12 lines, returns 0 when unsure. _turn_upright() rewrites the OCR image/cover upright, turns the page's non-background pictures and asset boxes into the upright frame, swaps w/h for 90/270 and records metadata["ocr_turn"]; called in the non-native OCR branch and the page-one cover narration branch. Digital pages needing anchor repair are untouched.
+- Tests: none added.
+- Batch validated tip 78d884d: pytest 685 passed/24 skipped, smoke OK, O03/O02 cases OK, gate 96/96 (--tag integ).
+
+## O05-pdfminer-samples — e9056228003be1e7a2faa3656a08b19e5d208bbf (cherry-pick of be990cc)
+- Root cause: in a two-column LaTeX paper, extract_layout took these lines in the note region for footnote starts: 12 pt bold headings larger than the body ("4 Experiment and Evaluation", "5 Conclusion"), and the numbered or starred lines under table rules. Body-size captions joined those notes. None of these phantom notes had an anchor, so the paper was refused as bad_pdf. A rule at the very top of a column, with no text above it (a framed figure or example box), continued the previous page's finished note. Once translation got through, segment._keep_captions_with_art reversed the order of captions moved to the same anchor, and the audit reported "Distorted illustration". pdfminer dropped the CMEX10 glyph names "summationdisplay"/"summationtext" and output "(cid:88)".
+- Files: src/booktr/engine/document.py, segment.py, fontsubst.py, ingest.py (v11 comment only)
+- Behaviour:
+  - Lines larger than the body (more than 1.05x) never start a note.
+  - A note, or a continued note, with two or more lines of body-size text below it in the same column is barred, and the page is read again.
+  - A body-size line does not continue a note set in smaller type.
+  - A rule opening a column with nothing above it continues no finished note.
+  - Captions moved to the same anchor keep the pictures' order.
+  - TeX sized-operator glyph names map to their base glyph (U+2211 and similar).
+- Conflict resolution against 1c03c0d (O06): the O06 rules were kept inside O05's re-read loop. These are confirmed_of gating of body-size note starts, the "notes count up" wrapped-line guard and the "§ 39.13" section-reference guard. When an unfounded continuation is reset, confirmed_of now goes back to the column's own value (new own_confirmed_of) along with separator_of. The v11 ingest comment merges both wordings. EXTRACTION_VERSION stays 11.
+
+## OA01-pysample-files-scans — bc32ea9533bc2dc7195cac51a9288394b9c2f621 (cherry-pick of 2b70909)
+- Root cause: publication._reading_text, the pdfplumber re-read the audit uses on RTL and mark-cluster pages, kept pdfminer's "(cid:N)" placeholders for the second glyph of a shaped Thai cluster. Typst writes one ToUnicode entry per cluster. _characters counted those placeholders as letters, so a correct book.pdf was refused with "Rendered PDF text differs from the reviewed manuscript". In document._line_text, the word gap was measured from a zero-advance combining mark's x1, so a space was inserted after it ("สวั สดี").
+- Files: src/booktr/engine/publication.py, document.py
+- Behaviour:
+  - _reading_text drops chars whose text is exactly "(cid:N)". This can only remove letters, so it cannot create a false success.
+  - _line_text measures the gap from the base letter and its trailing Mn/Me marks (new _cluster_end and _combining_only).
+
+## OA02-pdfjs-scanned-corpus — ee2e3deea11a59d2d4469130cf786a221d687236 (cherry-pick of adeb5f8)
+- Root cause: on a /Rotate 180 page, the OCR layer is drawn at a negative Tf. pdfminer keeps that sign only in LTChar.adv and not in its matrix, so text_orientation reported quarter 2 and extract_oriented_layout flipped text that was already upright. In the same layer each word is fitted to its box with its own size (7-14 pt within a line). _column_lines measured each line by its largest glyph, so every line was taken for a heading: there were no paragraphs and source_lang was 'unknown'.
+- Files: src/booktr/engine/visibility.py, document.py
+- Behaviour:
+  - visibility._signed_size negates matrix a,b,c,d and adv when fontsize < 0. This is a true 180-degree turn and the determinant does not change.
+  - _true_box skips fontsize <= 0.
+  - document._even_word_fitted_sizes: when at least half of a page's multi-word lines are scattered word-fitted lines, those lines are measured at the page's median word size. A line counts as scattered with at least 4 words, at least 3 distinct sizes, max/min of at least 1.25, and a size change at 40% or more of word boundaries. A line whose own median is at least 1.24x the page median stays a heading.
+- Batch validated tip ee2e3de: pytest 685 passed/24 skipped, smoke OK, O05/OA01/OA02 cases OK, gate 98/98 (--tag integ).

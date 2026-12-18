@@ -1,0 +1,1 @@
+{"pdf": "AutoCad_Diagram.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300, "source_url": "https://raw.githubusercontent.com/py-pdf/pypdf/main/resources/AutoCad_Diagram.pdf", "sha256": "057fa11250616292f87ffbca0a9a24c0482f7a476f77de2158ef673412442715"}
