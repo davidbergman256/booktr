@@ -12,8 +12,9 @@ a trailing "š"); a correct Windows app must:
      the output, and no source page with >= 40 such words drops below 75%;
   3. translate it: >= 95% of the output's Latin words carry the mock "š";
   4. not invent footnotes: the booklet has no numbered footnotes at all (only
-     a few '*' table notes), so worksheet line items and tax-table rows must
-     not become notes -- at most 30 superscript note numbers in the output.
+     a few '*' table notes), so worksheet line items, tax-table rows and the
+     neighbouring column's prose must not become notes -- at most 8% of the
+     output's text lines may be set in the (smaller) note size.
 """
 from __future__ import annotations
 
@@ -68,19 +69,23 @@ plain = [w for w in latin if not w.endswith("š")]
 if latin and len(plain) / len(latin) > 0.05:
     fail.append(f"{len(plain)}/{len(latin)} output words untranslated, e.g. {plain[:15]}")
 
-notes = 0
-for page in out:
+sizes: collections.Counter = collections.Counter()
+lines = []
+for number, page in enumerate(out, 1):
     for block in page.get_text("dict")["blocks"]:
         for line in block.get("lines", []):
-            for span in line["spans"]:
-                text = span["text"].strip()
-                if span["flags"] & 1 and re.fullmatch(r"\d+(?:\s*,\s*\d+)*", text):
-                    notes += len(re.findall(r"\d+", text))
-if notes > 30:
-    fail.append(f"{notes} superscript note numbers in output; the source has no numbered footnotes "
-                "(worksheet lines / tax-table rows turned into notes)")
+            spans = [span for span in line["spans"] if span["text"].strip()]
+            if spans:
+                sizes[round(spans[0]["size"], 1)] += 1
+                lines.append((number, spans[0]["size"], "".join(span["text"] for span in spans)))
+body_size = sizes.most_common(1)[0][0] if sizes else 0
+notes = [(n, t) for n, size, t in lines if size < 0.85 * body_size]
+if lines and len(notes) / len(lines) > 0.08:
+    fail.append(f"{len(notes)}/{len(lines)} output lines are set in note size (< 0.85 x {body_size} pt); the "
+                f"source has no numbered footnotes, so body prose / worksheet lines / tax-table rows were "
+                f"turned into notes, e.g. {notes[:3]}")
 
 if fail:
     print("FAIL:\n  " + "\n  ".join(fail))
     sys.exit(1)
-print(f"OK: {hit}/{total} body words, {len(latin)} Latin words translated, {notes} note numbers")
+print(f"OK: {hit}/{total} body words, {len(latin)} Latin words translated, {len(notes)} note-size lines")

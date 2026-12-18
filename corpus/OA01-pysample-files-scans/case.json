@@ -1,0 +1,4 @@
+{"pdf": "multilang.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/py-pdf/pypdf/main/resources/multilang.pdf",
+ "sha256": "e503d5a539607090cd3049f03b59d1d0e9221bfbd8c7df571ae9965170eea42f",
+ "notes": "LibreOffice 6.4 Writer one-page document (pypdf test resource): English labels each followed by a greeting in Arabic, Russian, Traditional Chinese, Thai and Japanese (FreeSerif/DejaVu/CJK fonts, proper ToUnicode). A valid digital document whose text every reader extracts cleanly; the expected result is a complete Czech PDF that keeps every foreign-script greeting verbatim."}

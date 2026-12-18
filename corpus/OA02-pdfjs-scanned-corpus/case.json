@@ -1,0 +1,6 @@
+{"pdf": "issue14415.pdf",
+ "harness_args": ["--mock", "pseudo"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/issue14415.pdf",
+ "sha256": "5487757b406d8970203818c8008969f868e23955650a81b193d0bbd2e6b99b60",
+ "note": "pdf.js issue 14415: one-page English contract clause ('Authority' + two body paragraphs). The scanned page image (JPEG, 907x1174) is stored upside down and the page carries /Rotate 180; the OCR text layer over it is visible (Tr 2, with coloured word boxes) and is drawn with NEGATIVE font sizes (/F1 -15 Tf, Tm = identity) so that, after the 180-degree page rotation, every glyph reads upright and left to right. Acrobat, pdf.js, PDFium and pdfplumber all read the text correctly in order."}

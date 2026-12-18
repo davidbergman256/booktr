@@ -1,0 +1,1 @@
+{"pdf": "PDFBOX-3127-RAU4G6QMOVRYBISJU7R6MOVZCRFUO7P4-VFont.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300, "source_url": "https://raw.githubusercontent.com/apache/pdfbox/trunk/pdfbox/src/test/resources/input/PDFBOX-3127-RAU4G6QMOVRYBISJU7R6MOVZCRFUO7P4-VFont.pdf", "sha256": "e915930e95fef0727acc1ea2c674640d39ba2f820f4487e59f0ceb96a986762d"}

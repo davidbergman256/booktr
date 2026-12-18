@@ -1,0 +1,4 @@
+{"pdf": "GeoBase_NHNC1_Data_Model_UML_EN.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/py-pdf/pypdf/main/resources/GeoBase_NHNC1_Data_Model_UML_EN.pdf",
+ "sha256": "738c3bd4d56f3ffa5b88861c8c7b6b5c87ceee292fb9e6e8fa729c5f10288667",
+ "note": "Real 19-page Natural Resources Canada data-model report from Word 2010: numbered sections, revision table, 14 diagrams of which 11 are Word EMF UML class diagrams drawn as vector boxes with hundreds of tiny live text labels. BookTr keeps each diagram picture but also dumps its labels as prose (513 label words on 19 output pages) and prints the running header/footer as headings on the diagram pages."}
