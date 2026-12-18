@@ -43,9 +43,10 @@ log = logging.getLogger("booktr.ingest")
 # - furniture and notes: running heads and folios (a bold or foot-folioed
 #   top number stays a heading), note rules (a table rule continues no
 #   finished note), labels and endnote links.
-# - pictures: page backgrounds, panels, plates, diagram labels, initials,
-#   gutter strips, cell grids and folio badges; pictures sliced into bands
-#   or tiles are joined; rotated and CropBox-offset pages.
+# - pictures: page backgrounds, panels (plain frames round any text too),
+#   plates, diagram labels, initials, gutter strips, cell grids and folio
+#   badges; pictures sliced into bands or tiles are joined; rotated and
+#   CropBox-offset pages.
 # - files: FreeText and form-field text, XFA shells, damaged or cut-off
 #   cross-reference data (encrypted ones too), joined PDFs and per-stream
 #   crypt filters.
@@ -1733,19 +1734,23 @@ def _text_panel(asset: dict, blocks: list[dict], page=None) -> bool:
     filled shape. A crop of it would print the English text again as a
     picture beside its translation. Require nearly all of the page's text on
     the shape, including a sentence, so a chart with labels stays artwork.
-    A call-out box (a plain filled or framed box drawn round a minority of
-    the page's prose, nothing else drawn in it) is a panel as well.
+    A plain filled or framed box with nothing else drawn in it is a panel
+    whatever its text: a call-out round a minority of the page's prose, or a
+    page border round labels, a list, verse, a contents page or a title page
+    (no sentence there, yet the crop would still repeat the English lines).
     """
     x0, y0, x1, y1 = asset["bbox"]
     inside = [b for b in blocks if x0 < (b["bbox"][0] + b["bbox"][2]) / 2 < x1
               and y0 < (b["bbox"][1] + b["bbox"][3]) / 2 < y1]
     held = sum(len(b["text"]) for b in inside)
-    if inside and all(b.get("vertical") for b in inside) and page is not None and _bare_box(page, asset["bbox"]):
+    bare = bool(inside) and page is not None and _bare_box(page, asset["bbox"])
+    if bare and all(b.get("vertical") for b in inside):
         return True  # a framed vertical text box: its columns are read as text
-    return (held >= 40 and (held >= .9 * sum(len(b["text"]) for b in blocks)
-                            or (page is not None and _bare_box(page, asset["bbox"])))
-            and any(len(b["text"].split()) >= 6 and re.search(r"[.!?\u2026][\"'\u201d\u2019)]?$", b["text"])
-                    for b in inside if b["type"] == "paragraph"))
+    if held < 40:
+        return False
+    return bare or (held >= .9 * sum(len(b["text"]) for b in blocks)
+                    and any(len(b["text"].split()) >= 6 and re.search(r"[.!?\u2026][\"'\u201d\u2019)]?$", b["text"])
+                            for b in inside if b["type"] == "paragraph"))
 
 
 def _table_grid(page, bbox: list[float], chars: list[dict]) -> bool:
