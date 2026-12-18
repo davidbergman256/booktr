@@ -1,0 +1,135 @@
+{
+ "case_id": "O04-pypdf-sample-files",
+ "pdf_path": "/home/user/harden/corpus/O04-pypdf-sample-files/tagged.pdf",
+ "source_url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/030-tagged-pdf/tagged.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "tagged.pdf is a plain 3-page tagged Helvetica document. Its one figure is a 4x2-pixel RGB colour-swatch image drawn at 200x100 pt with no /Interpolate, so viewers show 8 crisp colour blocks. BookTr extracts the figure and typesets it correctly: the job's pre-audit book.pdf shows the swatch crisp and in the right place, and all text is translated. Then its own post-typeset audit rejects that good book. In publication._check_art, PDFium's obj.get_bitmap(render=True) returns a 5x3 bitmap for the 4x2 image object because the edges bleed by a pixel. That bitmap is resized to the 48x48 preview and compared with the 4x2 original upscaled bicubically, and the mean difference is about 18.4/16.5/9.8, above the threshold of 12. The audit raises BookTrError('typeset', 'Unexpected illustration at img-p0002-001'), so the user gets an error and no book. Any small pixel image scaled up as an illustration (colour swatches, pixel charts, small QR or barcode images, tiny logos, gradient bars) can hit the same false refusal.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/030-tagged-pdf/tagged.pdf",
+   "outcome": "FAIL (chosen): typeset: Unexpected illustration at img-p0002-001. A correct book.pdf is rejected by the illustration audit."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/011-google-doc-document/google-doc-document.pdf",
+   "outcome": "Stock --mock pseudo fails with 'footnote markers changed', but that is a mock artifact: the mock rewrites [[FN:..]]. With the marker-preserving local_run.py it succeeds: text, snake image and 3 footnotes OK, and the table is flattened to rows (acceptable by the 26-tables-heavy standard)."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/009-pdflatex-geotopo/GeoTopo-komprimiert.pdf",
+   "outcome": "bad_pdf: 'Cannot confidently locate source footnotes on page 56'. The cause is the mock answering OCR_ANCHORS with 'OK', which is not JSON, so it is unfair. Still notable: about 20 digital math pages of this 117-page German LaTeX book are sent to OCR."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/017-unreadable-meta-data/unreadablemetadata.pdf",
+   "outcome": "Clean refusal bad_pdf (PDFium: Data format error). PDFium and MuPDF cannot open it either; acceptable."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/005-libreoffice-writer-password/libreoffice-writer-password.pdf",
+   "outcome": "Clean refusal 'encrypted'; acceptable."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/026-latex-multicolumn/multicolumn.pdf",
+   "outcome": "pass (all words translated)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/021-pdfa/crazyones-pdfa.pdf",
+   "outcome": "pass (title falls back to the file name, minor)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/004-pdflatex-4-pages/pdflatex-4-pages.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/006-pdflatex-outline/pdflatex-outline.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/002-trivial-libre-office-writer/002-trivial-libre-office-writer.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/003-pdflatex-image/pdflatex-image.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/028-image-references-deduplication/wrong-references.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/027-cropped-rotated-scaled/cropped-rotated-scaled.pdf",
+   "outcome": "success; synthetic fixture with mirrored labels, not judged"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/015-arabic/habibi-rotated.pdf",
+   "outcome": "success; synthetic Arabic fixture, not judged"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/012-libreoffice-form/libreoffice-form.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/035-text-field-appearances/text-field-appearances.pdf",
+   "outcome": "success; synthetic form fixture"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/018-base64-image/base64image.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/024-annotations/annotated_pdf.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/029-optional-content-groups/ocg_map_test.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/010-pdflatex-forms/pdflatex-forms.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/022-pdfkit/pdfkit.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/013-reportlab-overlay/reportlab-overlay.pdf",
+   "outcome": "pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/007-imagemagick-images/imagemagick-images.pdf",
+   "outcome": "success; 3.84 pt test pages, not meaningful"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/007-imagemagick-images/imagemagick-CCITTFaxDecode.pdf",
+   "outcome": "success via OCR mock; not meaningful"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/023-cmyk-image/cmyk-image.pdf",
+   "outcome": "success; photo-only page is OCR'd and the mock invents text, not judgeable"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/py-pdf/sample-files/main/019-grayscale-image/grayscale-image.pdf",
+   "outcome": "success; photo-only page, mock OCR, not judgeable"
+  }
+ ],
+ "app_reported_success": false,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Illustration audit falsely rejects a correctly typeset tiny scaled-up image, so the whole book fails",
+   "severity": "blocker",
+   "symptom": "The run ends with BookTrError(typeset): 'Unexpected illustration at img-p0002-001'. No Czech PDF is delivered for an ordinary 3-page digital document, and the translation API calls are already spent (LANG 1, TRANSLATE 1, REVIEW 1).",
+   "expected": "Success: a 3-page Czech PDF with all 6 body headings and sentences translated and the 4x2 colour-swatch figure printed once, 2:1, with the same 8 colours, under the 'A figure' heading. This is exactly what the job's pre-audit book.pdf contains. check.py passes on a copy of the report pointed at that book.pdf (control run), so the oracle is fair.",
+   "evidence": "runs/tagged-case/report.json has exception.code 'typeset', raised from publication.py audit -> _check_art (line ~164). Reproduced: in the output book.pdf, PDFium image obj.get_bitmap(render=True) gives a (5, 3) bitmap for the 4x2 source asset. ImageStat of the difference between the 48x48 previews has means [18.43, 16.52, 9.84], above the threshold of 12. A page-2 render of runs/tagged-case/jobs/*/book.pdf shows the swatch crisp and correct. Asset pixels: (230,25,75), (60,180,75), (255,225,25), (0,130,200) / (245,130,48), (145,30,180), (70,240,240), (240,50,230).",
+   "suspected_area": "src/booktr/engine/publication.py:_check_art (and _preview): it compares get_bitmap(render=True), whose rendered size is off by about 1 px of edge bleed for tiny images, against a bicubic upscale of the original. For images only a few pixels across, it should compare at the source pixel grid (for example, render or resample to the asset's own size with NEAREST, or crop the 1 px bleed) or skip the pixel comparison below a minimum pixel size instead of raising."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pdfminer-six-sdist-samples",
+   "theme": "The PyPI sdist of pdfminer.six (pip download pdfminer.six==<ver> --no-binary :all:) ships samples/ and samples/nonfree/: real-world government forms, papers, Japanese and Asian-font documents, CID/Type3 fonts and contrib bug files. These are real producers and odd encodings that stress BookTr's pdfplumber-based layout extraction."
+  },
+  {
+   "slug": "pypdf-repo-resources",
+   "theme": "raw.githubusercontent.com/py-pdf/pypdf/main/resources/ (file names are in tests/*.py): real files that broke pypdf, such as multilang.pdf, AutoCad_Diagram.pdf, git.pdf, jpeg.pdf, side-by-side subfigures and small inline or indexed images. These likely hit the same image audit and the text-extraction edge cases."
+  }
+ ]
+}

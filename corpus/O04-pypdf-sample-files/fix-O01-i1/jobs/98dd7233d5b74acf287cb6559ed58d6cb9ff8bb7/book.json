@@ -1,0 +1,147 @@
+{
+ "schema_version": 2,
+ "title": "tagged",
+ "source_lang": "en",
+ "chapters": [
+  {
+   "id": "ch01",
+   "heading": "Structure destinations",
+   "paragraphs": [
+    {
+     "id": "ch01-p001",
+     "text": "This paragraph links to the figure on page 2.",
+     "source_page": 1,
+     "source_pages": [
+      1
+     ],
+     "bbox": [
+      72.0,
+      122.48400000000004,
+      306.79200000000003,
+      134.48400000000004
+     ],
+     "source_bboxes": {
+      "1": [
+       72.0,
+       122.48400000000004,
+       306.79200000000003,
+       134.48400000000004
+      ]
+     }
+    }
+   ],
+   "source_page": 1,
+   "bbox": [
+    72.0,
+    76.13999999999999,
+    265.4200000000001,
+    96.13999999999999
+   ]
+  },
+  {
+   "id": "ch02",
+   "heading": "A figure",
+   "paragraphs": [
+    {
+     "id": "ch02-p001",
+     "text": "This paragraph starts on page 2 and continues on page 3.",
+     "source_page": 2,
+     "source_pages": [
+      2,
+      3
+     ],
+     "bbox": [
+      72.0,
+      252.48400000000004,
+      265.44000000000005,
+      264.48400000000004
+     ],
+     "source_bboxes": {
+      "2": [
+       72.0,
+       252.48400000000004,
+       265.44000000000005,
+       264.48400000000004
+      ],
+      "3": [
+       72.0,
+       82.48400000000004,
+       183.408,
+       94.48400000000004
+      ]
+     }
+    },
+    {
+     "id": "ch02-p002",
+     "text": "This text is drawn by a form XObject.",
+     "source_page": 3,
+     "source_pages": [
+      3
+     ],
+     "bbox": [
+      72.0,
+      132.48400000000004,
+      268.068,
+      144.48400000000004
+     ],
+     "source_bboxes": {
+      "3": [
+       72.0,
+       132.48400000000004,
+       268.068,
+       144.48400000000004
+      ]
+     }
+    },
+    {
+     "id": "ch02-p003",
+     "text": "Back to the first page",
+     "source_page": 3,
+     "source_pages": [
+      3
+     ],
+     "bbox": [
+      72.0,
+      182.48400000000004,
+      184.72799999999998,
+      194.48400000000004
+     ],
+     "source_bboxes": {
+      "3": [
+       72.0,
+       182.48400000000004,
+       184.72799999999998,
+       194.48400000000004
+      ]
+     }
+    }
+   ],
+   "source_page": 2,
+   "bbox": [
+    72.0,
+    76.13999999999999,
+    140.92000000000002,
+    96.13999999999999
+   ]
+  }
+ ],
+ "footnotes": [],
+ "images": [
+  {
+   "id": "img-p0002-001",
+   "path": "assets/img-p0002-001.png",
+   "source_page": 2,
+   "bbox": [
+    72.0,
+    122.0,
+    272.0,
+    222.0
+   ],
+   "role": "illustration",
+   "page_width": 595.0,
+   "after_heading": "ch02-h000"
+  }
+ ],
+ "cover": null,
+ "extraction_warnings": []
+}

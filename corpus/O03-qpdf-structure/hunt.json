@@ -1,0 +1,75 @@
+{
+ "case_id": "O03-qpdf-structure",
+ "pdf_path": "/home/user/harden/corpus/O03-qpdf-structure/boxes.pdf",
+ "source_url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/boxes.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "boxes.pdf has 8 Letter pages with /Rotate 0/90/180/270, a CropBox, BleedBox and TrimBox, and on pages 5-8 a MediaBox that extends past the sheet. Each page has seven short English lines and four stroked rectangles that mark the page boxes. These rectangles are page furniture; there are no raster images. The CropBox (green) and BleedBox (blue) frames cover more than 85% of the page, so _drawing_boxes skips them as page background. The orange TrimBox frame covers only about 72%, so _vector_images keeps it as a vector \"illustration\" and crops the rendered page to its bbox. That crop holds all of the page's English text. The safety net that should drop it is _text_panel (ingest.py:1643, applied at ingest.py:3567-3569). It only treats a shape as a text panel if one of the blocks inside it is a sentence of 6 or more words ending in . ! ? or an ellipsis. Text in a frame that has no sentence punctuation (labels, lists, a framed title page, a poem, a table of contents, a certificate with a Word page border) therefore fails that test. The full English page is then reprinted as a picture right above its Czech translation. This happens on the rotate-0 and rotate-180 pages (1, 3, 5, 7); the 90 and 270 pages are spared. Text coverage itself is fine: at least 90% of source words come out translated.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/boxes.pdf",
+   "outcome": "CHOSEN: success, but 4 'illustrations' are crops of the orange TrimBox frame that reprint all 42-44 English words of source pages 1/3/5/7 as pictures next to the translation"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/large-inline-image.pdf",
+   "outcome": "With the default plain-text OCR mock, the large inline photo (cauliflower) is classified scan_background and dropped. With realistic JSON OCR truth (no blocks, 4 figures), the app cleanly refuses with 'No readable text found', which is acceptable for a photo-only page. Not a fair failure."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/encrypted-with-images.pdf",
+   "outcome": "RC4 empty-user-password file decrypted fine; all 3 images kept; pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/xref-compressed-in-compressed.pdf",
+   "outcome": "pdfminer RecursionError in _xref_damaged (ingest.py:1046), wrapped as bad_pdf, although PDFium/MuPDF/qpdf open it. Content is only 'Potato N' page headers, so a refusal is the right end result anyway."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/issue-449.pdf",
+   "outcome": "Pages have no /MediaBox: pdfplumber TypeError in _xref_damaged aborts the job as bad_pdf. The pages are blank, so the refusal is acceptable."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/bad-encryption-length.pdf",
+   "outcome": "Refused as 'encrypted' (PDFium: incorrect password), although qpdf opens it with the empty password. The only content is 1 word, so this is weak evidence."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/hybrid-xref.pdf",
+   "outcome": "Clean refusal 'No readable text'; each of the 30 pages holds only a 'Potato N' header-like line (same for lin1-9, outlines-with-loop, page-labels-num-tree-damaged, metadata-crypt-filter)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/split-tokens.pdf",
+   "outcome": "success; pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/image-streams.pdf",
+   "outcome": "9 CMYK/RGB/Gray images with DCT/RunLength/null filters: all 9 kept, all text translated; pass"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/field-types.pdf",
+   "outcome": "LibreOffice form; field values incl. 'πʬ' preserved; pass (need-appearances.pdf and form-fields-and-annotations.pdf similar)"
+  },
+  {
+   "url": "https://raw.githubusercontent.com/qpdf/qpdf/main/qpdf/qtest/qpdf/issue-1688c.pdf",
+   "outcome": "Fuzz file, MemoryError wrapped as BookTrError bad_pdf, which is a clean refusal. The other 36 issue-*.pdf fuzz files (issue-100 through issue-qm2v, fuzz-16214) also produced only clean BookTrError refusals or successes: no hangs and no unhandled tracebacks."
+  }
+ ],
+ "app_reported_success": true,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Page-border frame around non-sentence text is reprinted as an illustration, so the English page text is duplicated as a picture",
+   "severity": "major",
+   "symptom": "The output Czech PDF shows four pictures (img-p0001-001, img-p0003-001, img-p0005-001, img-p0007-001). Each is a crop of the source page inside the orange TrimBox rectangle and contains all of that page's untranslated English lines ('red rectangle at media [0 0 612 792] / green at crop ... / Rotate: 0'). The translated Czech text of the same lines is placed directly below each picture.",
+   "expected": "Stroked page-box frames are page furniture, not artwork. The Czech book should contain only the translated text, and no picture of the English page text. An empty frame could be dropped or redrawn, but it must never be a crop that includes the English text.",
+   "evidence": "check.py on runs/final/report.json: 'image img-p0001-001 (source page 1, bbox [15, 75, 517, 697]) reprints 42/42 English source words as a picture', and the same for pages 3, 5 and 7 (42/42, 44/44, 44/44 words). book.typ places #image(\"assets/img-p0001-001.png\", width: 69.41%) etc. In book.json these images have role 'illustration' and bboxes equal to the TrimBox stroke. Rendering assets/img-p0001-001.png shows the orange frame with the full English page text inside. The words-translated check passes, so the only fault is the duplicated English pictures.",
+   "suspected_area": "src/booktr/engine/ingest.py:_text_panel (line 1643), applied at ingest.py:3567-3569. It only treats a drawn shape as a text panel when one inner block is a sentence of 6 or more words ending in .!?…, in both the 'holds >= 90% of the text' branch and the _bare_box branch. A plain frame (_bare_box would be True) around labels, lists, a title page, verse or a TOC therefore survives. Contributing: _drawing_boxes/_vector_images (ingest.py:1935-1987) treat a page-sized frame under the 85% area threshold as artwork."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pdfminer-samples",
+   "theme": "pdfminer.six's own samples/ and samples/contrib/ (raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/...; names are in tests/test_tools_pdf2txt.py and test_highlevel_extracttext.py) are real files that once broke pdfminer. BookTr aborts the whole job whenever pdfplumber/pdfminer raises in _xref_damaged (ingest.py:1046), even when PDFium opens the file (seen here with a RecursionError and with a page missing /MediaBox), so files where these two readers disagree are likely to cause false refusals."
+  },
+  {
+   "slug": "pypdf-sample-files",
+   "theme": "py-pdf/sample-files (raw.githubusercontent.com/py-pdf/sample-files/main/files.json indexes every file with its producer) has real Word, LibreOffice, LaTeX and scanner exports, including framed and bordered pages, forms and odd page boxes. These target the frame-as-illustration weakness found here with real prose, and the page-box and rotation handling."
+  }
+ ]
+}

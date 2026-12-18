@@ -1,0 +1,83 @@
+{
+ "case_id": "O02-ocrmypdf-scans",
+ "pdf_path": "/home/user/harden/corpus/O02-ocrmypdf-scans/cardinal.pdf",
+ "source_url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/cardinal.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "cardinal.pdf is OCRmyPDF's \"four cardinal directions\" scan. It has 4 image-only JBIG2 pages, all the same LinnSequencer brochure page, fed to the scanner in four directions: upright, turned 90 deg in a landscape MediaBox, upside down, and turned 270 deg. There is no /Rotate entry and no text layer. Sheet-feed scanners and phone scan apps produce exactly this, which is why OCRmyPDF has --rotate-pages. BookTr only corrects the page /Rotate entry (the turn in ingest._extract_images, the _displayed_bounds helpers). For image-only pages it renders the page as stored and sends that bitmap straight to the vision OCR model, with no orientation detection (no OSD, no \"report rotation\" in OCR_SYSTEM, no trial rotations). Pages 2-4 therefore reach the OCR model sideways or upside down. With the real OpenAI model, that causes misread or dropped text, block and figure boxes in a turned frame, and sideways figure crops. The offline mock returns the upright transcription whatever it is shown, so the run \"succeeds\". The defect is visible in the OCR images BookTr records in pages.json.",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/cardinal.pdf",
+   "outcome": "CHOSEN. success=true with --mock pseudo + realistic JSON OCR truth; all text present (24 chapters, mid-page headings correctly level-2, 11 output pages). But 3 of the 4 page images sent to OCR are turned 90/180/270 deg (ocr-pages/p0001-p0003.png): correlation with the upright page is 0.12/0.21/0.12, against 1.00 after turning them. check.py FAILS."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/c03-29.pdf",
+   "outcome": "Huck Finn ch. III scan with illustration and caption. Realistic JSON truth with a figure: success; illustration kept once, caption placed, text complete. The title page shows the file name 'c03-29' (minor). The extra 'WELL' in the figure crop comes from my figure bbox, not the app. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/multipage.pdf",
+   "outcome": "6 mixed scan pages (Huck Finn, 2160pt page, graphs incl. one with an existing OCR layer, Tale of Two Cities): success, 6 OCR calls, all OCR images upright. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/poster.pdf",
+   "outcome": "1800x3600 pt page (UserUnit-sized poster of linn): success, OCR image 1732x3464. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/epson.pdf",
+   "outcome": "Epson printer scan of a Wikipedia article (CCITT): success. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/rotated_skew.pdf",
+   "outcome": "/Rotate 90 + skewed JBIG2: the /Rotate is honoured and the OCR image is upright. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/masks.pdf",
+   "outcome": "German Wikipedia printout with explicit and stencil masks: success. A 1x1 pt stencil mask becomes an 'illustration', but it is a fully transparent 3456x3456 PNG, so it is invisible in the output (bloat only). Not counted."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/kcs.pdf",
+   "outcome": "Kodak Capture scan with an invalid table of contents: success. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/jbig2_baddevicen.pdf",
+   "outcome": "JBIG2 with a bad DeviceN colour space: success. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/skew.pdf",
+   "outcome": "Skew simulated through the CTM: success. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/2400dpi.pdf",
+   "outcome": "Tiny 2400 dpi page: success. Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/graph_ocred.pdf",
+   "outcome": "Chart with an existing OCR layer: success (re-OCR'd). Passes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/ocrmypdf/OCRmyPDF/main/tests/resources/hugemono.pdf",
+   "outcome": "35000x35000 JBIG2 monochrome on an 8400 pt page: success in 3 s. Passes."
+  }
+ ],
+ "app_reported_success": true,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Scanned pages fed sideways or upside down are sent to the OCR model unrotated (no orientation detection)",
+   "severity": "major",
+   "symptom": "On image-only pages with no /Rotate whose content is turned 90/180/270 deg, the OCR image BookTr renders and sends to the vision model keeps the turned content. The real model then gets a sideways or upside-down page: expect misread or dropped text, boxes in a turned frame, and sideways figure crops. The app reports success with no warning.",
+   "expected": "Every page image sent to OCR is upright, like OCRmyPDF --rotate-pages or Tesseract OSD. Ways to get there: try the 4 quarter turns with a cheap text-line or projection heuristic, or ask the model for the rotation and re-render. The /Rotate-only correction already applied is not enough.",
+   "evidence": "runs/final/report.json: success=true, OCR=4. pages.json: p2 (792x612) -> ocr-pages/p0001.png 1760x1360, p3 -> p0002.png, p4 -> p0003.png. check.py: 'p2 needs 90 deg CCW to be upright [corr upright-as-sent=0.12, best=1.00]; p3 needs 180 deg [0.21 vs 1.00]; p4 needs 270 deg [0.12 vs 1.00]'. A visual montage of assets/cover.png plus ocr-pages/p0001-3.png shows the brochure upright, 90 deg, 180 deg and 270 deg. When the same OCR images are turned upright in a copy of the job dir, check.py prints PASS, so the oracle can be satisfied. The text-completeness check (>=95% of 4x truth words, pseudo-translated) already passes.",
+   "suspected_area": "src/booktr/engine/ingest.py: the OCR page rendering for image-only pages (writes assets/cover.png / ocr-pages/pNNNN.png; the only turn applied is page.get_rotation() in _extract_images and _displayed_bounds, ~l.1110-1125 and 1272) together with OCR_SYSTEM (l.73), which never asks for or handles page rotation"
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pysample-files-scans",
+   "theme": "py-pdf/sample-files on GitHub (raw.githubusercontent.com/py-pdf/sample-files/main/, indexed by files.json): real-world scans, rotated and mixed native+scan documents with known metadata, likely to hit orientation, page-box and OCR-routing gaps."
+  },
+  {
+   "slug": "pdfjs-scanned-corpus",
+   "theme": "mozilla/pdf.js test/pdfs (file names in raw test/test_manifest.json): many real bug-report PDFs, including JBIG2/CCITT scans, scanned books with rotated or upside-down pages and bogus /Rotate values, which stress scan detection and orientation."
+  }
+ ]
+}

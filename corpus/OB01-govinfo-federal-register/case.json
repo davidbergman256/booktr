@@ -1,0 +1,6 @@
+{"pdf": "i1040nr.pdf",
+ "harness_args": ["--mock", "pseudo"],
+ "slow": false, "timeout": 600,
+ "source_url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/nonfree/i1040nr.pdf",
+ "sha256": "70779fca174e962447c80419434f3eecbd55f95d2dd5979aa3f0c9ffb811f391",
+ "note": "Real IRS 'Instructions for Form 1040NR' (2007), 50 pages, Acrobat Distiller 7.0 from a typeset government publication: three-column body, small bold run-in headings ('Line 28-Self-employed health insurance deduction.'), boxed worksheets with numbered line items ('1. Enter the total ... 1. ____'), CAUTION/TIP icons, a 12-page tax table and an index. Digital text layer throughout, no genuine numbered footnotes (only a few '*' table notes). Fixture from the pdfminer.six samples (theme: govinfo / Federal Register style government PDFs)."}

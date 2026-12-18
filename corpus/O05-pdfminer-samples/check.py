@@ -10,6 +10,14 @@ here needs vision anchoring. Section headings "4 Experiment and Evaluation"
 and "5 Conclusion" are body text, not footnotes; Table 6's starred rows and
 the figure/table material following a footnote are not note bodies.
 Pseudo mock: Latin words of translated prose end in "š".
+
+The stock --mock pseudo also appends "š" to the "FN"/"fn" inside the
+[[FN:fn-p0005-001]] note tokens, so BookTr (rightly) stops a correctly
+anchored footnoted digital book at validation "footnote markers changed"
+(same limitation as cases 27 and 42). That outcome is accepted only when no
+page went to vision; then the manuscript (book.json) is judged and the
+output-PDF checks are skipped. local_run.py (stock harness with a pseudo
+mock keeping note tokens) runs the whole pipeline for the full check.
 """
 import json
 import re
@@ -29,9 +37,12 @@ def done():
     sys.exit(0)
 
 
-if not report.get("success"):
-    exc = report.get("exception") or {}
-    calls = report.get("api_calls") or {}
+exc = report.get("exception") or {}
+calls = report.get("api_calls") or {}
+mock_limit = (not report.get("success") and report.get("mock") == "pseudo" and exc.get("code") == "validation"
+              and "footnote markers changed" in str(exc.get("detail") or exc.get("message") or "")
+              and not calls.get("OCR_ANCHORS") and not calls.get("OCR"))
+if not report.get("success") and not mock_limit:
     problems.append(f"outcome {exc.get('type')}/{exc.get('code')}: {(exc.get('detail') or exc.get('message') or '')[:300]}"
                     " -- a clean born-digital paper must translate, not be refused")
     if calls.get("OCR_ANCHORS") or calls.get("OCR"):
@@ -60,6 +71,12 @@ for note in notes:
 for need in ("Experiment and Evaluation", "Conclusion", "In this paper we proposed Preemptive"):
     if need not in body:
         problems.append(f"body text {need!r} missing from the book body")
+if mock_limit:
+    if "(cid:" in body + "".join(n.get("text", "") for n in notes):
+        problems.append("unmapped glyph placeholders '(cid:N)' in the manuscript")
+    if len(notes) != 3:
+        problems.append(f"expected the paper's 3 footnotes, found {[(n.get('label'), n.get('text', '')[:40]) for n in notes]}")
+    done()
 
 # 2. Output PDF: complete, translated, no glyph placeholders.
 out = report.get("output_pdf")

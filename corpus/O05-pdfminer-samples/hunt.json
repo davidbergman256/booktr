@@ -1,0 +1,71 @@
+{
+ "case_id": "O05-pdfminer-samples",
+ "pdf_path": "/home/user/harden/corpus/O05-pdfminer-samples/naacl06-shinyama.pdf",
+ "source_url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/nonfree/naacl06-shinyama.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "This is an ordinary 8-page, two-column LaTeX conference paper (NAACL 2006) with a clean text layer. The trouble comes from the numbered section headings (\"4 Experiment and Evaluation\" and \"5 Conclusion\"). They sit in the lower part of a column, below a horizontal rule: either a real footnote rule in the other column, or the box rules and underlines of a boxed example. The page-8 table also has rows starting with \"*\". document.extract_layout's note-region logic matches these lines with _NOTE_START, and its region test (top > 0.58·height or below a separator) treats them as footnote definitions even though they are 12 pt bold, larger than the body text. The phantom notes have no body anchor, so three digital pages go to OCR_ANCHORS vision repair (ingest.py ~3588-3602). The paper is then refused as bad_pdf: \"Cannot confidently locate source footnotes on page 6\". The harness mock cannot answer OCR_ANCHORS, which is what ends this run. With a real model the request is still impossible, because \"every supplied note must be referenced\" and no printed marker exists, so the outcome is either the same refusal or a heading inserted as a footnote at an arbitrary place. I also simulated a cooperative anchor model. Then: the whole \"Conclusion\" section becomes footnote \"5\"; footnote 3 on page 6 runs on onto page 7 and swallows Figure 6's pseudocode, Tables 3 and 4 and the boxed example (210 words); Table 6's starred rows and captions become six \"*\" footnotes; and CM-extension sigma glyphs leak into the text as \"(cid:88)\"/\"(cid:80)\".",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/nonfree/naacl06-shinyama.pdf",
+   "outcome": "FAIL, kept. --mock pseudo, 3.6 s: BookTrError bad_pdf 'Cannot confidently locate source footnotes on page 6'. OCR_ANCHORS was called on 3 born-digital pages because section headings '4 Experiment and Evaluation' and '5 Conclusion', and Table 6's starred rows, were taken for footnotes."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/nonfree/dmca.pdf",
+   "outcome": "Fails, but not fairly judgeable with these mocks. The pseudo mock turns [[FN:..]] into [[FNš:fnš..]], giving a validation 'footnote markers changed'. The normal mock fails the 'untranslated prose' check. Both failures come from the mock, so the case was not kept."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/nonfree/175.pdf",
+   "outcome": "2-page 1974 typewritten service-bulletin scan, run with OCR truth: success. Page order came out swapped, but that is the harness's round-robin truth order. The only oddity is the filename title 'nonfree 175'. Not kept."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/contrib/issue-00352-asw-oct96-p41.pdf",
+   "outcome": "1-page magazine table appendix: success, 3 output pages. Not kept."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/contrib/issue-625-identity-cmap.pdf",
+   "outcome": "2-page Polish invoice with an Identity CMap: success after OCR. Not kept."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/pdfminer/pdfminer.six/master/samples/scancode/patchelf.pdf",
+   "outcome": "Broken zlib stream (MuPDF: incorrect header check), so the page renders blank. Clean refusal bad_pdf 'No readable text found': acceptable."
+  }
+ ],
+ "app_reported_success": false,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Clean born-digital paper refused as bad_pdf after numbered section headings are taken for footnotes",
+   "severity": "blocker",
+   "symptom": "Engine raises BookTrError bad_pdf 'Cannot confidently locate source footnotes on page 6' and produces no output. api_calls={'OCR_ANCHORS': 3}: pages 6, 7 and 8 of a perfect text-layer LaTeX paper are sent to vision anchor repair.",
+   "expected": "Success with a complete Czech PDF. The only real footnotes are three short notes with superscript text markers (p5: 1 and 2; p6: 3), which can be anchored without vision. The headings '4 Experiment and Evaluation' and '5 Conclusion' are body text.",
+   "evidence": "runs/naacl/report.json. I dumped the OCR_ANCHORS payloads. p7 note {id fn-p0007-001, label '5', text 'Conclusion In this paper we proposed Preemptive Information Extraction ... dozens of usable tables.'}. p6 notes {label '4', 'Experiment and Evaluation We used twelve newspapers ...'} and {label '3', real note}. p8 notes: labels 1-3 (table notes) plus six '*' notes made of Table 6 rows ('Rita Sep 17-26 (Louisiana, Texas, etc.) 566', ...). Warnings: 'Footnote * on source page 8 has no confident body anchor.' x6. A real model cannot honestly anchor these notes (_repair_anchors requires every note referenced), so the result is either the same refusal or headings placed as footnotes at arbitrary positions.",
+   "suspected_area": "src/booktr/engine/document.py:extract_layout. In the footnote loop (~2725-2745), _NOTE_START (line 23) accepts '<digit> <Words>' and '* <text>' lines when in_region and line top > separator, even if the line is a bold 12 pt heading larger than the body. The separator comes from note_separators / the rule scan (~2660-2715), which picks up the boxed example's frame and underline rules and the figure and table rules. In ingest.py, run(), ~3588-3602, the resulting warnings route the page to OCR_ANCHORS."
+  },
+  {
+   "title": "Footnote continuation swallows the next page's figure, two tables and an example box",
+   "severity": "major",
+   "symptom": "With a cooperative anchor model (simulated in runs/naacl_coop), footnote '3' from p6 becomes 210 words. It holds the real note plus p7's Figure 6 pseudocode, Table 3, Table 4 and the boxed 'Ervin Santana pitched ...' example. That content disappears from the body.",
+   "expected": "Footnote 3 is the single sentence printed under the p6 rule. Page 7's figure, tables and example stay in the body.",
+   "evidence": "runs/naacl_coop/jobs/*/book.json footnotes[fn-p0006-002].text = 'Hurricane Katrina and Longwang shown ... before this period. for each cluster pair (cA, cB ) { ... Tables: Consistent tables 36 (75%) ... Description Rows Storm $1(PER) probably affected $2(GPE). 8/16 ... Ervin Santana pitched 5 1-3 gutsy innings ...'.",
+   "suspected_area": "src/booktr/engine/document.py:extract_layout, continuation_region detection (~2680-2712). Page 7 starts with the framed Figure 6 box whose top rule is followed within 25 pt by 9 pt text. The guard that compares with the text above the rule finds nothing above it at the page top, so the rule opens a continuation of the previous page's note."
+  },
+  {
+   "title": "Unmapped CM-extension glyphs leak as '(cid:NN)' into translated text",
+   "severity": "minor",
+   "symptom": "The book body contains '(cid:88) i Vw(A) = IDF(w) exp(− ) ...' and a lone '(cid:88)' paragraph (p4, p5). Footnote text contains '(cid:80)'. These are summation signs from the CMEX font that have no ToUnicode entry.",
+   "expected": "Render the glyph as ∑ (fallback map for TeX CMEX/Symbol fonts) or drop it. Never print pdfminer's '(cid:NN)' placeholder in a Czech book.",
+   "evidence": "runs/naacl_coop book.json paragraphs ch01-p044 and ch01-p055. check.py fails any '(cid:' in the output PDF text.",
+   "suspected_area": "src/booktr/engine/ingest.py, char/line text assembly from pdfplumber chars (pdfminer emits '(cid:N)' for unmapped CIDs). It needs a filter or a TeX math-font fallback map before the text is put into blocks."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "grobid-test-papers",
+   "theme": "kermitt2/grobid grobid-core/src/test/resources/ (raw.githubusercontent.com; find names in the test Java sources): real two-column scholarly PDFs with numbered section headings near column bottoms, footnotes, boxed examples and math fonts. This is the same family as the naacl failure."
+  },
+  {
+   "slug": "camelot-table-reports",
+   "theme": "camelot-dev/camelot tests/files/*.pdf (names in tests/data.py / test_*.py): government and statistical reports where table rows start with '*' or digits and tables carry note markers and notes beneath. These target the footnote-region and continuation heuristics."
+  }
+ ]
+}

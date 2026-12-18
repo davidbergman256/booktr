@@ -1,0 +1,7 @@
+{
+ "case_id": "O04-pypdf-sample-files",
+ "real_failure": true,
+ "oracle_fair": true,
+ "check_py_fixed": false,
+ "reason": "I reproduced this on a fresh snapshot of the current claude/pdf-hardening tip (4a7db06) with --mock pseudo. The run fails with BookTrError(typeset) 'Unexpected illustration at img-p0002-001', raised from publication._check_art. The API calls have already been spent (LANG 1, TRANSLATE 1, REVIEW 1) and no book is delivered. The job's book.pdf from before the audit is correct: page 3 of it shows the translated heading 'CZ: A figureš', the 4x2 swatch crisp at 2:1 with the same 8 colours as the source page 2, and all body text translated. The audit's false positive is real: on that output, pypdfium2 get_bitmap(render=True) returns a 5x3 bitmap for the 4x2 image. So an ordinary 3-page digital document is refused only because the app's own audit is wrong, and the end user gets an error instead of a good book. That is a blocker. check.py is fair. A control copy of the report with success=true and output_pdf pointing at the pre-audit book.pdf prints 'OK'. Its checks are sound: at least 90% of body words translated, every paragraph present, the figure printed exactly once, 2:1 aspect within 3%, the figure on the page with the 'A figure' heading, and 8 colour centres within 30. It allows the running header and footer to be dropped. I made no change to check.py and created no BASELINE_PASS. Scratch run: /tmp/claude-0/s/926889442711/scratchpad/o04/report.json, control report ctrl.json in the same folder."
+}

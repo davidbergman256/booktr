@@ -1,0 +1,1 @@
+{"pdf": "issue14130.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300, "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/issue14130.pdf", "sha256": "0ca0a6e1cd50de1b930b764ca7b276fba87f78c06689b6d88cf8b8055392b782"}

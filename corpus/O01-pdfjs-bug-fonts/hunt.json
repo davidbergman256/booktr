@@ -1,0 +1,51 @@
+{
+ "case_id": "O01-pdfjs-bug-fonts",
+ "pdf_path": "/home/user/harden/corpus/O01-pdfjs-bug-fonts/TAMReview.pdf",
+ "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/TAMReview.pdf",
+ "tested_commit": "4a7db0650c7bedca66aabfb2f56beac6163ea643",
+ "why_it_breaks": "TAMReview.pdf is a real 23-page working paper exported from Word in 2009. It has two properties that trip the app.\n\n1. **Broken body font.** On pages 2-22 the body font (EMMOLK+Cambria, a Type1/CFF subset) has an /Encoding/Differences made only of /gNNN glyph names and no /ToUnicode. PDFium reads the text as control characters (PyMuPDF and pdfplumber fail too). BookTr handles this part correctly: it detects the garbled layer and OCRs 21 pages.\n\n2. **Small badge on every page.** Each page carries an 80x16 CC-BY-NC-ND badge, a small high-contrast image. After typesetting, publication.audit/_check_art renders each placed image with PDFium `get_bitmap(render=True)`. The badge lands at a fractional pixel position, so the bitmap comes back as 81x17 with one fully transparent fringe row. `_preview` puts that on white and scales it to 48x48, which shifts the badge's text pattern by about 1/17 of its height. The mean difference against the original asset is 53.8, far over the limit of 12. BookTr then raises BookTrError('typeset', 'Unexpected illustration at img-pNNNN-001') and refuses a paper it had fully extracted, OCR'd and translated.\n\nWhich badge trips the check depends on where the layout puts it. It failed in all 4 runs on the shipped snapshot: img-p0017-001 with the default OCR mock, img-p0004-004 with an early garbled truth, and img-p0003-001 with the final truth (both the direct run and the regress gate).",
+ "candidates_tried": [
+  {
+   "url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/TAMReview.pdf",
+   "outcome": "BREAKS. 23-page Word paper; pages 2-22 use a Cambria font with /gNNN names and no ToUnicode. The app OCRs 21 pages correctly, then always aborts in the typeset audit ('Unexpected illustration at img-pXXXX-001', the 80x16 CC badge). Chosen."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/tracemonkey.pdf",
+   "outcome": "success=false, bad_pdf: 'Cannot confidently locate source footnotes on page 2'. The harness mock has no OCR_ANCHORS answer (it returns non-JSON), so this was not judged fair and was not used."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/issue3928.pdf",
+   "outcome": "pass-like: success in 0.2 s. 2-page reduced file with Type1 Length1/Length2 errors and only a few words."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/bug946506.pdf",
+   "outcome": "pass-like: success. Lorem-ipsum page with fonts referenced only by name; the app OCR'd it."
+  },
+  {
+   "url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/issue4684.pdf",
+   "outcome": "pass-like: success. One page with an invisible TrueType font that has no glyf table, used as an OCR text layer."
+  }
+ ],
+ "app_reported_success": false,
+ "check_passes_now": false,
+ "failures": [
+  {
+   "title": "Readable paper refused: illustration audit fails on a correctly placed small badge",
+   "severity": "blocker",
+   "symptom": "The whole job ends with BookTrError code='typeset', detail 'Unexpected illustration at img-p0003-001' (other runs: img-p0017-001, img-p0004-004). The user gets the Czech typeset error and no book, although extraction, OCR of 21 pages, translation and the Typst compile all succeeded.",
+   "expected": "Success with the complete Czech paper. With only the audit's raise turned into a print (diagnostic copy at runs/patched-snap), the same input gives a 44-page Czech PDF that passes the oracle: 97% of source word occurrences and 95% of distinct words translated, first page kept, 59 images.",
+   "evidence": "regress.py --only O01-pdfjs-bug-fonts on snapshot 4a7db06 prints: FAIL: no Czech PDF for a readable paper: BookTrError code='typeset' detail='Unexpected illustration at img-p0003-001'. Reports are in runs/tam, runs/tam2 and regress-gate. The asset img-p0003-001.png is 80x16 RGBA and fully opaque. PDFium renders it as 81x17 with row 0 alpha=0. The _preview difference is [53.8, 53.8, 53.8] (limit 12). Other badge instances measure 6.7 and the 47x161 logos 8.6, so the check only trips depending on sub-pixel placement. With the raise disabled, the run logs exactly one 'AUDIT-ART-DIFF img-p0003-001 [53.8...]' and check.py prints OK (runs/final-patched).",
+   "suspected_area": "src/booktr/engine/publication.py:_check_art (called from audit, about line 273). It compares obj.get_bitmap(render=True), which has an outward-rounded transparent fringe, against the source asset via 48x48 thumbnails. For small images the 1-px fringe becomes a geometric shift. A fix could compare the raw image data (get_bitmap(render=False)), crop the transparent fringe before the preview, or scale the tolerance with image size."
+  }
+ ],
+ "follow_up_sources": [
+  {
+   "slug": "pdfbox-text-extraction-inputs",
+   "theme": "apache/pdfbox on raw.githubusercontent (pdfbox/src/test/resources/input/*.pdf, indexed by the matching *-sorted.txt / *.pdf-sorted.txt expected-output files in the same folder) holds real JIRA documents with Type0/CID and custom-encoded fonts that have no ToUnicode, plus Word exports with logos and badges on every page. They hit both the garbled-text OCR path and the per-image audit."
+  },
+  {
+   "slug": "pdfminer-six-samples",
+   "theme": "pdfminer/pdfminer.six samples/ (contrib/, nonfree/, and the pdfminer.six PyPI sdist): real papers and reports with CID fonts, Identity-H without ToUnicode, and simple-font Differences tables. Small inline images and form XObjects there can again trip the typeset image audit after OCR fallback."
+  }
+ ]
+}
