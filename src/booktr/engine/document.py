@@ -3064,7 +3064,9 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         boundary = bool(previous) and (inset or (None,))[0] != (previous_inset or (None,))[0]
         if inset and not boundary:
             indented = line["x0"] > inset[1] + body_size * .65
-            boundary = previous["x1"] < inset[2] - 1
+            # The page's first line (a framed listing heading the page) has
+            # nothing above it to continue.
+            boundary = previous is not None and previous["x1"] < inset[2] - 1
         if (indented and previous and previous_text and text[:1].isalpha() and text[:1].islower()
                 and not previous_text.rstrip().endswith((".", "!", "?", ":", ";"))
                 and abs(line["size"] - previous["size"]) < body_size * .10
