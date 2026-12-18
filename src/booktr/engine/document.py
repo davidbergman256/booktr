@@ -1510,6 +1510,89 @@ def vertical_writing(char: dict) -> bool:
     return float(char.get("adv") or 0) < 0 and text_orientation(char) == 0
 
 
+def _turned_form(char: dict) -> str | None:
+    """The horizontal character of a vertical presentation form turned onto a line.
+
+    Vertical fonts draw brackets and dashes as their vertical forms (U+FE35
+    for "("); set into a horizontal line they are turned a quarter.
+    """
+    text = char.get("text", "")
+    if len(text) != 1 or float(char.get("adv") or 0) >= 0 or text_orientation(char) not in (1, 3):
+        return None
+    form = unicodedata.decomposition(text).split()
+    return "".join(chr(int(code, 16)) for code in form[1:]) if form[:1] == ["<vertical>"] else None
+
+
+def with_line_boxes(chars: list[dict]) -> list[dict]:
+    """Read vertical-font glyphs that a page sets along lines as horizontal text.
+
+    Word on Windows can print ordinary horizontal text in a font loaded with
+    the Identity-V CMap: each glyph keeps the vertical font's negative
+    advance and its em-square box centred on its origin, but is placed
+    upright by its own text matrix along a normal line. Read as tategaki
+    columns, such a page became letter salad; with em-wide boxes repeated
+    letters read as overprints. Glyphs drawn one after another to the right
+    on one baseline are a line, not a column: they get a horizontal box from
+    their origin to the next glyph's, and turned vertical forms on the line
+    become the brackets they show. A few side by side among stacked glyphs
+    (a tate-chu-yoko number in a column) stay vertical unless most of the
+    page's vertical-font glyphs run along lines.
+
+    Returns the glyphs in the same order; line glyphs are copies.
+    """
+    marked = [c for c in chars if vertical_writing(c) or _turned_form(c)]
+    if len(marked) < 2:
+        return chars
+    chains: list[list[dict]] = [[marked[0]]]
+    counts: list[list[int]] = [[0, 0]]  # steps along a line, steps down a column
+    for prev, char in zip(marked, marked[1:]):
+        size = max(float(prev.get("size") or 0), float(char.get("size") or 0), 1.0)
+        dx, dy = char["x0"] - prev["x0"], char["top"] - prev["top"]
+        overlap = min(prev["bottom"], char["bottom"]) - max(prev["top"], char["top"])
+        step = None
+        if abs(float(prev.get("size") or 0) - float(char.get("size") or 0)) <= size * .1:
+            if overlap >= size * .6 and 0 < dx <= size * 2:
+                step = 0
+            elif abs(dx) <= size * .2 and 0 < dy <= size * 2:
+                step = 1
+        if step is None:
+            chains.append([char])
+            counts.append([0, 0])
+        else:
+            chains[-1].append(char)
+            counts[-1][step] += 1
+    along = sum(a for a, _ in counts) > sum(d for _, d in counts)
+    fixed: dict[int, dict] = {}
+    for chain, (across, down) in zip(chains, counts):
+        upright = [c for c in chain if vertical_writing(c)]
+        if not upright or not (across >= down and (along or across >= 3 and across > down)):
+            continue
+        # The vertical box hangs about 0.88 em below the baseline; a
+        # horizontal one stands about 0.8 em above it.
+        size = statistics.median(float(c.get("size") or 0) or c["x1"] - c["x0"] for c in upright)
+        shift = size * .68
+        top = statistics.median(c["top"] for c in upright) - shift
+        origins = [(c["x0"] + c["x1"]) / 2 for c in chain]
+        steps = sorted(b - a for a, b in zip(origins, origins[1:]))
+        for n, char in enumerate(chain):
+            end = (origins[n + 1] if n + 1 < len(chain)
+                   else origins[n] + min(steps[len(steps) // 2] if steps else size * .5, size))
+            end = max(end, origins[n] + .01)
+            box = {"x0": origins[n], "x1": end, "top": top, "bottom": top + size, "adv": (end - origins[n]) / size}
+            if "y1" in char:
+                box["y1"] = char["y1"] + char["top"] - top
+                box["y0"] = box["y1"] - size
+            if "doctop" in char:
+                box["doctop"] = char["doctop"] - char["top"] + top
+            turned = _turned_form(char)
+            if turned:
+                matrix = char.get("matrix") or (size, 0, 0, size, 0, 0)
+                scale = math.hypot(float(matrix[0]), float(matrix[1]))
+                box.update(text=turned, upright=True, matrix=(scale, 0, 0, scale, *matrix[4:]))
+            fixed[id(char)] = {**char, **box}
+    return [fixed.get(id(char), char) for char in chars] if fixed else chars
+
+
 _RUBY_GLYPH = re.compile(r"[\u3041-\u30ff\u31f0-\u31ff\u3100-\u312f\u31a0-\u31bf]")  # kana, bopomofo
 _IDEOGRAPH = re.compile(r"[\u3005-\u3007\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]")
 
@@ -1855,7 +1938,7 @@ def extract_oriented_layout(chars: list[dict], rules: list[dict], width: float, 
     Grouping sideways glyphs by page baselines turns every printed column of
     letters into a one-letter "line". Block boxes stay in page coordinates.
     """
-    chars = without_reflections(chars)
+    chars = without_reflections(with_line_boxes(chars))
     vertical = [char for char in chars if vertical_writing(char)]
     column, replaced = _column_glyphs(chars)
     if vertical or column:

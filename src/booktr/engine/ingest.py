@@ -22,7 +22,8 @@ from ..errors import PDFIUM_LOCKED, BookTrError
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (NOTE_TOKEN, REF_TOKEN, SCHEMA_VERSION, _SPACING_ACCENTS, _join_lines, _lines, extract_layout,
                        extract_oriented_layout, folio_number, footnote_id, head_folio, margin_key, note_tokens, spread_gutter, text_orientation,
-                       to_text_frame, undecodable_share, vertical_writing, without_running_margins)
+                       to_text_frame, undecodable_share, vertical_writing, with_line_boxes,
+                       without_running_margins)
 from .decrypt import CRYPT_FILTER, decrypted_copy
 from .fontsubst import open_layout_pdf
 from .legacy_encoding import has_legacy_words, looks_garbled
@@ -2267,10 +2268,11 @@ def _text_runs(chars: list[dict], width: float, height: float) -> list[dict]:
     by side boxes on a shared baseline stay separate runs.
     """
     runs: list[dict] = []
+    boxed = list(zip(chars, with_line_boxes(chars)))
     for quarter in range(4):
-        pairs = [(framed, char) for char in chars
-                 if char.get("text", "").strip() and not vertical_writing(char) and text_orientation(char) == quarter
-                 for framed in to_text_frame([char], quarter, width, height)]
+        pairs = [(framed, char) for char, shown in boxed
+                 if shown.get("text", "").strip() and not vertical_writing(shown) and text_orientation(shown) == quarter
+                 for framed in to_text_frame([shown], quarter, width, height)]
         lines: list[list[tuple[dict, dict]]] = []
         for framed, char in sorted(pairs, key=lambda pair: (pair[0]["bottom"], pair[0]["x0"])):
             size = float(framed.get("size") or 0) or framed["bottom"] - framed["top"]
