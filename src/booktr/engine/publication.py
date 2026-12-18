@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import re
 import unicodedata
 from collections import Counter
 from pathlib import Path
@@ -210,6 +211,9 @@ def _mark_clusters(text):
                for i, c in enumerate(clusters) if i)
 
 
+_UNMAPPED_GLYPH = re.compile(r"\(cid:\d+\)")
+
+
 def _reading_text(reader, page, index):
     from .document import _line_text, _lines, _marks_of
     from .ingest import with_actual_text
@@ -225,6 +229,11 @@ def _reading_text(reader, page, index):
     # ToUnicode entry or /ActualText span repeats; its base glyph prints the
     # letter once.
     chars = [{**char, "text": marks} if (marks := _marks_of(char)) else char for char in chars]
+    # Typst maps each glyph to the cluster it first printed, so the second
+    # glyph of a shaped cluster (a Thai or Devanagari vowel mark) has no
+    # ToUnicode entry and pdfminer reads "(cid:N)". Its text is already on
+    # the base glyph; dropping it can only lose letters, which still fail.
+    chars = [char for char in chars if not _UNMAPPED_GLYPH.fullmatch(char["text"])]
     # BookTr typesets Czech (lang "cs"): every paragraph has a left-to-right
     # base direction, even a line that is mostly a Hebrew quotation.
     return "\n".join(_line_text(line) for line in _lines(chars, ltr_base=True))

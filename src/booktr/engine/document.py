@@ -944,6 +944,25 @@ def reading_order(chars: list[dict], size: float, tracking: float = 0.0, *,
     return result
 
 
+def _cluster_end(chars: list[dict], i: int, previous: dict) -> float:
+    """Right edge of the letter before chars[i], with its combining marks.
+
+    A zero-advance mark (Thai ั, a Latin combining accent) sits inside its base;
+    the next letter follows the base, not the mark.
+    """
+    end = previous["x1"]
+    k = i - 1
+    if previous is chars[k]:
+        while k > 0 and _combining_only(chars[k]["text"]):
+            k -= 1
+            end = max(end, chars[k]["x1"])
+    return end
+
+
+def _combining_only(text: str) -> bool:
+    return bool(text) and all(unicodedata.category(c) in ("Mn", "Me") for c in text)
+
+
 def _line_text(line: dict, labels: dict[str, str] | None = None, refs=False) -> str:
     parts: list[str] = []
     chars = line["chars"]
@@ -1008,7 +1027,7 @@ def _line_text(line: dict, labels: dict[str, str] | None = None, refs=False) -> 
                 continue
         if (previous and not line.get("logical") and not previous["text"].isspace()
                 and not char["text"].isspace()
-                and char["x0"] - previous["x1"] > max(.7, line["size"] * .08) + tracking):
+                and char["x0"] - _cluster_end(chars, i, previous) > max(.7, line["size"] * .08) + tracking):
             parts.append(" ")
         parts.append(char["text"])
         previous = char
