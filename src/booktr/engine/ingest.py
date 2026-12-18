@@ -2731,6 +2731,19 @@ def _dark_boxes(pl_page) -> list[dict]:
     return boxes
 
 
+def _pend(pending: Counter, page: dict) -> None:
+    """Count a page's endnote markers; each cites one note on a later page.
+
+    A note left without a marker on its own page takes up one earlier
+    marker of its label: a stray raised "1" (48¹/2) cites no second note.
+    """
+    cited = set(note_tokens(page.get("text", "")))
+    for note in page.get("footnotes", []):
+        if note["id"] not in cited and pending[note["label"]] > 0:
+            pending[note["label"]] -= 1
+    pending.update(REF_TOKEN.findall(page.get("text", "")))
+
+
 def _print_refs(text: str) -> str:
     """Put unlinked raised markers back as the printed text they were."""
     return REF_TOKEN.sub(lambda m: m[1], text)
@@ -3544,7 +3557,7 @@ def run(engine):
         typst_text = narration_only and str((layout_pdf.metadata or {}).get("Creator", "")).startswith("Typst ")
         previous_note = None
         # Raised markers without a note on their own page, for later endnotes.
-        pending_labels: set[str] = set()
+        pending_labels: Counter = Counter()
         # [body size, leading] of each page that showed its line spacing.
         page_leadings: list = []
         for index in range(total):
@@ -3569,7 +3582,7 @@ def run(engine):
                         body_needs_ocr = True
                     if cached.get("footnotes"):
                         previous_note = cached["footnotes"][-1]
-                    pending_labels.update(REF_TOKEN.findall(cached.get("text", "")))
+                    _pend(pending_labels, cached)
                     if cached.get("leading"):
                         page_leadings.append(cached["leading"])
                     items.append((key, None))
@@ -3868,7 +3881,7 @@ def run(engine):
                     layout = _native_layout(chars, pl_page.lines + _thin_rules(pl_page) + _dark_boxes(pl_page), assets, width, height,
                                             index + 1, annotations[index], previous_note, repeated_margins,
                                             narration_only=narration_only, typst_text=typst_text,
-                                            pending_labels=None if narration_only else set(pending_labels),
+                                            pending_labels=None if narration_only else set(+pending_labels),
                                             page_leadings=page_leadings)
                     # Cell rules and row shading are not an illustration either.
                     for asset in [a for a in assets if a not in rasters and (
@@ -3896,7 +3909,7 @@ def run(engine):
                         for block in layout["blocks"]:
                             block["text"] = _print_refs(block["text"])
                         layout["text"] = _print_refs(layout["text"])
-                    pending_labels.update(REF_TOKEN.findall(layout["text"]))
+                    _pend(pending_labels, layout)
                     if layout["warnings"]:
                         if narration_only:
                             raise BookTrError("bad_pdf", f"Cannot confidently locate native footnote references "

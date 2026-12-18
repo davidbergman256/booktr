@@ -172,8 +172,11 @@ def _lines(chars: list[dict], *, ltr_base: bool = False, near: bool = False) -> 
                 and char["bottom"] >= line["top"]
                 and char["top"] <= line["baseline"] - line["size"] * .25
                 # A lone initial several lines tall is a drop cap: text
-                # beside it is body lines, never its superscripts.
-                and not (len(line["chars"]) == 1 and size < line["size"] * .5))
+                # beside it is body lines, never its superscripts. Nor
+                # is a line of text level with a bullet or an icon glyph's
+                # upper half: a superscript rises less than half its base.
+                and not (len(line["chars"]) == 1 and (size < line["size"] * .5 or
+                                                      char["bottom"] < line["baseline"] - line["size"] * .5)))
         ) and not (near and _apart(char, line))]
         if matches:
             line = min(matches, key=lambda line: abs(char["bottom"] - line["baseline"]))
@@ -767,16 +770,36 @@ def _column_lines(chars: list[dict], width: float,
     spanning: list[dict] = []
     columns: list[list[dict]] = [[] for _ in range(len(gutters) + 1)]
     for line in lines:
-        if any(c["text"].strip() and c["x0"] < b and c["x1"] > a for c in line["chars"] for a, b in gutters):
-            spanning.extend(line["chars"])
-            continue
-        for char in line["chars"]:
-            columns[sum((char["x0"] + char["x1"]) / 2 >= m for m in middles)].append(char)
+        # A box set across two of three columns shares its baselines with
+        # the third column's prose: a clear strip over a gutter divides them.
+        glyphs = sorted((c for c in line["chars"] if c["text"].strip()), key=lambda c: c["x0"])
+        cuts = [b["x0"] for a, b in zip(glyphs, glyphs[1:]) if any(
+            a["x1"] <= g0 and b["x0"] >= g1 and b["x0"] - a["x1"] >= line["size"] for g0, g1 in gutters)]
+        for start, end in zip([float("-inf"), *cuts], [*cuts, float("inf")]):
+            part = [c for c in line["chars"] if start <= c["x0"] < end] if cuts else line["chars"]
+            if any(c["text"].strip() and c["x0"] < b and c["x1"] > a for c in part for a, b in gutters):
+                spanning.extend(part)
+                continue
+            for char in part:
+                columns[sum((char["x0"] + char["x1"]) / 2 >= m for m in middles)].append(char)
     ordered = []
     for column, group in ((None, spanning), *enumerate(columns)):
         for line in _lines(group):
             line["column"] = column
             ordered.append(line)
+    for line in ordered:
+        glyphs = [c for c in line["chars"] if c["text"].strip()]
+        if line["column"] is None and glyphs and not all(any(c["x0"] < b and c["x1"] > a for c in glyphs)
+                                                         for a, b in gutters):
+            # Set across some of the columns only (a worksheet box over two
+            # of three) it divides no band of the column beside it: it is
+            # read in the first column it covers, or at the foot of the last
+            # one when no text of the first goes on below it.
+            first, last = (sum((c["x0"] + c["x1"]) / 2 >= m for m in middles)
+                           for c in (min(glyphs, key=lambda c: c["x0"]), max(glyphs, key=lambda c: c["x1"])))
+            below = any(other["column"] == first and other["top"] > line["top"]
+                        and sum(c["text"].isalnum() for c in other["chars"]) > 3 for other in ordered)
+            line["column"] = first if below else last
     tops = sorted(line["top"] for line in ordered if line["column"] is None)
 
     def order(line):
@@ -1015,7 +1038,12 @@ def _line_text(line: dict, labels: dict[str, str] | None = None, refs=False) -> 
                 previous = chars[j - 1]
                 i = j
                 continue
-            if refs and previous and not previous["text"].isspace() and REF_TOKEN.fullmatch(f"[[REF:{label}]]"):
+            if (refs and previous and not previous["text"].isspace() and REF_TOKEN.fullmatch(f"[[REF:{label}]]")
+                    # Set smaller than the word it follows (not merely above a
+                    # bullet or icon glyph's baseline); a raised numerator
+                    # ("48¹/2 cents") is a fraction.
+                    and char["size"] < previous["size"] * .85
+                    and not (j < len(chars) and chars[j]["text"] in "/\u2044")):
                 # Raised after a word with no note on this page: an endnote
                 # reference, or a dangling one printed back as it was.
                 if (not line.get("logical")
@@ -1229,6 +1257,17 @@ def _raised_runs(line: dict) -> list[tuple[int, str]]:
         runs.append((index, "".join(char["text"] for char in chars[index:end])))
         index = end
     return runs
+
+
+def _plain_mark(label: str) -> str:
+    """A symbol note label printed on the baseline right after the word it marks ("income*")."""
+    return r"(?<=[^\s*†‡§‖¶])" + re.escape(label) + r"(?![*†‡§‖¶])"
+
+
+def _glued_mark(before: dict, mark: dict) -> bool:
+    """A raised glyph set smaller right after the glyph it marks (a note reference)."""
+    return (not before["text"].isspace() and mark["size"] < before["size"] * .85
+            and mark["x0"] - before["x1"] < before["size"] * .25)
 
 
 def _original_note_start(line: dict, definition: dict | None, raised_labels: set[str]) -> tuple[str, str] | None:
@@ -2853,8 +2892,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 note_lines.add(n)
                 active_continuation = None
             elif (current and in_region and abs(line["size"] - current["font_size"]) < 2 and not is_folio(text)
-                  # Prose of the body's size does not go on a note set smaller.
-                  and not (current["font_size"] < body_size * .92 and line["size"] >= body_size * .97)):
+                  # Prose of the body's size does not go on a note set smaller,
+                  # nor does the next column's prose beside a table note.
+                  and not (current["font_size"] < body_size * .92 and line["size"] >= body_size * .97)
+                  and line["x0"] < lines[spans[-1][0]]["x1"] and line["x1"] > lines[spans[-1][0]]["x0"]):
                 current["text"] = _join_lines([current["text"], text], typst_text=typst_text)
                 spans[-1][1] = n
                 note_lines.add(n)
@@ -2881,6 +2922,58 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
             separator_of[column] = own_separator_of[column]
             confirmed_of[column] = own_confirmed_of[column]
             continuation_of[column] = False
+    plain_marked = []  # symbol notes cited by a baseline "*" glued to a word
+    if not narration_only:
+        # A note nothing on the page cites, by a raised marker or a label
+        # glued to a word ("reference1.", "income*"), is printed text under a
+        # box or table rule: worksheet lines ("1. Enter ... 1."), table rows.
+        # It stays where it stands in the body; no vision call can anchor it.
+        # A raised run may cite several notes ("Genkin6,9": affiliation 6, note 9).
+        line_marks = [{part for start, label in _raised_runs(line)
+                       if start and _glued_mark(line["chars"][start - 1], line["chars"][start])
+                       for part in re.split(r"[,;]", label) if part}
+                      for line in lines]
+        line_texts = [re.sub(r"\(cid:\d+\)", " ", _line_text(line)) for line in lines]
+        counts = Counter(note["label"] for note in footnotes)
+        # Labels a link annotation may cite (see the marker links below).
+        linked_labels = {str(a.get("note_label") or a.get("contents") or "").strip().removeprefix("Footnote ")
+                         for a in annotations or [] if not a.get("uri") and not a.get("footnote_id")}
+        note_of = {n: note["id"] for note, (first, last) in zip(footnotes, spans)
+                   for n in range(first, last + 1) if n in note_lines}
+        bogus = set()
+        for note in footnotes:
+            label = note["label"]
+            if (label in (pending_labels or ()) or label in linked_labels
+                    or any(note_of.get(n) == note["id"] for n in definitions)):
+                continue
+            others = [n for n in range(len(lines)) if note_of.get(n) != note["id"]]
+            if any(label in line_marks[n] for n in others):
+                continue
+            symbol = not label[0].isalnum()
+            glued = re.compile(_plain_mark(label) if symbol else r"(?:(?<=[^\W\d_])|(?<=[^\W\d_][.,;:!?)\]”’\"]))"
+                               + re.escape(label) + r"(?!\w)")
+            if not any(glued.search(line_texts[n]) for n in others):
+                bogus.add(note["id"])
+            elif symbol:
+                # An asterisk set on the baseline after the word it marks: the
+                # page's one note so labelled is cited there. A note closed by
+                # a rule under it, or one of several so labelled (one under
+                # each table), is a table's note printed inside its box.
+                own = [lines[n] for n in note_of if note_of[n] == note["id"]]
+                bottom = max(line["bottom"] for line in own)
+                boxed = any(0 <= y - bottom <= 2 * note["font_size"] and x0 < max(line["x1"] for line in own)
+                            and x1 > min(line["x0"] for line in own) for y, x0, x1, _ in rules)
+                if counts[label] == 1 and not boxed:
+                    plain_marked.append(note)
+                else:
+                    bogus.add(note["id"])
+        if bogus:
+            linked = {annotation["footnote_id"] for annotation in definitions.values()}
+            footnotes = [note for note in footnotes if note["id"] not in bogus]
+            note_lines -= {n for n, ident in note_of.items() if ident in bogus}
+            for k, note in enumerate(footnotes):
+                if note["id"] not in linked:
+                    note["id"] = footnote_id(page, note_offset + k + 1)
     # A bare printed number cannot disambiguate two restarted sequences.
     counts = Counter(note["label"] for note in footnotes)
     labels = {note["label"]: note["id"] for note in footnotes if counts[note["label"]] == 1}
@@ -3178,6 +3271,11 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         warnings_aside = aside["warnings"]
     else:
         warnings_aside = []
+    for note in plain_marked:
+        # The first asterisk glued to a word cites it; later ones stay printed.
+        block = next((b for b in blocks if re.search(_plain_mark(note["label"]), b["text"])), None)
+        if block is not None:
+            block["text"] = re.sub(_plain_mark(note["label"]), f"[[FN:{note['id']}]]", block["text"], count=1)
     text = "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
     anchored = set(note_tokens(text))
     semantic_definitions = {annotation["footnote_id"] for annotation in annotations or [] if annotation.get("footnote_id")}
