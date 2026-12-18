@@ -701,3 +701,20 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
   - _true_box skips fontsize <= 0.
   - document._even_word_fitted_sizes: when at least half of a page's multi-word lines are scattered word-fitted lines, those lines are measured at the page's median word size. A line counts as scattered with at least 4 words, at least 3 distinct sizes, max/min of at least 1.25, and a size change at 40% or more of word boundaries. A line whose own median is at least 1.24x the page median stays a heading.
 - Batch validated tip ee2e3de: pytest 685 passed/24 skipped, smoke OK, O05/OA01/OA02 cases OK, gate 98/98 (--tag integ).
+
+## OB02-pdfjs-xfa-forms — f315c4dcd5c01b7fb618830fb39e9a865184e5f3
+- Root cause: src/booktr/engine/ingest.py:_xfa_shell recognised only the "eventually replaced by the proper contents" stand-in wording, and returned False for templates with fewer than 15 words before checking /NeedsRendering. As a result, LiveCycle Designer 11 dynamic XFA shells were missed: issue14130 and xfa_issue14315 ("requires Adobe Reader 8 or higher ... pdf_forms_configure") and xfa_issue22023 ("This document requires an XFA-capable viewer"). Their notice was translated and reported as a finished book.
+- Files: src/booktr/engine/ingest.py
+- Behaviour change: added _XFA_NOTICE (Adobe's stock viewer notices) and _XFA_NOTICE_WORDS=60. A page now counts as a dynamic-XFA shell, before the 15-template-word exit, when all three hold: it shows 1-60 distinct words of 4+ letters; it is FORMTYPE_XFA_FULL or matches the notice; at most half of the template's words are shown. It is refused with the permanent Czech BookTrError 'xfa_form'. Integrated with the earlier text-only template-word extraction, which skips image and base64 exData (I resolved a conflict in the draw/caption loop by keeping HEAD's loop and adding the new short-notice check after it).
+
+## OB03-pypdf-resources-forms — 7e1920994c297128d9009635597126352c77688a (cherry-pick of 1a49b64)
+- Root cause: (1) ingest._diagram_labels was all-or-nothing (`not all(map(label, inside))`). A single non-label run inside a figure gave every label back to the prose: a UML diagram title at 12.1-13.2 pt, a 7-word code-list entry at 4.4 pt, or Figure 1's 16 pt words. So diagrams printed once as pictures and again as label salad. _table_grid was not involved. (2) document.without_running_margins keeps a margin line only if its size is at most body_size*1.1. On diagram pages body_size was the 4.4-6.3 pt label size, so the 10 pt running header and footer were printed as headings.
+- Files: src/booktr/engine/ingest.py
+- Behaviour:
+  - _text_runs records each run's direction (quarter).
+  - _diagram_labels lets a figure also own short titles (at most 6 words, at most 18 pt scaled, not a caption) and long label-sized entries (at most 12 words, at most 12 pt scaled, no ending .!?, not a caption) when labels make up at least 3/4 of the runs.
+  - With sideways text present, short titles are accepted whatever their share, as long as at least one real label is present.
+  - Prose, captions and display type above 18 pt still keep the figure's text as text. The other gates (at least 3 runs, side by side, at most 35% ink) are unchanged. The absorb size limit comes from labels only.
+  - In the native path, when diagram labels were removed, without_running_margins runs again on the remaining chars.
+  - EXTRACTION_VERSION stays 11; only its comment is extended.
+- Validated tip 7e1920994c297128d9009635597126352c77688a: pytest 685 passed/24 skipped, smoke OK, OB03 case OK (19 output pages instead of 29), gate 102/102 (--tag integ).

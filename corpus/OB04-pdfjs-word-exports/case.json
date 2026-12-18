@@ -1,0 +1,1 @@
+{"pdf": "pdkids.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300, "source_url": "https://raw.githubusercontent.com/mozilla/pdf.js/master/test/pdfs/pdkids.pdf", "sha256": "c4ea5ccc138bb58109aba4ec33c7841bf9bda637b20cec932904cbee700845b5"}

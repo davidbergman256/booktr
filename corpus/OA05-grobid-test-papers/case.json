@@ -1,0 +1,6 @@
+{"pdf": "MullenJSSv18i03.pdf",
+ "harness_args": ["--mock", "pseudo"],
+ "slow": false, "timeout": 300,
+ "source_url": "https://raw.githubusercontent.com/kermitt2/grobid/master/grobid-core/src/test/resources/test/MullenJSSv18i03.pdf",
+ "sha256": "a1491dbb213d53ceb83436c1314b9b5ee5a484a988a70e987339e953dba7fc4a",
+ "note": "Mullen & van Stokkum, 'TIMP: An R Package for Modeling Multi-way Spectroscopic Measurements', JSS 18(3) 2007; 46-page born-digital pdfeTeX paper used by GROBID's TestFullTextParser. R code listings with '+ ' continuation lines, 16 raster R plots (several drawn with a 90-degree matrix; Figure 1 is an image inside a Form XObject beside a wrapfig paragraph), alternating running headers, CM math with /Differences encodings (epsilon1, parenleftbigg). The app sends 6 digital pages to OCR because R plots with axis labels count as scanned prose (dropping those figures), prints Figure 1 sideways, weaves Figure 1's side caption into the paragraph, keeps 27 running headers inside sentences, promotes plot labels ('time', 'wavenumber', '1') to chapter headings, leaks '(cid:15/18/19)', and is finally refused at typeset ('Rendered PDF text differs') because paragraphs '+ ))' reach Typst unescaped and print as '1. ))'. check.py re-runs with local_run.py (note tokens kept) when the stock pseudo mock stops at 'footnote markers changed'."}
