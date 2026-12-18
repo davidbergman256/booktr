@@ -9,7 +9,8 @@ while true; do
   # never commit files over 20 MB
   git diff --cached --name-only -z | while IFS= read -r -d '' f; do
     [ -f "$f" ] && [ "$(stat -c %s "$f")" -gt 20000000 ] && git reset -q -- "$f" && echo "skip big $f"; done
-  git diff --cached --quiet || git commit -q -m "Corpus and ledger snapshot $(date -u +%FT%TZ)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+  git diff --cached --quiet || git commit -q -m "Corpus and ledger snapshot $(date -u +%FT%TZ)" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01JSbkCKCpwSceHUJBi3aSaP"
   push -u origin claude/pdf-hardening-tools
   TIP=$(cat "$H/integ-validated-tip" 2>/dev/null)
   [ -n "$TIP" ] && push origin "$TIP:refs/heads/claude/pdf-hardening"
