@@ -427,7 +427,7 @@ def _true_box(char, font, fontsize: float, scaling: float, rise: float, cid: int
     CIDFont and the glyph's extent at mid-height instead.
     """
     a, b, c, d, e, _ = char.matrix
-    if b or a <= 0 or d <= 0 or scaling <= 0 or font.is_vertical():
+    if b or a <= 0 or d <= 0 or fontsize <= 0 or scaling <= 0 or font.is_vertical():
         return
     width = getattr(font, "_booktr_widths", None)
     advance = width(cid) if width is not None else None
@@ -436,6 +436,21 @@ def _true_box(char, font, fontsize: float, scaling: float, rise: float, cid: int
     extent = char.adv if advance is None else advance * .001 * fontsize * scaling
     x0 = e + c * (font.get_descent() * fontsize + rise + fontsize / 2)
     char.set_bbox((x0, char.y0, x0 + a * extent, char.y1))
+
+
+def _signed_size(char, fontsize: float) -> None:
+    """Fold a negative font size into the glyph's matrix and advance.
+
+    A negative size (-15 Tf) turns the glyph half round. pdfminer keeps the
+    sign out of the char matrix but in its advance, so the matrix of text an
+    OCR layer sets upright with -Tf on a /Rotate 180 scan reads upside down,
+    and upright text drawn so reads as vertical writing. The box is
+    unchanged.
+    """
+    if fontsize < 0:
+        a, b, c, d, e, f = char.matrix
+        char.matrix = (-a, -b, -c, -d, e, f)
+        char.adv = -char.adv
 
 
 def _visible_layout(pl_page, states: dict[int, bool] | None):
@@ -518,6 +533,7 @@ def _visible_layout(pl_page, states: dict[int, bool] | None):
                 for obj in self.cur_item._objs[before:]:
                     if isinstance(obj, LTChar):
                         _true_box(obj, args[1], args[2], args[3], args[4], args[5])
+                        _signed_size(obj, args[2])
             self._keep_visible(before)
             self.painted.extend(obj for obj in self.cur_item._objs[before:] if isinstance(obj, LTChar))
             return advance

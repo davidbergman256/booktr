@@ -2400,6 +2400,51 @@ def spread_gutter(chars: list[dict], width: float, height: float) -> float | Non
     return gutter
 
 
+def _word_sizes(line: dict) -> list[float]:
+    """The type size of each word of a line (its most common glyph size)."""
+    words: list[list[float]] = [[]]
+    previous = None
+    for char in line["chars"]:
+        text = char.get("text", "")
+        if not text.strip():
+            words.append([])
+        else:
+            size = float(char["size"])
+            if previous is not None and char["x0"] - previous["x1"] > max(size, float(previous["size"])) * .2:
+                words.append([])
+            words[-1].append(round(size, 1))
+        previous = char if text.strip() else None
+    return [Counter(word).most_common(1)[0][0] for word in words if word]
+
+
+def _even_word_fitted_sizes(lines: list[dict]) -> None:
+    """Measure the lines of an OCR text layer fitted word by word by their usual size.
+
+    Some OCR tools set every recognised word at the size that fits its box
+    on the scan, so one line of prose holds words of 7 to 14 pt. Measured by
+    its largest glyph, each such line read as a heading and the smaller
+    words as raised note markers. On a page where most lines of several
+    words are drawn so, a scattered line takes the page's usual word size,
+    unless most of its own words are set clearly larger (a heading).
+    """
+    scattered = []
+    wordy = 0
+    for line in lines:
+        sizes = _word_sizes(line)
+        if len(sizes) < 4:
+            continue
+        wordy += 1
+        changes = sum(a != b for a, b in zip(sizes, sizes[1:]))
+        if len(set(sizes)) >= 3 and max(sizes) >= min(sizes) * 1.25 and changes * 5 >= (len(sizes) - 1) * 2:
+            scattered.append((line, sizes))
+    if not scattered or len(scattered) * 2 < wordy:
+        return
+    usual = statistics.median(size for _, sizes in scattered for size in sizes)
+    for line, sizes in scattered:
+        own = statistics.median(sizes)
+        line["size"] = own if own >= usual * 1.24 else usual
+
+
 def _prose_size(lines: list[dict], sizes: Counter) -> float:
     """The page's body type size, robust to heading-dense pages.
 
@@ -2641,6 +2686,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         return {"blocks": [], "footnotes": [], "text": "", "warnings": []}
     body_size = sizes.most_common(1)[0][0]
     lines, gutters = _column_lines(chars, width, body_size)
+    _even_word_fitted_sizes(lines)
     # A pull quote or margin note beside the body is read on its own.
     aside_chars = [c for line in lines if line.get("aside") for c in line["chars"]]
     lines = [line for line in lines if not line.get("aside")]
