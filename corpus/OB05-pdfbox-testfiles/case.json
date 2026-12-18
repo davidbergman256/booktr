@@ -1,0 +1,1 @@
+{"pdf": "PDFBOX-3044-010197-p5-ligatures.pdf", "harness_args": ["--mock", "pseudo"], "slow": false, "timeout": 300, "source_url": "https://raw.githubusercontent.com/apache/pdfbox/trunk/pdfbox/src/test/resources/input/PDFBOX-3044-010197-p5-ligatures.pdf", "sha256": "79f6d8bf755e3d39409f50b62b7de3b0e3592ba2b6904fd60e06e340554cc7b5"}

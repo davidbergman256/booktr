@@ -70,9 +70,11 @@ for needle in ("Publicš domainš", "Buriedš Moonš", "Grannyš"):
         failures.append(f"first source page content missing from start of output: {needle!r}")
 
 # 4. illustrations
+# Source: 10 illustrations on pages 1-54 plus the honeybee on page 55 (11 in all). Up to ~12
+# dingbat ornament lines may legitimately be kept as pictures (point 6), so allow up to 24.
 images = sum(p.get("images", 0) for p in out_pages)
-if not 10 <= images <= 11:
-    failures.append(f"output has {images} image placements, source has 10 illustrations")
+if not 10 <= images <= 24:
+    failures.append(f"output has {images} image placements, source has 10-11 illustrations")
 
 # 5. paragraphs torn at wrapped lines
 # Bylines ("by Edmund Dulac") and the file-name title page legitimately start lowercase.
@@ -94,6 +96,12 @@ except Exception as exc:  # noqa: BLE001
 bad = [t for _, t, _ in toc if any(o.lower() in t.lower().replace("'", "").replace("š", "") for o in ORNAMENTS)]
 if bad:
     failures.append(f"dingbat ornaments turned into chapter headings/TOC entries: {bad[:6]}")
+# Ornaments must not be sent to translation either (the pseudo mock marks translated words
+# with "š"); keeping them as untranslated text in their dingbat font, or as pictures, is fine.
+translated_orn = sorted({t for t in re.findall(r"[A-Za-z';]+š", out_text)
+                         if any(o.lower() in t.lower().replace("'", "") for o in ORNAMENTS)})
+if translated_orn:
+    failures.append(f"dingbat ornaments extracted as text and translated: {translated_orn[:6]}")
 
 if failures:
     for f in failures:

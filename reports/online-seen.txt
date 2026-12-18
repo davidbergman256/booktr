@@ -314,3 +314,12 @@ https://raw.githubusercontent.com/apache/pdfbox/trunk/pdfbox/src/test/resources/
 https://raw.githubusercontent.com/apache/pdfbox/trunk/pdfbox/src/test/resources/org/apache/pdfbox/text/BidiSample.pdf
 https://raw.githubusercontent.com/apache/pdfbox/trunk/pdfbox/src/test/resources/org/apache/pdfbox/pdmodel/with_outline.pdf
 https://raw.githubusercontent.com/apache/pdfbox/trunk/pdfbox/src/test/resources/org/apache/pdfbox/pdmodel/font/F001u_3_7j.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/05-10.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/15-11.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/03-10.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/19-06.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/02-05.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/11-06.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/22-05.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/contents/articles/10-04.pdf
+https://raw.githubusercontent.com/angea/pocorgtfo/master/README.md

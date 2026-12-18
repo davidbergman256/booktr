@@ -718,3 +718,30 @@ Integrator appends one entry per merged fix: loop id, commit, root cause, files.
   - In the native path, when diagram labels were removed, without_running_margins runs again on the remaining chars.
   - EXTRACTION_VERSION stays 11; only its comment is extended.
 - Validated tip 7e1920994c297128d9009635597126352c77688a: pytest 685 passed/24 skipped, smoke OK, OB03 case OK (19 output pages instead of 29), gate 102/102 (--tag integ).
+
+## O10-corkami-adversarial — 84ae494 (cherry-pick of 58280cd) — merged, case NOT marked FIXED
+- Root cause: the paragraph builder in extract_layout (document.py) ran `boundary = previous["x1"] < inset[2] - 1` even when `previous` was None. On Meltdown p18 the 5 pt hexdump at the top of both columns is body text detected as an inset block, so the page's first line raised TypeError, and the paper was refused as BookTrError 'unknown'. The footnote misreading reported by the hunter was already fixed by O05/O06.
+- Files: src/booktr/engine/document.py
+- Behaviour: `boundary = previous is not None and previous["x1"] < inset[2] - 1`. A page's first line starts a block.
+- Case status on tip: no crash, no OCR_ANCHORS, exactly the 3 real notes. check.py still fails on "Listing 2 line 2/6 missing from body". The cause is OB03's 7e19209 (_diagram_labels long label-sized entries): the framed 5 pt p8 listing is owned by its vector figure and printed only as a picture, img-p0008-001, which shows all 7 code lines intact. The same failure happens with this commit alone on 7e19209. The oracle predates 7e19209, so the case needs a decision: either accept a listing kept as its own picture, or narrow 7e19209 for code listings. FIXED is not set.
+
+## OB01-govinfo-federal-register — 6a673ba (cherry-pick of 2cda7b7, amended at integration)
+- Root cause: in extract_layout, a box or table rule low in a column counted as a confirmed note separator, and small type in the lower part of a page could start notes. So worksheet items, tax-table rows and boxed table '*' notes became footnotes that nothing cites, which led to OCR_ANCHORS and then bad_pdf. Related defects: _column_lines interleaved a two-of-three-column box with the third column. _lines let bullet or icon glyphs take body lines as superscripts. _line_text produced junk [[REF:]] tokens from fake raised runs and from fraction numerators. ingest kept pending endnote labels in a set that was never used up.
+- Files: src/booktr/engine/document.py, src/booktr/engine/ingest.py
+- Behaviour:
+  - A note that no body line cites goes back into the body. A citation is a raised marker glued to the glyph it marks, or a label glued to a word. Notes with pending endnote labels, link-annotation labels or linked definitions are kept.
+  - A lone baseline-'*' symbol note with no rule closing it is anchored without vision.
+  - Kept notes are renumbered.
+  - Notes do not continue into another column.
+  - Partial-width lines are cut at a clear gutter strip.
+  - Bullet and icon glyphs no longer absorb level text.
+  - [[REF:]] needs a smaller raised run that is not followed by '/'.
+  - ingest counts pending endnote markers in a Counter.
+  - Integration amendment: the citation check splits a raised run on ',' and ';'. Without the split, "Genkin6,9" did not cite note 9, so Meltdown's real footnote 9 was demoted into the middle of a p1 paragraph (O10 case regression).
+- Validated tip 6a673ba: pytest 685 passed/24 skipped, smoke OK, OB01 case OK, gate 103/103 (--tag integ). O10 case fails only on the 7e19209 listing-as-picture issue above.
+
+## OA03-pdfbox-text-extraction — 2822ba1cb874d49f6a74aaaf3c7bbbf74a364aef (cherry-picked from 86357fb, loop/OA03-pdfbox-text-extraction-i1)
+- Root cause: document.vertical_writing() classified tategaki per glyph, so upright glyphs with a negative advance counted as vertical CJK. Word-on-Windows text in Arial Unicode MS (Identity-V) gives every glyph adv<0 and an em-wide box centred on its origin, but the glyphs sit along ordinary horizontal lines. All 730 glyphs went to _vertical_blocks, which produced letter salad reported as success. The overlapping em-wide boxes also made without_overprints drop repeated letters ('wil', 'acordance'), and turned vertical presentation-form parentheses (U+FE35/FE36) came out as a separate paragraph ('110(5)' read as '1105').
+- Files: src/booktr/engine/document.py, src/booktr/engine/ingest.py
+- Behaviour change: new document.with_line_boxes(chars) splits the vertical-font glyphs into chains of line steps and column steps. Chains that are really horizontal get copies with horizontal boxes from origin to origin, standing on the baseline, a positive advance, and presentation forms mapped back to '(' and ')'. extract_oriented_layout now runs without_reflections(with_line_boxes(chars)). ingest._text_runs uses the corrected geometry but keys on the original chars for its id-based drop set. Real tategaki columns, including tate-chu-yoko, stay vertical.
+- Integration validation: pytest 685 passed / 24 skipped; smoke_e2e OK; --only OA03 OK; gate 104 ran, 0 failed.
