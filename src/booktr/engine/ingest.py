@@ -34,7 +34,8 @@ log = logging.getLogger("booktr.ingest")
 #   invisible, undecodable or mis-encoded, pictures of print on native pages
 #   and lettering converted to outlines (also under a live print header,
 #   footer or folio, and per page beside a native notice page or note); MRC
-#   stencil layers belong to the scan; huge pages render within a pixel budget.
+#   stencil layers belong to the scan; huge pages render within a pixel budget;
+#   scans fed sideways or upside down are turned upright for OCR.
 # - native text: only what a viewer shows (layers, clips, covers, whiteout,
 #   watermarks, echoes, reflections), read in order (columns, two-up sheets,
 #   parallel texts, RTL, CJK, backwards lines), decoded (ActualText, symbol,
@@ -854,6 +855,145 @@ def _bounded_png(path: Path) -> bytes:
         picture.resize(size, Image.Resampling.LANCZOS).save(buf, format="PNG")
     path.write_bytes(buf.getvalue())
     return buf.getvalue()
+
+
+def _line_profile(ink, strips: int) -> tuple[int, float, float, float]:
+    """Lines of print across ``strips`` vertical strips of a 255-is-ink mask.
+
+    Returns their count and the ink above, below and inside their densest
+    band (the x-height of Latin print)."""
+    from PIL import Image
+
+    width, height = ink.size
+    count, above, below, cores = 0, 0.0, 0.0, 0.0
+    for n in range(strips):
+        strip = ink.crop((width * n // strips, 0, max(width * (n + 1) // strips, width * n // strips + 1), height))
+        profile = [value / 255 for value in strip.resize((1, height), Image.Resampling.BOX).tobytes()]
+        row = 0
+        while row < height:
+            if profile[row] <= .02:
+                row += 1
+                continue
+            start = row
+            while row < height and profile[row] > .02:
+                row += 1
+            run = profile[start:row]
+            peak = max(run)
+            if not 4 <= len(run) <= height * .05 or peak < .08:
+                continue  # a speck, a rule or a picture, not a line of print
+            core = [k for k, value in enumerate(run) if value >= peak / 2]
+            count += 1
+            above += sum(run[:core[0]])
+            below += sum(run[core[-1] + 1:])
+            cores += sum(run[core[0]:core[-1] + 1])
+    return count, above, below, cores
+
+
+def _upright(ink) -> str | None:
+    """'up' or 'down' when the mask's horizontal lines read as upright or
+    upside-down Latin print, None when unsure.
+
+    Two independent signs must agree: ascenders outweigh descenders within a
+    thin zone around a dense x-height band (Latin and Greek print; Cyrillic,
+    Hebrew, Arabic and all-capital lines fall outside these bounds), and no
+    more lines end flush at the right than start flush at the left (short
+    last lines and ragged right edges)."""
+    count, above, below, core = _line_profile(ink, 6)
+    if count < 12 or not .04 * core <= max(above, below) <= .3 * core:
+        return None
+    flush = []
+    box = ink.getbbox()
+    for left, right in ((box[0], box[0] + (box[2] - box[0]) // 10), (box[2] - (box[2] - box[0]) // 10, box[2])):
+        flush.append(_line_profile(ink.crop((left, 0, max(right, left + 1), ink.height)), 1)[0])
+    starts, ends = flush
+    ratio = (above + .01) / (below + .01)
+    if 1.6 <= ratio <= 10 and ends <= starts * 1.1 + 1:
+        return "up"
+    if .1 <= ratio <= 1 / 1.6 and starts * 1.1 + 1 < ends:
+        return "down"
+    return None
+
+
+def _page_turn(picture) -> int:
+    """Counter-clockwise quarter turn (0, 90, 180 or 270) that shows a page
+    image's print upright: scanners and phone apps store pages fed sideways or
+    upside down as they were fed. A vision model misreads turned print and
+    boxes text and figures in the turned frame. 0 unless the print says so
+    clearly (pictures, sparse pages and vertical CJK writing stay as stored)."""
+    from PIL import Image
+
+    gray = picture.convert("L")
+    gray.thumbnail((1600, 1600), Image.Resampling.BOX)
+    histogram = gray.histogram()
+    total, seen, levels = sum(histogram), 0, {}
+    for value, count in enumerate(histogram):
+        seen += count
+        for share in (.005, .5):
+            if share not in levels and seen >= total * share:
+                levels[share] = value
+    if levels[.5] - levels[.005] < 64:
+        return 0  # no print on paper
+    threshold = (levels[.5] + levels[.005]) / 2
+    ink = gray.point(lambda value: 255 if value <= threshold else 0)
+    across = ink.transpose(Image.Transpose.ROTATE_90)
+
+    def spread(mask) -> float:
+        """Variance of the row profiles: high where lines of print run across."""
+        width, height = mask.size
+        total = 0.0
+        for n in range(4):
+            strip = mask.crop((width * n // 4, 0, max(width * (n + 1) // 4, width * n // 4 + 1), height))
+            profile = [value / 255 for value in strip.resize((1, height), Image.Resampling.BOX).tobytes()]
+            mean = sum(profile) / height
+            total += sum((value - mean) ** 2 for value in profile) / height
+        return total
+
+    rows, columns = spread(ink), spread(across)
+    if rows >= 1.5 * columns:
+        return 180 if _upright(ink) == "down" else 0
+    if columns >= 1.5 * rows:
+        # Lines run down the page; true vertical writing has no Latin zones.
+        return {"up": 90, "down": 270}.get(_upright(across), 0)
+    return 0
+
+
+def _turn_upright(metadata: dict, directory: Path) -> None:
+    """Turn a scanned page's OCR image upright, with its pictures and frame.
+
+    The OCR boxes, figure crops and reading order then all use the upright
+    page; metadata["ocr_turn"] records the counter-clockwise turn."""
+    from PIL import Image
+
+    path = directory / metadata["ocr_image"]
+    with Image.open(path) as picture:
+        turn = _page_turn(picture)
+        transpose = {90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180,
+                     270: Image.Transpose.ROTATE_270}.get(turn)
+        upright = picture.transpose(transpose) if transpose else None
+    if upright is None:
+        return
+    # Written once the source file is closed (Windows locks open files).
+    upright.save(path, "PNG")
+    width, height = metadata["width"], metadata["height"]
+
+    def turned(box):
+        x0, y0, x1, y1 = box
+        if turn == 90:
+            return [y0, width - x1, y1, width - x0]
+        if turn == 180:
+            return [width - x1, height - y1, width - x0, height - y0]
+        return [height - y1, x0, height - y0, x1]
+
+    for asset in metadata["images"]:
+        asset["bbox"] = turned(asset["bbox"])
+        if asset.get("role") != "scan_background":
+            with Image.open(directory / asset["path"]) as picture:
+                art = picture.transpose(transpose)
+            art.save(directory / asset["path"], "JPEG" if asset["path"].endswith(".jpg") else "PNG",
+                     **({"quality": 95} if asset["path"].endswith(".jpg") else {}))
+    if turn != 180:
+        metadata["width"], metadata["height"] = height, width
+    metadata["ocr_turn"] = turn
 
 
 _OBJECT_HEADER = re.compile(rb"\s*(\d+)\s+\d+\s+obj\b")
@@ -3632,6 +3772,7 @@ def run(engine):
                             (job.dir / cover_path).write_bytes(_render_png(page))
                             metadata["cover"] = {"id": "cover", "path": cover_path, "source_page": 1}
                         metadata["ocr_image"] = metadata["cover"]["path"]
+                        _turn_upright(metadata, job.dir)
                         cover_candidate = (key, metadata)
                         items.append((key, metadata))
                         pl_page.close()
@@ -3738,6 +3879,7 @@ def run(engine):
                     else:
                         metadata["ocr_image"] = f"ocr-pages/{key}.png"
                         (job.dir / metadata["ocr_image"]).write_bytes(_render_png(page))
+                    _turn_upright(metadata, job.dir)
                     items.append((key, metadata))
             finally:
                 page.close()
