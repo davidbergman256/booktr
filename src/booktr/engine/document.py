@@ -2677,6 +2677,10 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
     raised_labels |= set(pending_labels or ())
     separator_of: dict = {}
     continuation_of: dict = {}
+    # A rule some note text hangs from (a linked note, a note start or a
+    # continuation right under it), not just any short rule low on the page
+    # (the rule between two documents of a gazette above the next heading).
+    confirmed_of: dict = {}
     for column in sorted({line.get("column") for line in lines}, key=lambda c: -1 if c is None else c):
         members = [n for n, line in enumerate(lines) if line.get("column") == column]
         member_set = set(members)
@@ -2685,11 +2689,13 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         candidates = [y for y in column_separators if y < first_definition and first_definition - y < 35]
         separator = max(candidates) if candidates else min((y for y in column_separators if y > height * .45),
                                                            default=height)
+        confirmed = bool(candidates)
         if not member_set.intersection(definitions):
             for y in sorted(column_separators):
                 following = next((lines[n] for n in members if lines[n]["top"] > y), None)
                 if following and following["top"] - y < 25 and _original_note_start(following, None, raised_labels):
                     separator = y
+                    confirmed = True
                     break
         continuation_region = False
         unfinished = previous_note is not None and not re.search(
@@ -2717,6 +2723,7 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
                 break
         separator_of[column] = separator
         continuation_of[column] = continuation_region
+        confirmed_of[column] = confirmed or continuation_region
     body_chars = [c for line in lines if line["bottom"] < separator_of[line.get("column")] for c in line["chars"]]
     if body_chars:
         body_size = _prose_size([line for line in lines if line["bottom"] < separator_of[line.get("column")]],
@@ -2734,11 +2741,22 @@ def extract_layout(chars: list[dict], width: float, height: float, page: int,
         continuation_region = continuation_of[line.get("column")]
         small = line["size"] < body_size * .92
         in_region = line["top"] > height * .58 or line["top"] > separator
+        # Body-size type below a rule starts notes only under a note rule.
         match = (_original_note_start(line, definitions.get(n), raised_labels)
-                 if n in definitions or (in_region and (small or line["top"] > separator)) else None)
+                 if n in definitions or (in_region and (small or (line["top"] > separator
+                                                                   and confirmed_of[line.get("column")])))
+                 else None)
         if (match and n not in definitions and match[0] not in body_marks
                 and _continues_sentence_above(lines, n, note_lines, separator)):
             match = None  # "48 (1941), 436–452." wrapped from a reference entry
+        elif (match and n not in definitions and current and match[0].isdigit() and current["label"].isdigit()
+              and int(match[0]) <= int(current["label"]) and _continues_sentence_above(lines, n, set(), separator)):
+            # Notes count up: "10 seconds." under note 13's open "... for
+            # more than" wraps that note, it is no second note 10.
+            match = None
+        elif (match and n not in definitions and match[0] in ("§", "¶") and match[0] not in body_marks
+              and match[1][:1].isdigit()):
+            match = None  # "§ 39.13 [Amended]": a section heading, no § note
         if match:
             ident = (definitions[n]["footnote_id"] if n in definitions
                      else footnote_id(page, note_offset + len(footnotes) + 1))
