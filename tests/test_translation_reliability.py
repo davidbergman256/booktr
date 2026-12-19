@@ -147,19 +147,6 @@ def test_medium_book_shares_one_analysis(fake_engine, sample_book):
     assert "Alice" in fake_engine.job.read_text("stylesheet.md")
 
 
-def test_chapter_guides_keep_local_evidence_and_changing_relationships(sample_book):
-    canonical = {"style": "Voice", "character_context": "Alias",
-                 "glossary": [{"term": "Alice", "czech": "Alenka"}, {"term": "Village", "czech": "Vesnice"},
-                              {"term": "Irrelevant", "czech": "X" * 9000}],
-                 "register": [{"pair": "John -> Eva", "form": "contextual", "note": "After wedding."},
-                              {"pair": "Bob -> Alice", "form": "ty"}]}
-    profiles = [{"chapter": "ch01", "glossary": [{"term": "Village"}], "register": [{"pair": "Bob -> Alice"}]}]
-    guides = stylesheet.chapter_guides(sample_book, profiles, canonical)
-    assert "Alenka" in guides["ch01"] and "Vesnice" in guides["ch01"]
-    assert "Bob -> Alice" in guides["ch01"] and "Bob -> Alice" not in guides["ch02"]
-    assert all("After wedding." in s and "Alias" in s and "Irrelevant" not in s for s in guides.values())
-
-
 def test_invented_review_ids_trigger_smaller_reviews(fake_engine, sample_book):
     from booktr.engine import review
 

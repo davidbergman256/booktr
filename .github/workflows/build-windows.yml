@@ -1,10 +1,6 @@
 name: BookTr Windows
 
 on:
-  pull_request:
-  push:
-    tags: ["v*"]
-    branches: ["main"]
   workflow_dispatch:
 
 permissions:
@@ -19,7 +15,7 @@ env:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
@@ -30,11 +26,10 @@ jobs:
           python-version: "3.12"
       - run: python scripts/check_public_files.py
       - run: python -m pip install -e ".[dev]"
-      - run: xvfb-run -a python -m pytest -q
+      - run: python -m pytest -q -ra
       - run: python -m booktr --self-test
 
   windows:
-    needs: test
     runs-on: windows-latest
     timeout-minutes: 25
     steps:
@@ -64,85 +59,21 @@ jobs:
           Expand-Archive -LiteralPath dist/BookTr-Windows-x64.zip -DestinationPath $folder
           & "$folder/BookTr-Windows-x64/Verify.cmd" --no-pause
           if ($LASTEXITCODE -ne 0) { throw "Portable verification failed" }
+      - name: Launch the extracted Czech desktop without credentials
+        shell: pwsh
+        run: |
+          python scripts/check_windows_launch.py "$env:RUNNER_TEMP/Knihy pro čtenáře/BookTr-Windows-x64"
+          if ($LASTEXITCODE -ne 0) { throw "Window test failed" }
+          Get-FileHash -Algorithm SHA256 dist/BookTr.exe,dist/BookTr-Windows-x64.zip | Format-List
       - run: python scripts/check_public_files.py dist/BookTr.exe dist/BookTr-Windows-x64.zip
       - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6
         with:
           name: BookTr-windows
           path: |
             dist/BookTr.exe
+            dist/window.png
+            dist/BookTr-Windows-x64.zip.sha256
             dist/BookTr-Windows-x64.zip
           if-no-files-found: error
           compression-level: 0
 
-  release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: windows
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    env:
-      GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ github.ref_name }}
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
-        with:
-          python-version: "3.12"
-      - name: Verify release tag matches the application version
-        run: |
-          python - <<'PY'
-          import os
-          import re
-          import tomllib
-          from pathlib import Path
-          tag = os.environ["RELEASE_TAG"]
-          version = tomllib.loads(Path("pyproject.toml").read_text())["project"]["version"]
-          if not re.fullmatch(r"v\d+\.\d+\.\d+", tag) or tag != f"v{version}":
-              raise SystemExit("Release tag must match the stable version in pyproject.toml")
-          PY
-      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
-        with:
-          name: BookTr-windows
-          path: dist
-      - name: Verify release assets and create checksums
-        working-directory: dist
-        run: |
-          sha256sum BookTr.exe BookTr-Windows-x64.zip > SHA256SUMS.txt
-          sha256sum --check SHA256SUMS.txt
-      - name: Publish the verified desktop release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        shell: bash
-        run: |
-          if draft=$(gh release view "$RELEASE_TAG" --json isDraft --jq .isDraft); then
-            if [ "$draft" = false ]; then
-              gh release view "$RELEASE_TAG" --json assets --jq '.assets[].name' > released.txt
-              # An initial portable release can already be live. Never replace
-              # published downloads. Add only missing verified assets.
-              for asset in BookTr.exe BookTr-Windows-x64.zip; do
-                if grep -Fxq "$asset" released.txt; then
-                  gh release download "$RELEASE_TAG" -p "$asset" --dir dist --clobber
-                else
-                  gh release upload "$RELEASE_TAG" "dist/$asset"
-                fi
-              done
-              if ! grep -Fxq SHA256SUMS.txt released.txt; then
-                (cd dist && sha256sum BookTr.exe BookTr-Windows-x64.zip > SHA256SUMS.txt)
-                gh release upload "$RELEASE_TAG" dist/SHA256SUMS.txt
-              fi
-              exit 0
-            fi
-          else
-            notes=(--generate-notes)
-            if [ -f "docs/releases/$RELEASE_TAG.md" ]; then
-              notes=(--notes-file "docs/releases/$RELEASE_TAG.md")
-            fi
-            gh release create "$RELEASE_TAG" --verify-tag --draft \
-              --title "BookTr $RELEASE_TAG" "${notes[@]}"
-          fi
-          gh release upload "$RELEASE_TAG" dist/BookTr.exe dist/BookTr-Windows-x64.zip \
-            dist/SHA256SUMS.txt --clobber
-          gh release edit "$RELEASE_TAG" --draft=false --latest

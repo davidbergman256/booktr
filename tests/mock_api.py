@@ -9,7 +9,7 @@ import json
 
 
 class MockApi:
-    ocr_text = "Naskenovaný text.\n\nDruhý odstavec."
+    ocr_text = '{"blocks":[{"text":"Naskenovaný text."},{"text":"Druhý odstavec."}]}'
 
     def __init__(self, review_changes: dict[str, str] | None = None,
                  heading_changes: dict[str, str] | None = None):
@@ -34,30 +34,14 @@ class MockApi:
         if tag == "HEADINGS":
             current = _paragraphs_from(user, "CURRENT CZECH_JSON:")
             return json.dumps({**current, **self.heading_changes}, ensure_ascii=False)
-        if tag == "STYLE_GUIDE":
-            return json.dumps({"style": "Test narrative style.", "character_context": "Alice is a character."})
-        if tag == "STYLE_REDUCE" and "CANONICAL_EVIDENCE_JSON:" in user:
-            evidence = _paragraphs_from(user, "CANONICAL_EVIDENCE_JSON:")
-            return json.dumps({
-                "glossary": [{"term": group["term"], "czech": group["candidates"][0]["czech"],
-                              "note": "Synthetic canonical guidance."} for group in evidence["glossary"]],
-                "register": [{"pair": group["pair"], "form": group["candidates"][0]["form"],
-                              "note": "Synthetic canonical guidance."} for group in evidence["register"]],
-                "style": "Test narrative style.",
-            })
         if tag in ("STYLESHEET", "STYLE_REDUCE"):
-            if isinstance(json_mode, dict):
-                fields = {"synopsis": "Shrnutí kapitoly.", "style": "Alice is the main character."}
-                return json.dumps({key: fields[key] for key in json_mode["required"]})
-            return json.dumps({
-                "synopsis": "Shrnutí kapitoly.",
-                "style": "Alice is the main character.",
-                "glossary": [{"term": "Alice", "czech": "Alice (2. p. Alice)"}],
-                "register": [],
-            })
+            fields = {"synopsis": "Shrnutí kapitoly.", "style": "Alice is the main character."}
+            return json.dumps({key: fields[key] for key in json_mode["required"]})
         if tag == "LANG":
             return "en"
         if tag == "OCR":
+            if "holding_hand" in system:
+                return '{"top":"top","layout":"single","blank":false,"holding_hand":false,"art":[]}'
             return self.ocr_text
         return "OK"
 

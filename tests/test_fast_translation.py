@@ -128,6 +128,27 @@ def test_untranslated_sentences_and_severe_omissions_are_detected():
     assert not suspect_entries({"title": "New York"}, {"title": "New York"}, "en")
 
 
+def test_italian_prose_is_rejected_even_when_only_punctuation_changed():
+    source = {"p": "Il cielo era quella parte della terra che non si poteva toccare."}
+    assert suspect_entries(source, {"p": source["p"][:-1]}, "it") == ["p"]
+    assert not suspect_entries(source, {"p": "Nebe bylo tou částí země, které se nedalo dotknout."}, "it")
+
+
+def test_scan_gaps_survive_translation_and_review(fake_engine):
+    from booktr.engine.document import display_text
+    from booktr.engine.validation import validate_text_map
+
+    text = "The road van[illegible]ed into [illegible] fog."
+    book = segment.build_book([text], "Journey", "en")
+    fake_engine.job.write_json("book.json", book)
+    fake_engine.api.translate = {"Journey": "Cesta", "The road": "Cesta", "into": "do", "fog.": "mlhy."}.__getitem__
+    stylesheet.run(fake_engine)
+    final = pipeline.run(fake_engine)
+    assert display_text(final["ch01-p001"]) == "Cesta … do … mlhy."
+    with pytest.raises(ValueError, match="gaps"):
+        validate_text_map({"p": text}, {"p": "Cesta zmizela v mlze."})
+
+
 def test_copied_english_is_retranslated_and_reviewed_in_isolation(fake_engine):
     bad = "The coach had already left before I reached the gate."
     book = segment.build_book([bad + "\n\nI stopped and looked back."], "Journey", "en")

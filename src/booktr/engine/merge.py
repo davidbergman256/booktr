@@ -5,45 +5,18 @@ právě jeden neprázdný český odstavec; patche s vymyšlenými ID se zahazuj
 """
 from __future__ import annotations
 
-import logging
-
 from ..errors import BookTrError
-from .segment import all_ids
-from .document import note_tokens
-
-log = logging.getLogger("booktr.merge")
+from .validation import source_entries, validate_text_map
 
 
 def merge_book(book: dict, draft: dict, patches: dict) -> dict:
-    ids = all_ids(book)
-    known = set(ids)
-    if len(ids) != len(known):
-        raise BookTrError("bad_pdf", "Duplicate document IDs")
-
-    final = dict(draft)
-    for key, value in patches.items():
-        if key not in known:
-            log.warning("merge: dropping patch for unknown id %r", key)
-            continue
-        if not str(value).strip():
-            log.warning("merge: dropping empty patch for id %r", key)
-            continue
-        final[key] = value
-
-    missing = [i for i in ids if not str(final.get(i, "")).strip()]
-    if missing:
-        raise BookTrError("unknown", f"merge: {len(missing)} paragraphs missing, e.g. {missing[:5]}")
-    sources = {p["id"]: p["text"] for ch in book["chapters"] for p in ch["paragraphs"]}
-    sources.update({note["id"]: note["text"] for note in book.get("footnotes", [])})
-    sources.update({f"{ch['id']}-h000": ch["heading"] for ch in book["chapters"] if ch.get("heading")})
-    sources["book-title"] = book.get("title", "")
-    note_ids = {note["id"] for note in book.get("footnotes", [])}
-    for ident in ids:
-        original = note_tokens(sources.get(ident, ""))
-        translated = note_tokens(str(final[ident]))
-        if original != translated or not set(translated).issubset(note_ids):
-            raise BookTrError("unknown", f"Footnote reference mismatch in {ident}; cannot safely publish PDF")
-    return {i: final[i] for i in ids}  # v pořadí knihy, jen známá ID
+    try:
+        source = source_entries(book)
+        final = {key: patches.get(key) if str(patches.get(key, "")).strip() else draft.get(key)
+                 for key in source}
+        return validate_text_map(source, final)
+    except ValueError as exc:
+        raise BookTrError("validation", str(exc)) from exc
 
 
 def run(engine):

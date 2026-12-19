@@ -130,7 +130,7 @@ def main():
     common = {'started_utc': started_utc, 'source_code_sha256': source_snapshot,
               'source_pdf_sha256': source_pdf_hash,
               'cached_chunk_files_at_start': initial_chunks,
-              'model_draft': cfg.model_draft,
+              'model_vision': cfg.model_vision, 'model_draft': cfg.model_draft,
               'draft_reasoning_effort': cfg.draft_reasoning_effort, 'review_reasoning_effort': cfg.reasoning_effort,
               'workers': cfg.translation_workers, 'chunk_words': cfg.chunk_words,
               'scope': 'complete translation, source-based review and PDF; audiobook excluded'}

@@ -29,6 +29,7 @@ def app_dir() -> Path:
 @dataclass
 class Config:
     openai_api_key: str = field(default="", repr=False)
+    model_vision: str = "gpt-6.1-terra"
     model_draft: str = "gpt-6-luna"
     model_review: str = "gpt-6-luna"
     pin_models: bool = False
@@ -56,7 +57,7 @@ class Config:
     def __post_init__(self):
         # Older private configs may change the model without knowing its new
         # reasoning floor. Sol/Astra do not support the no-reasoning setting.
-        for model, effort in ((self.model_draft, 'draft_reasoning_effort'), (self.model_review, 'reasoning_effort')):
+        for model, effort in ((self.model_vision, 'reasoning_effort'), (self.model_draft, 'draft_reasoning_effort'), (self.model_review, 'reasoning_effort')):
             if not isinstance(model, str) or not model.strip():
                 raise ValueError("missing translation model")
             if model.startswith("gpt-6") and ("-sol" in model or "-astra" in model) and getattr(self, effort) in ("none", "minimal"):
@@ -98,6 +99,7 @@ def config_path() -> Path:
 
 _TEMPLATE = {
     "openai_api_key": "",
+    "model_vision": Config.model_vision,
     "model_draft": Config.model_draft,
     "model_review": Config.model_review,
     "helper_name": "",

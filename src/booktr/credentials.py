@@ -135,7 +135,7 @@ def check_connection(field, key, config, *, transport=None):
             if field == OPENAI:
                 data = get("https://api.openai.com/v1/models", {"Authorization": "Bearer " + key})
                 names = {m["id"] for m in data["data"]}
-                if not {config.model_draft, config.model_review} <= names:
+                if not {config.model_vision, config.model_draft, config.model_review} <= names:
                     return False, "Připojeno. Ověřte v projektu přístup k vybraným modelům překladu."
             elif field == GOOGLE:
                 voice = CHARON_VOICE if config.voice_mode == "charon" else config.google_voice

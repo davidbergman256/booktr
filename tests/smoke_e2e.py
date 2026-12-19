@@ -49,7 +49,8 @@ def main() -> int:
 
     assert output.is_file() and output.stat().st_size > 1000, "PDF nevzniklo"
     assert output.name == "Kniha – Moje kniha (česky).pdf", output.name
-    assert api.call_count("OCR") == 3, "OCR mělo běžet pro každou stránku"
+    assert api.call_count("OCR") == 6, "Každá stránka vyžaduje kontrolu rozvržení a přepis"
+    assert all(page["scan"]["layout"] == "single" for page in job.read_json("pages.json"))
     final = job.read_json("final.json")
     assert final["ch01-p001"] == "Revidovaný první odstavec.", "patch z revize se nepropsal"
     assert job.progress()["status"] == "done"

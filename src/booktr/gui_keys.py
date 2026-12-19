@@ -13,7 +13,7 @@ from .credentials import (ELEVEN, GOOGLE, GOOGLE_ENABLE, KEY_PAGES, NAMES, OPENA
 from .gui_settings import BG, GREEN, PAPER, fit_window
 
 GUIDE = {
-    OPENAI: ("Překlad a čtení skenů", "V projektu OpenAI vytvořte klíč přes Create new secret key. "
+    OPENAI: ("Překlad a čtení stránek", "V projektu OpenAI vytvořte klíč přes Create new secret key. "
              "Překlad využívá kredit API. Předplatné ChatGPT jej nezahrnuje."),
     GOOGLE: ("Hlasy Gacrux a Charon", "V projektu s fakturací zapněte Cloud Text-to-Speech API. "
              "Vytvořte klíč a omezte ho na tuto službu."),

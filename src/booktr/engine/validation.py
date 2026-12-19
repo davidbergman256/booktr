@@ -4,14 +4,23 @@ from __future__ import annotations
 import json
 import re
 
+from .document import GAP
+
 FOOTNOTE_MARKER = re.compile(r"\[\[FN:([^\]\s]+)\]\]")
-CONTRACT_VERSION = "source-text-v3"
+CONTRACT_VERSION = "source-text-v4"
+
+
+def fixed_entries(book):
+    """Standalone equations and table identifiers stay out of both model passes."""
+    return {p["id"]: p["text"] for ch in book["chapters"] for p in ch["paragraphs"]
+            if p.get("style") == "equation"
+            or (p.get("style") == "table" and re.fullmatch(r"(?=.*\d)[A-Z0-9./*-]+", p["text"]))}
 
 
 def immutable_source_entries(source: dict[str, str]) -> dict[str, str]:
     """Numbers, punctuation and opaque note anchors need exact copying, not inference."""
     return {key: text for key, text in source.items()
-            if not any(char.isalpha() for char in FOOTNOTE_MARKER.sub("", text))}
+            if text == GAP or not any(char.isalpha() for char in FOOTNOTE_MARKER.sub("", text))}
 
 
 def normalize_cached_text_map(source: dict[str, str], output: dict, *, partial: bool = False) -> dict:
@@ -72,6 +81,8 @@ def validate_text_map(source: dict[str, str], output: dict[str, str], *, partial
             raise ValueError(f"empty or non-text translation for {key}")
         if FOOTNOTE_MARKER.findall(source[key]) != FOOTNOTE_MARKER.findall(translated):
             raise ValueError(f"footnote markers changed in {key}; copy every [[FN:id]] exactly")
+        if source[key].count(GAP) != translated.count(GAP):
+            raise ValueError(f"unreadable scan gaps changed in {key}")
         if key in immutable and translated != source[key]:
             raise ValueError(f"nonlinguistic source changed in {key}; preserve it verbatim")
     return output
@@ -116,7 +127,8 @@ def text_schema(source: dict[str, str]) -> dict | bool:
             "properties": {key: {"type": "string"} for key in source}}
 
 
-_WORDS = re.compile(r"[^\W\d_]+")
+_WORDS = re.compile(r"[^\W\d_]+(?:[’'][^\W\d_]+)*")
+_CONTACT = re.compile(r"(?:\b(?:https?://|www\.)\S+|\S+@\S+\.\S+)", re.I)
 _BOOK_LABEL = re.compile(
     r"(?:(?:chapter|part|volume|section|plate|figure|table|appendix)\s+"
     r"(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b"
@@ -136,23 +148,30 @@ and but from into that through about after said what who then how why
 
 
 def suspect_entries(source, translated, language):
-    """Flag copied English prose and severe omissions, not individual names.
-
-    Use contiguous source phrases with function words. A citation, surname,
-    place, year or acronym is not enough to classify an entry as untranslated.
-    No Latin-script length heuristic is applied to non-English originals.
-    """
-    if language not in ("en", "unknown"):
+    """Detect copied prose across languages, with finer checks for English."""
+    if language == "cs":
         return []
     suspect = []
     for key, text in source.items():
-        original = FOOTNOTE_MARKER.sub("", text).casefold()
+        # A publisher's address can contain enough lowercase URL components
+        # to look like prose. Still check any sentences surrounding the links.
+        plain = FOOTNOTE_MARKER.sub("", text)
+        original = plain.casefold()
         result = FOOTNOTE_MARKER.sub("", translated[key]).casefold()
         if language == "en" and len(original) > 150 and len(result) < .37 * len(original):
             suspect.append(key)
             continue
         words = _WORDS.findall(original)
         if not words:
+            continue
+        # Compare words so punctuation, spacing and note placement cannot
+        # disguise a verbatim copy. Short names and citations can stay intact.
+        if language not in ("en", "unknown") and words == _WORDS.findall(result):
+            prose = [w for w in _WORDS.findall(_CONTACT.sub(" ", plain)) if len(w) > 1 and w.islower()]
+            if (len(prose) >= 8 and len(set(prose)) >= 6) or re.search(r"[\u3040-\u9fff]{16}", original):
+                suspect.append(key)
+                continue
+        if language not in ("en", "unknown"):
             continue
         unchanged = original.strip() == result.strip()
         # Captions and chapter headings may only contain one function word.
@@ -173,14 +192,18 @@ def suspect_entries(source, translated, language):
         # Search for an English sentence pasted into otherwise translated text.
         if len(words) < 8:
             continue
-        output_words = _WORDS.findall(result)
+        # A long proper name (e.g. a conference or journal in a citation)
+        # routinely stays in English even when the prose has been translated.
+        printed = _WORDS.findall(FOOTNOTE_MARKER.sub("", translated[key]))
+        output_words = [word.casefold() for word in printed]
         shared = _ENGLISH_GRAMMAR.intersection(words).intersection(output_words)
         if len(shared) < (3 if language == "unknown" else 2):
             continue
         phrases = {tuple(words[i:i+8]) for i in range(len(words)-7)}
         for i in range(len(output_words)-7):
             window = output_words[i:i+8]
-            if tuple(window) in phrases and len(shared.intersection(window)) >= 2:
+            if (tuple(window) in phrases and len(shared.intersection(window)) >= 2
+                    and sum(word[0].isupper() for word in printed[i:i+8]) < 3):
                 suspect.append(key)
                 break
     return suspect
@@ -190,7 +213,11 @@ def validate_publication(book, final):
     """Recheck the complete manuscript, including handoffs from stored jobs."""
     original = source_entries(book)
     validate_text_map(original, final)
-    failed = suspect_entries(original, final, book.get("source_lang", "unknown"))
+    fixed = fixed_entries(book)
+    if any(final[k] != text for k, text in fixed.items()):
+        raise ValueError("A formula or table identifier changed during translation")
+    failed = suspect_entries({k: v for k, v in original.items() if k not in fixed},
+                             final, book.get("source_lang", "unknown"))
     if failed:
         raise ValueError(f"untranslated or shortened text in {failed[:5]}")
     return final

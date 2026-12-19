@@ -5,13 +5,32 @@ keeps the accepted draft checkpoint, so resuming spends no tokens redrafting it.
 """
 from __future__ import annotations
 
+import re
 from collections import defaultdict
 
 from ..errors import BookTrError
 from . import review, translate
+from .document import GAP
 from .stylesheet import WHOLE_BOOK_STYLE, fits_one_request
 from .checkpoints import cached_call, checkpoint_key, model_settings
-from .validation import normalize_cached_text_map, source_entries, suspect_entries, validate_text_map
+from .validation import fixed_entries, normalize_cached_text_map, source_entries, suspect_entries, validate_text_map
+
+
+def _readable_parts(p):
+    """Keep missing spans out of both model passes, including review."""
+    if GAP not in p["text"]:
+        yield p
+        return
+    ident = p.get("source_id", p["id"])
+    parts = p["text"].split(GAP)
+    for i, text in enumerate(parts):
+        if i:
+            yield {"id": f"{p['id']}-gap{i}", "source_id": ident, "text": GAP}
+            text = re.sub(r"^[^\W\d_]+", "", text)
+        if i + 1 < len(parts):
+            text = re.sub(r"[^\W\d_]+$", "", text)
+        if text.strip():
+            yield {"id": f"{p['id']}-part{i}", "source_id": ident, "text": text.strip()}
 
 
 def run(engine):
@@ -30,7 +49,6 @@ def run(engine):
 
     synopses = job.read_json("synopses.json")
     style = job.read_text("stylesheet.md") if job.exists("stylesheet.md") else ""
-    guides = job.read_json("chapter-guides.json") if job.exists("chapter-guides.json") else {}
     max_words = getattr(engine.config, "chunk_words", translate.MAX_CHUNK_WORDS)
     whole = style == WHOLE_BOOK_STYLE and fits_one_request(source, max_words)
     if whole:
@@ -40,11 +58,24 @@ def run(engine):
         chunks = translate.plan_chunks(book, engine.config)
     draft_settings = model_settings(engine.config, engine.config.model_draft)
     review_settings = model_settings(engine.config, engine.config.model_review, review=True)
+    fixed = fixed_entries(book)
     keyed = []
     for chunk in chunks:
-        guide = guides.get(chunk["chapter"], style)
-        chunk["draft_system"] = translate.SYSTEM_TMPL.format(stylesheet=guide)
-        chunk["review_system"] = review.SYSTEM_TMPL.format(stylesheet=guide)
+        chunk["paragraphs"] = [part for p in chunk["paragraphs"]
+                               if p.get("source_id", p["id"]) not in fixed for part in _readable_parts(p)]
+        if not chunk["paragraphs"]:
+            continue
+        chunk["draft_system"] = translate.SYSTEM_TMPL.format(stylesheet=style)
+        chunk["review_system"] = review.SYSTEM_TMPL.format(stylesheet=style)
+        if any(p["text"] == GAP for p in chunk["paragraphs"]):
+            rule = ("\nIDs ending in -partN are fragments separated by missing scan text. "
+                    "Translate only visible words. Keep fragments incomplete. Never supply "
+                    "missing words, join adjacent entries, add ellipses or explain the gap.")
+            chunk["draft_system"] += rule
+            chunk["review_system"] += rule + (
+                " Review fragments in isolation. An unfinished phrase is correct. Never introduce "
+                "a name, fact or qualifier absent from that specific fragment, even if a nearby "
+                "passage suggests it. Do not repair missing grammar at a fragment boundary.")
         chunk["context"] = translate.chunk_user_prompt(chunk, synopses, book)
         key = checkpoint_key(chunk["key"], chunk["draft_system"], chunk["review_system"],
                              draft_settings, review_settings, chunk["context"])
@@ -65,16 +96,24 @@ def run(engine):
                                                           translate.chunk_context(chunk, synopses, book)),
                               lambda data: validate_text_map(original, data, partial=True),
                               normalize=lambda data: normalize_cached_text_map(original, data, partial=True))
-        suspects = suspect_entries(original, {**draft, **patches}, language)
+        reviewed = {**draft, **patches}
+        suspects = suspect_entries(original, reviewed, language)
         if suspects:
+            if reviewed == original:
+                # A complete echo also leaves short headings in the source language.
+                suspects = list(original)
             # Do not bill an entire chapter again for a single copied paragraph.
             repair = {**chunk, "paragraphs": [p for p in chunk["paragraphs"] if p["id"] in suspects]}
-            instruction = ("\nA prior translation left source prose untranslated or severely shortened. "
-                           "Render every sentence in full Czech including captions and author notes.")
+            # A generated style sheet may itself have requested verbatim text.
+            instruction = ("A prior translation left source prose untranslated or severely shortened. "
+                           "Render every sentence in full Czech including captions and author notes. "
+                           "Translate the document title into Czech. "
+                           "Keep acronyms and personal names intact.")
             engine.checkpoint_wait()
-            corrected = translate.translate_chunk(engine, draft_system + instruction, repair, synopses, book)
+            corrected = translate.translate_chunk(engine, translate.SYSTEM_TMPL.format(stylesheet=instruction),
+                                                   repair, synopses, book)
             engine.checkpoint_wait()
-            corrected.update(review.review_chunk(engine, review_system + instruction, repair, corrected,
+            corrected.update(review.review_chunk(engine, review.SYSTEM_TMPL.format(stylesheet=instruction), repair, corrected,
                                                   translate.chunk_context(repair, synopses, book)))
             patches = {**patches, **corrected}
             if suspect_entries(original, {**draft, **patches}, language):
@@ -106,7 +145,7 @@ def run(engine):
             text = parts[key]["draft"][p["id"]]
             drafted[ident].append(text)
             reviewed[ident].append(parts[key]["patches"].get(p["id"], text))
-    draft = {key: " ".join(values) for key, values in drafted.items()}
+    draft = {key: fixed[key] if key in fixed else " ".join(drafted[key]) for key in source}
     patches = {key: " ".join(values) for key, values in reviewed.items() if values != drafted[key]}
     try:
         validate_text_map(source, draft)

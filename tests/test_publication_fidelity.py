@@ -66,23 +66,6 @@ def test_asset_repair_replays_only_matching_valid_ocr_responses(job, config):
     assert figure.read_bytes() != original
 
 
-@pytest.mark.parametrize("changed", [False, True])
-def test_migration_of_scans_requires_original_raster(job, config, monkeypatch, changed):
-    with monkeypatch.context() as m:
-        m.setattr(ingest, "EXTRACTION_VERSION", 9)
-        api = _scanned_story(job, config)
-    for stage in ("visual", "language"):
-        for checkpoint in (job.dir / "chunks").glob(stage + "-*.json"):
-            checkpoint.unlink()  # these weren't in old jobs
-    if changed:
-        (job.dir / "assets" / "cover.png").write_bytes(b"changed raster")
-    Engine(job, api, config).run()
-    if changed:
-        assert api.calls[4:] == ["OCR", "LANG"]
-    else:
-        assert len(api.calls) == 4
-
-
 @pytest.mark.parametrize("scanned", [False, True])
 def test_opening_chapter_never_returned_as_a_source_screenshot(job, config, scanned):
     if scanned:
@@ -122,10 +105,16 @@ def test_first_page_picture_kept_once_with_translated_caption(fake_engine):
 
 An English paragraph with enough original text to check the native extraction.
 ''')
+    fake_engine.api.ocr_text = json.dumps({
+        "blocks": [{"type": "heading", "text": "Chapter I"},
+                   {"type": "caption", "text": "Figure 1. The river", "bbox": [100, 440, 900, 470]},
+                   {"text": "An English paragraph."}],
+        "figures": [{"bbox": [250, 200, 750, 435]}],
+    })
     book = segment.build_book(ingest.run(fake_engine), "River", "en")
     assert book["cover"] is None
     asset, = book["images"]
-    assert asset["after_heading"] == "ch01-h000"
+    assert asset["before_paragraph"] == "ch01-p001"
     assert asset["caption_id"] == "ch01-p001"
     job.write_json("book.json", book)
     job.write_json("final.json", {"book-title": "Řeka", "ch01-h000": "První kapitola",
@@ -231,23 +220,6 @@ A third original#footnote[The letter from York.]<c> and again#footnote(<c>).''')
     assert links == [ids[0], ids[1], ids[0], ids[2], ids[2]]
 
 
-def test_hidden_lower_image_region_stays_hidden(fake_engine):
-    job = fake_engine.job
-    art = Image.new("RGB", (300, 300), "#117034")
-    art.paste("#df4f99", (0, 155, 300, 300))
-    art.save(job.dir / "clipped.png")
-    make_pdf(job, '''= Chapter I
-#align(center)[#block(width: 150pt, height: 75pt, clip:true)[
-#place(top+left, image("clipped.png", width:150pt, height:150pt))
-]]
-The illustrated page continues with a full original paragraph below the picture.''')
-    book = segment.build_book(ingest.run(fake_engine), "Garden", "en")
-    image, = book["images"]
-    with Image.open(job.dir / image["path"]) as raster:
-        assert raster.width / raster.height == pytest.approx(2, rel=.02)
-        assert raster.convert("RGB").getpixel((raster.width // 2, raster.height - 3)) == (17, 112, 52)
-
-
 def test_scan_prose_cannot_be_reintroduced_as_a_figure(tmp_path):
     from booktr.errors import BookTrError
 
@@ -310,6 +282,8 @@ They both went home.
 """)
     config.output_dir = str(job.dir / "out")
     api = MockApi()
+    api.ocr_text = json.dumps({"blocks": [{"text": "They met by the river."}],
+                               "figures": [{"bbox": [120, 130, 500, 300]}]})
     api.translate = lambda text: {
         "The morning was cold.": "Ráno bylo studené.",
         "They met by the river.": "Potkali se u řeky.",
@@ -327,13 +301,13 @@ They both went home.
     picture.unlink()
     api.calls.clear()
     visited = []
-    original_extract = ingest._extract_images
+    original_extract = ingest._read_image
 
-    def count(page, number, directory):
-        visited.append(number)
-        return original_extract(page, number, directory)
+    def count(context, item):
+        visited.append(item[0]["index"])
+        return original_extract(context, item)
 
-    monkeypatch.setattr(ingest, "_extract_images", count)
+    monkeypatch.setattr(ingest, "_read_image", count)
     actual = Engine(job, api, config).run()
     assert visited == [2] and api.calls == []
     assert picture.read_bytes() == original

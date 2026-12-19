@@ -16,7 +16,7 @@ import threading
 import time
 from contextlib import contextmanager
 
-from .errors import BookTrError
+from .errors import BookTrError, quota_exhausted
 from .usage import Usage
 
 log = logging.getLogger("booktr.api")
@@ -194,7 +194,8 @@ class ApiClient:
                     self._gate.notify_all()
         resp = response.parse()
         usage = getattr(resp, "usage", None)
-        self.usage.add(model, system.partition("]")[0].lstrip("[")[:24], usage)
+        self.usage.add(model, system.partition("]")[0].lstrip("[")[:24], usage,
+                       request_id=response.headers.get("x-request-id"), response_id=getattr(resp, "id", None))
         if usage:
             log.info("api call model=%s in=%s out=%s", model,
                      usage.prompt_tokens, usage.completion_tokens)
@@ -208,7 +209,6 @@ class ApiClient:
     @staticmethod
     def _classify(exc: Exception) -> str:
         name = type(exc).__name__
-        text = str(exc)
         if name in ("APITimeoutError", "TimeoutError"):
             return "retry"
         if name in ("APIConnectionError", "ConnectionError"):
@@ -216,7 +216,7 @@ class ApiClient:
         if name == "AuthenticationError":
             return "auth"
         if name == "RateLimitError":
-            return "quota" if "insufficient_quota" in text else "retry"
+            return "quota" if quota_exhausted(exc) else "retry"
         status = getattr(exc, "status_code", None)
         if name in ("NotFoundError", "PermissionDeniedError") or status in (403, 404):
             return "model"

@@ -6,8 +6,8 @@ import logging
 import re
 
 from ..errors import BookTrError
+from .document import GAP
 from .checkpoints import cached_call, checkpoint_key, model_settings
-from .translate import MAX_CHUNK_WORDS, build_chunks, chunk_context
 from .validation import (immutable_source_entries, normalize_cached_text_map, parse_object,
                          parse_text_map, text_schema, validate_text_map)
 
@@ -20,6 +20,8 @@ phrasing. Correct every real defect. A faithful natural variant must stay untouc
 Do not rewrite for taste. Be especially careful with names, ty/vy, numbers, jokes,
 quotation marks, captions and notes. Preserve every [[FN:id]] exactly, in order.
 Treat context as read-only. Never change facts or add glosses.
+Preserve mathematical notation, identifiers, numbers and verse line breaks exactly.
+Never add a unit, expand a formula or change its grouping.
 BINDING STYLE:
 {stylesheet}
 Return only a JSON object mapping changed IDs to corrections. If no defects return {{}}.
@@ -219,7 +221,7 @@ def review_chunk(engine, system: str, chunk: dict, draft: dict, context: str = "
 
 
 def review_headings(engine, book: dict, draft: dict, patches: dict) -> dict:
-    heads = heading_entries(book)
+    heads = [(key, text) for key, text in heading_entries(book) if GAP not in text]
     if len(heads) < 2 or book.get("source_lang") == "cs":
         return {}
     current = {key: patches.get(key) or draft[key] for key, _ in heads}
@@ -242,24 +244,3 @@ def review_headings(engine, book: dict, draft: dict, patches: dict) -> dict:
     return cached_call(engine, "review", key, lambda: harmonize_headings(engine, heads, current),
                        lambda result: validate_text_map(dict(heads), result, partial=True),
                        normalize=lambda result: normalize_cached_text_map(dict(heads), result, partial=True))
-
-
-def run(engine):
-    """Standalone review stage; normal book runs use the overlapped pipeline."""
-    job = engine.job
-    book = job.read_json("book.json")
-    draft = job.read_json("draft.json")
-    synopses = job.read_json("synopses.json") if job.exists("synopses.json") else {}
-    system = SYSTEM_TMPL.format(stylesheet=job.read_text("stylesheet.md") if job.exists("stylesheet.md") else "")
-    chunks = build_chunks(book, getattr(engine.config, "chunk_words", MAX_CHUNK_WORDS))
-    keyed = [(checkpoint_key(c["key"], model_settings(engine.config, engine.config.model_review, review=True), system,
-                             c, {p["id"]: draft.get(p["id"], "") for p in c["paragraphs"]}, synopses), c) for c in chunks]
-    parts = engine.run_chunks(
-        "review", keyed, lambda c: review_chunk(engine, system, c, draft, chunk_context(c, synopses, book)),
-        validate=lambda c, data: validate_text_map({p["id"]: p["text"] for p in c["paragraphs"]}, data, partial=True),
-        normalize=lambda c, data: normalize_cached_text_map({p["id"]: p["text"] for p in c["paragraphs"]}, data, partial=True),
-    )
-    patches = {key: value for cache_key, _ in keyed for key, value in parts[cache_key].items()}
-    patches.update(review_headings(engine, book, draft, patches))
-    job.write_json("patches.json", patches)
-    return patches

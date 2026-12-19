@@ -7,8 +7,7 @@ import math
 import re
 
 from ..errors import BookTrError
-from .checkpoints import checkpoint_key, model_settings
-from .validation import immutable_source_entries, normalize_cached_text_map, parse_text_map, text_schema, validate_text_map
+from .validation import immutable_source_entries, parse_text_map, text_schema, validate_text_map
 
 log = logging.getLogger("booktr.translate")
 MAX_CHUNK_WORDS = 1200
@@ -22,6 +21,8 @@ Keep the same forms of address even in interrupted dialogue. Translate captions
 and all narrative prose. Preserve names and citations but add no English glosses.
 Use Czech quotation marks „…“ and natural Czech word order.
 
+Preserve mathematical notation, identifiers, numbers and verse line breaks exactly.
+Never add a unit, expand a formula or change its grouping.
 STYLE SHEET:
 {stylesheet}
 
@@ -115,11 +116,7 @@ def plan_chunks(book, config):
     The configured size remains a ceiling for the default translation path.
     Choose the layout independently of transient quota so restarts hit cache.
     """
-    from . import memory
-
     cap = getattr(config, "chunk_words", MAX_CHUNK_WORDS)
-    if not memory.enabled(config):
-        return build_chunks(book, cap)
     total = sum(len(p["text"].split()) for ch in book["chapters"] for p in ch["paragraphs"])
     target = min(cap, max(350, math.ceil(total / 140))) if cap == MAX_CHUNK_WORDS else cap
     return build_chunks(book, target, split_long=True)
@@ -153,7 +150,8 @@ def _format_context(chunk, book, summaries):
 
 def chunk_user_prompt(chunk: dict, synopses: dict, book: dict) -> str:
     source = {p["id"]: p["text"] for p in chunk["paragraphs"]}
-    return chunk_context(chunk, synopses, book) + "PARAGRAPHS_JSON:\n" + json.dumps(source, ensure_ascii=False)
+    task = "Translate the following entries into Czech (čeština, cs). Write every sentence in Czech.\n"
+    return chunk_context(chunk, synopses, book) + task + "PARAGRAPHS_JSON:\n" + json.dumps(source, ensure_ascii=False)
 
 
 def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict, depth: int = 0) -> dict:
@@ -208,22 +206,3 @@ def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict
                       **translate_chunk(engine, system, second, synopses, book, depth + 1)}
         return validate_text_map(source, {**immutable, **translated})
     raise BookTrError("validation", f"Translation validation failed for {chunk['key']}: {last_error}")
-
-
-def run(engine):
-    """Standalone draft stage retained for tools/tests; Engine uses pipeline.run."""
-    job = engine.job
-    book = job.read_json("book.json")
-    synopses = job.read_json("synopses.json")
-    system = SYSTEM_TMPL.format(stylesheet=job.read_text("stylesheet.md") if job.exists("stylesheet.md") else "")
-    chunks = build_chunks(book, getattr(engine.config, "chunk_words", MAX_CHUNK_WORDS))
-    keyed = [(checkpoint_key(c["key"], model_settings(engine.config, engine.config.model_draft), system,
-                             chunk_user_prompt(c, synopses, book)), c) for c in chunks]
-    parts = engine.run_chunks(
-        "translate", keyed, lambda c: translate_chunk(engine, system, c, synopses, book),
-        validate=lambda c, data: validate_text_map({p["id"]: p["text"] for p in c["paragraphs"]}, data),
-        normalize=lambda c, data: normalize_cached_text_map({p["id"]: p["text"] for p in c["paragraphs"]}, data),
-    )
-    draft = {key: value for cache_key, _ in keyed for key, value in parts[cache_key].items()}
-    job.write_json("draft.json", draft)
-    return draft

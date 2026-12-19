@@ -1,4 +1,4 @@
-BookTr 0.3 · Windows 10 a 11 · 64bitové počítače Intel a AMD
+BookTr 0.4.0 · Windows 10 a 11 · 64bitové počítače Intel a AMD
 
 1. Klikněte pravým tlačítkem na ZIP a vyberte Extrahovat vše.
    V rozbalené složce spusťte BookTr.exe. Ponechte vedle něj složku runtime.

@@ -114,7 +114,7 @@ def test_check_uses_only_selected_provider_read_only_metadata(field, host, heade
         assert request.url.host == host and 'temporary-input' not in str(request.url)
         assert request.headers[header] == ('Bearer ' if field == keys.OPENAI else '') + 'temporary-input'
         if field == keys.OPENAI:
-            data = {'data': [{'id': cfg.model_draft}]}
+            data = {'data': [{'id': cfg.model_draft}, {'id': cfg.model_vision}]}
         elif field == keys.GOOGLE:
             data = {'voices': [{'name': CHARON_VOICE}]}
         elif request.url.path == '/v1/models':

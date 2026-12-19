@@ -51,7 +51,7 @@ ERRORS = {
     "audio_uncertain": "Spojení se přerušilo při přenosu zvuku. Služba už mohla tuto část naúčtovat. Hotové části jsou uložené. Při opakování se odešlou jen chybějící části.",
     "audio_incomplete": "Služba vrátila tichou nebo neúplnou nahrávku. Ostatní části jsou uložené. Zkuste pokračovat. Za nové namluvení této části se může účtovat poplatek.",
     "auth": "Program se nemůže přihlásit ke službě.\nZavolejte prosím: {helper_name} {helper_phone}",
-    "quota": "Služba je momentálně vyčerpaná.\nZavolejte prosím: {helper_name} {helper_phone}",
+    "quota": "Došel kredit nebo byl vyčerpán limit služby. Hotové části jsou uložené.\nPo doplnění kreditu nebo obnovení limitu můžete pokračovat.\nS nastavením vám pomůže {helper_name} {helper_phone}",
     "config": "Program ještě není nastavený.\nPožádejte prosím o pomoc toho, kdo vám program nainstaloval.",
     "bad_pdf": "Tento soubor se nepodařilo přečíst.\nZkuste prosím jiný soubor s knihou.",
     "disk_full": "Na počítači není dost místa.\nSmažte prosím nepotřebné soubory, nebo zavolejte: {helper_name}",
