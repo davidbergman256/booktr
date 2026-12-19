@@ -163,7 +163,8 @@ def audit(path, book, final, *, directory=None):
                 text = page.get_textpage()
                 try:
                     printed = text.get_text_bounded().rstrip()
-                    number = index - int(bool(book.get("cover")))
+                    # Books have an unnumbered title page. Articles start with body text.
+                    number = index + int(book.get("layout") == "article") - int(bool(book.get("cover")))
                     if number > 0:
                         printed = printed.removesuffix(str(number))
                     pages.append(_characters(printed))

@@ -72,6 +72,7 @@ def compile_typ(typ_file: Path, out_pdf: Path) -> None:
 
 
 def render_typ(book: dict, final: dict, preamble: str) -> str:
+    article = book.get("layout") == "article"
     parts = [preamble, ""]
     notes = {note["id"]: note for note in book.get("footnotes", [])}
     used_notes: set[str] = set()
@@ -162,15 +163,19 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
     byline = "".join(f'\n#v(1.1em)\n#text(size: 16pt, style: "italic")[{content(final[key])}]'
                      for key in front[1:])
     parts.append(f'#set document(title: [{title}])')
-    parts.append('#page(numbering: none)[#align(center + horizon)['
-                 f'#text(size: 26pt, weight: "bold")[{title}]{byline}'
-                 '\n#v(1.25em)\n#line(length: 14%, stroke: 0.7pt)]]')
-    parts.append("#counter(page).update(1)")
+    if article:
+        parts.append('#align(center)[#set par(justify: false)\n'
+                     f'#text(size: 26pt, weight: "bold", hyphenate: false)[{title}]{byline}]\n#v(0.65em)')
+    else:
+        parts.append('#page(numbering: none)[#align(center + horizon)['
+                     f'#text(size: 26pt, weight: "bold")[{title}]{byline}'
+                     '\n#v(1.25em)\n#line(length: 14%, stroke: 0.7pt)]]')
+        parts.append("#counter(page).update(1)")
     for ch in book["chapters"]:
         if ch.get("heading"):
             ident = f"{ch['id']}-h000"
             place("before_heading", ident)
-            parts.append(f"= {content(final[ident])}")
+            parts.append(("== " if article else "= ") + content(final[ident]))
             parts.append("")
             place("after_heading", ident)
         for p in ch["paragraphs"]:
@@ -182,6 +187,13 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                     text = re.sub(r"(?<!\S)\](?!\S)\s*", "", text).strip()
                 if text:
                     body = content(text)
+                    if article:
+                        if p.get("style") == "byline":
+                            body = f'#align(center)[#text(size: 0.92em, style: "italic")[{body}]]\n#v(0.9em)'
+                        elif p.get("style") == "section":
+                            body = f"== {body}"
+                        elif "\n" in body:
+                            body = body.replace("\n", "#linebreak() ")
                     if strip_orphans:
                         # Plain-text editions often mark italics with paired
                         # underscores. Only convert balanced textual spans.
