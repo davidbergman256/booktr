@@ -21,7 +21,7 @@ from ..paths import safe_filename
 from .contents import contents_rows, minor_headings
 from .document import NOTE_TOKEN, display_text
 from .publication import compile_checked, title_page_entries
-from .validation import validate_publication
+from .validation import source_entries, validate_publication
 
 log = logging.getLogger("booktr.typeset")
 
@@ -93,7 +93,7 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
     # Some text-only exports literally print "[Illustration]" in place of a
     # missing file and leave unmatched closing brackets. Suppress just those
     # artifacts in display, retaining every original entry in the manuscript.
-    sources = {p["id"]: p.get("text", "") for ch in book["chapters"] for p in ch["paragraphs"]}
+    sources = source_entries(book)
     placeholders = {k for k, s in sources.items() if s.strip().casefold() == "[illustration]"}
     strip_orphans = (not assets and len(placeholders) >= 2
                      and not any("[" in text for k, text in sources.items() if k not in placeholders))
@@ -104,11 +104,19 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                 placements[placement, asset[placement]].append(asset)
                 break
 
-    def content(text: str) -> str:
+    def prose(text, ident):
+        escaped = escape_typst(text)
+        if "*" in sources.get(ident, "") or "*" not in text:
+            return escaped
+        # Render only paired emphasis added in translation. Never interpret
+        # original asterisks, formulas or arbitrary Typst as formatting.
+        return re.sub(r"(?<!\w)\\\*([^\W\d_][^\\\n*]{0,119})\\\*(?!\w)", r"#emph[\1]", escaped)
+
+    def content(text: str, key: str) -> str:
         result = []
         last = 0
         for match in NOTE_TOKEN.finditer(text):
-            result.append(escape_typst(text[last:match.start()]))
+            result.append(prose(text[last:match.start()], key))
             if last and last == match.start():
                 # Without spacing the adjacent superscripts 1 and 2 read as 12.
                 result.append("#super[,]")
@@ -118,10 +126,10 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
             if ident in used_notes:
                 result.append(f"#footnote(<note-{ident}>)")
             else:
-                result.append(f"#footnote[{escape_typst(final[ident])}]<note-{ident}>")
+                result.append(f"#footnote[{prose(final[ident], ident)}]<note-{ident}>")
                 used_notes.add(ident)
             last = match.end()
-        result.append(escape_typst(text[last:]))
+        result.append(prose(text[last:], key))
         content = "".join(result)
         if last:
             # Typst can reserve the note and subsequently move its reference
@@ -152,7 +160,7 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
         if ident := asset.get("caption_id"):
             if ident not in final or ident in shown_captions:
                 raise BookTrError("typeset", "Invalid picture caption")
-            caption = f'\n#v(0.45em)\n#text(size: 0.9em, style: "italic")[{content(final[ident])}]'
+            caption = f'\n#v(0.45em)\n#text(size: 0.9em, style: "italic")[{content(final[ident], ident)}]'
             shown_captions.add(ident)
         if asset.get("standalone"):
             parts.append(f'#page[#align(center + horizon)[#image({path}, {sizing}){caption}]]')
@@ -170,8 +178,8 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
         path = json.dumps(cover["path"], ensure_ascii=False)
         parts.append(f'#page(margin: 0pt, numbering: none)[#image({path}, width: 100%, height: 100%, fit: "contain")]')
     front = title_page_entries(book) if book.get("show_title", True) else []
-    title = content(final.get("book-title") or book.get("title", "Kniha"))
-    byline = "".join(f'\n#v(1.1em)\n#text(size: 16pt, style: "italic")[{content(final[key])}]'
+    title = content(final.get("book-title") or book.get("title", "Kniha"), "book-title")
+    byline = "".join(f'\n#v(1.1em)\n#text(size: 16pt, style: "italic")[{content(final[key], key)}]'
                      for key in front[1:])
     parts.append(f'#set document(title: [{title}])')
     if article and cover:
@@ -180,15 +188,15 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
         parts.append('#align(center)[#set par(justify: false)\n'
                      f'#text(size: 26pt, weight: "bold", hyphenate: false)[{title}]{byline}]\n#v(0.65em)')
     elif not article:
-        parts.append('#page(numbering: none)[#align(center + horizon)['
-                     f'#text(size: 26pt, weight: "bold")[{title}]{byline}'
+        parts.append('#page(numbering: none)[#align(center + horizon)[#set par(justify: false)\n'
+                     f'#text(size: 26pt, weight: "bold", hyphenate: false)[{title}]{byline}'
                      '\n#v(1.25em)\n#line(length: 14%, stroke: 0.7pt)]]')
         parts.append("#counter(page).update(1)")
     for ch in book["chapters"]:
         if ch.get("heading"):
             ident = f"{ch['id']}-h000"
             place("before_heading", ident)
-            parts.append(heading(ident, content(final[ident]), 2 if article or ch["id"] in minor else 1))
+            parts.append(heading(ident, content(final[ident], ident), 2 if article or ch["id"] in minor else 1))
             parts.append("")
             place("after_heading", ident)
         for _, group in groupby(ch["paragraphs"], key=lambda p: (p["source_page"], p["table"])
@@ -200,7 +208,7 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                 slots = ["[]"] * ((cells[-1]["slot"] // cols + 1) * cols)
                 for cell in cells:
                     place("before_paragraph", cell["id"])
-                    slots[cell["slot"]] = "[" + content(final[cell["id"]]) + "]"
+                    slots[cell["slot"]] = "[" + content(final[cell["id"]], cell["id"]) + "]"
                 parts.append(f'#book-table({cols}, ' + ", ".join(slots) + ")\n")
                 for cell in cells:
                     place("after_paragraph", cell["id"])
@@ -214,10 +222,10 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                 if strip_orphans and "]" in sources[ident] and "[" not in text:
                     text = re.sub(r"(?<!\S)\](?!\S)\s*", "", text).strip()
                 if text:
-                    body = content(text)
+                    body = content(text, ident)
                     if ident in contents:
                         title, target = contents[ident]
-                        body = content(title)
+                        body = content(title, ident)
                         if target:
                             ref = f"<sec-{target}>"
                             body = (f"#link({ref})[#grid(columns: (1fr, auto), column-gutter: 1em,"

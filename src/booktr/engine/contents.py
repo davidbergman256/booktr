@@ -15,7 +15,8 @@ def _key(text):
 
 def _matches(row, heading):
     label, target = _key(row), _key(heading)
-    if label == target or (len(target) >= 4 and label.startswith(target + " ")):
+    if (label == target or (len(target) >= 4 and label.startswith(target + " "))
+            or re.sub(rf"^(?:{_CHAPTER_WORDS})\s+", "", target) == label):
         return True
     # The same chapter number may be Roman in one place and Arabic in another.
     if _CHAPTER.match(label) and _CHAPTER.match(target):
@@ -36,24 +37,40 @@ def headings(book, *, after=None):
                 yield p["id"], p["text"]
 
 
+def _rows(blocks):
+    blocks = iter(blocks)
+    start = next((p for p in blocks if _TITLE.fullmatch(p["text"].strip().rstrip(":"))), None)
+    rows = []
+    for p in blocks:
+        if (p.get("style") or p.get("type") == "heading" or "table" in p
+                or NOTE_TOKEN.search(p["text"]) or not _FOLIO.search(p["text"])):
+            break
+        rows.append(p)
+    return start, rows
+
+
+def missing_headings(pages):
+    """Locate possible dropped headings only where printed and PDF folios align."""
+    _, rows = _rows(b for page in pages for b in page["blocks"])
+    if not rows:
+        return {}
+    seen = {_key(b["text"]): page["index"] for page in pages for b in page["blocks"]
+            if b.get("style") == "section" or b.get("type") == "heading"}
+    labels = {_key(_FOLIO.sub("", p["text"])): int(m[1]) for p in rows
+              if (m := re.search(r"(\d{1,6})\s*$", p["text"]))}
+    offsets = [seen[label] - n for label, n in labels.items() if label in seen]
+    if len(offsets) < 3 or len(set(offsets)) != 1:
+        return {}
+    return {n + offsets[0]: label for label, n in labels.items()
+            if label and label not in seen and 1 <= n + offsets[0] <= len(pages)}
+
+
 def contents_rows(book, final):
     """Only replace a run of folios with several confirmed forward targets."""
-    rows = None
-    for ch in book["chapters"]:
-        for p in ch["paragraphs"]:
-            if rows is None:
-                if not _TITLE.fullmatch(p["text"].strip().rstrip(":")):
-                    continue
-                start = p["id"]
-                rows = []
-                continue
-            if p.get("style") or "table" in p or NOTE_TOKEN.search(p["text"]) or not _FOLIO.search(p["text"]):
-                break
-            rows.append(p)
-        if rows is not None:
-            break
-    if not rows or len(rows) < 2:
+    heading, rows = _rows(p for ch in book["chapters"] for p in ch["paragraphs"])
+    if len(rows) < 2:
         return None, {}
+    start = heading["id"]
     titles = dict(headings(book, after=start))
     result = {}
     used = set()

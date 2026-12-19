@@ -16,6 +16,7 @@ build/BookTr/
 typst/
 config.json
 outputs/
+/pdf_examples/
 *.egg-info/
 build/package-smoke/
 

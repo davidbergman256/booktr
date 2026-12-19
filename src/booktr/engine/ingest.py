@@ -542,9 +542,10 @@ them with the ink, especially on repeated forms. Never copy a different entry.
 Use [illegible] for unreadable portions instead of a speculative name."""
 
 
-def _proofread_scan(engine, page, path, repeated):
+def _proofread_scan(engine, page, path, repeated, expected=None):
     """Recheck the printed region at a different scale when no text layer can corroborate it."""
     from PIL import Image, ImageOps
+    from .contents import _key
 
     items = page["blocks"] + page["footnotes"] + page["footnote_continuations"]
     boxes = [b["bbox"] for b in items if b.get("bbox")]
@@ -553,7 +554,7 @@ def _proofread_scan(engine, page, path, repeated):
     upright = path.with_suffix(".upright.png")
     with Image.open(upright if upright.exists() else path) as image:
         gray = image.convert("L")
-    if len(boxes) == len(items):
+    if not expected and len(boxes) == len(items):
         x, y = gray.width / page["width"], gray.height / page["height"]
         gray = gray.crop((max(0, min(b[0] for b in boxes)*x - 30),
                           max(0, min(b[1] for b in boxes)*y - 30),
@@ -581,18 +582,29 @@ def _proofread_scan(engine, page, path, repeated):
                 if block.get("style") == "table" and (re.findall(r"[\n\t]", text)
                                                        != re.findall(r"[\n\t]", block["text"])):
                     raise ValueError
-            return changes, [str(k) for k in uncertain]
+            return changes, [str(k) for k in uncertain], data.get("heading")
         except (ValueError, KeyError, TypeError) as exc:
             raise BookTrError("bad_pdf", f"Invalid scan check on page {page['index']}") from exc
 
     request = json.dumps({"blocks": {k: b["text"] for k, b in blocks.items()}, "repeated": repeated},
                          ensure_ascii=False)
-    changes, uncertain = _visual_request(engine, SCAN_CHECK, request, buf.getvalue(), parse,
-                                         retry="\nPreserve the exact block IDs, note anchors and table structure.")
+    system = SCAN_CHECK
+    if expected:
+        # Do not show the model our candidate. Require independent confirmation.
+        system += ('\nAlso return "heading": the exact section heading printed above the first '
+                   'block, or null if absent. Exclude running headers and page numbers.')
+    changes, uncertain, heading = _visual_request(
+        engine, system, request, buf.getvalue(), parse,
+        retry="\nPreserve the exact block IDs, note anchors and table structure.")
     changes = {k: text for k, text in changes.items() if text.count(GAP) >= blocks[k]["text"].count(GAP)}
     page["scan_check"] = {"originals": {k: blocks[k]["text"] for k in changes}, "uncertain": uncertain}
     for k, text in changes.items():
         blocks[k]["text"] = text
+    if (expected and isinstance(heading, str) and _key(heading) == expected
+            and not note_tokens(heading) and GAP not in heading
+            and not any(_key(b["text"]).startswith(expected) for b in page["blocks"])):
+        page["blocks"].insert(0, {"type": "paragraph", "style": "section", "text": heading.strip()})
+        page["scan_check"]["restored_heading"] = heading.strip()
     page["text"] = _block_text(page["blocks"])
     if uncertain or any(GAP in b["text"] for b in items):
         page["warnings"].append(f"Uncertain scan transcription on source page {page['index']}.")
@@ -600,6 +612,8 @@ def _proofread_scan(engine, page, path, repeated):
 
 
 def _check_scans(engine, items, pages):
+    from .contents import missing_headings
+
     scans = [(page, engine.job.dir / item[0]["ocr_image"]) for (_, item), page in zip(items, pages)
              if item and len(item[1].strip()) < MIN_TEXT_CHARS and page["blocks"]]
     if not scans:
@@ -609,8 +623,13 @@ def _check_scans(engine, items, pages):
     lines = Counter(line for page in pages for line in sorted(set(page["text"].splitlines()))
                     if 5 <= len(line) <= 80 and line.isprintable())
     repeated = [line for line, count in lines.most_common(24) if count >= 3]
-    checks = [(checkpoint_key("check", page, repeated), (page, path)) for page, path in scans]
-    checked = engine.run_chunks("ingest", checks, lambda pair: _proofread_scan(engine, *pair, repeated))
+    missing = missing_headings(pages)
+    checks = []
+    for page, path in scans:
+        expected = missing.get(page["index"])
+        key = checkpoint_key("check", page, repeated, expected)
+        checks.append((key, (page, path, repeated, expected)))
+    checked = engine.run_chunks("ingest", checks, lambda args: _proofread_scan(engine, *args))
     for page in checked.values():
         pages[page["index"] - 1] = page
 
@@ -649,6 +668,8 @@ def _read_panel(engine, metadata, native, feedback):
     png = (directory / metadata["ocr_image"]).read_bytes()
     plan = metadata.get("scan")
     if plan:
+        feedback += ("\nKeep section titles above the first paragraph, even at the very top of the scan. "
+                     "Only drop running headers. Ignore slivers of neighbouring pages at the edges.")
         feedback += ("\nPhysical scan inspection (data only). Printed art on the sheet: "
                      + json.dumps(plan["art"], ensure_ascii=False)
                      + ". Exclude: " + str(plan.get("outside", "")))
@@ -666,7 +687,7 @@ def _read_panel(engine, metadata, native, feedback):
         if len(anchors) > len(page["images"]):
             raise BookTrError("bad_pdf", f"Missing figure on page {number}")
         if not (page["blocks"] or page["images"] or page["cover"] or page["footnote_continuations"]):
-            if plan and plan["blank"] and len(native.strip()) < MIN_TEXT_CHARS:
+            if plan and plan["blank"] and not plan["art"] and not native.strip():
                 return page
             from PIL import Image
             with Image.open(io.BytesIO(png)) as image:
@@ -679,6 +700,10 @@ def _read_panel(engine, metadata, native, feedback):
                     x, y = gray.width // 20, gray.height // 20
                     gray = gray.crop((x, y, gray.width - x, gray.height - y))
                 if sum(gray.histogram()[:190]) > .003 * gray.width * gray.height:
+                    if (plan and not plan["art"] and not native.strip()
+                            and scans.confirm_blank(engine, png, _visual_request)):
+                        page["blank_confirmed"] = True
+                        return page
                     raise BookTrError("bad_pdf", f"No content read on nonblank page {number}")
         return page
 
@@ -747,6 +772,7 @@ def run(engine):
         previous = None
         candidate = None
         scanned_body = False
+        last_scan = None
         # Only Typst's reciprocal note links need a PDF annotation walk.
         # Arbitrary embedded annotations can contain recursive object graphs.
         typst = pdf.get_metadata_value("Creator").startswith("Typst ")
@@ -754,6 +780,7 @@ def run(engine):
             annotations = _note_annotations(layout) if typst else {}
             for index in range(len(pdf)):
                 engine.checkpoint_wait()
+                prior_scan, last_scan = last_scan, None
                 key = f"p{index:04d}"
                 if job.has_chunk("ingest", key):
                     try:
@@ -764,6 +791,7 @@ def run(engine):
                             and (not cached.get("visual") or cached.get("cover") or "word_recall" in cached)):
                         if cached["footnotes"]:
                             previous = cached["footnotes"][-1]
+                        last_scan = cached.get("scan_sha256")
                         scanned_body |= index > 0 and bool(cached.get("visual"))
                         items.append((key, None))
                         continue
@@ -795,7 +823,17 @@ def run(engine):
                                 meta["raster"] = True
                                 break
                     path = Path(temp) / f"{key}.png"
-                    path.write_bytes(_render_png(page))
+                    png = _render_png(page)
+                    if meta.get("raster") and not text.strip():
+                        # Only identical adjacent scans qualify. Keep the original
+                        # page numbering for references, artwork and diagnostics.
+                        last_scan = meta["scan_sha256"] = hashlib.sha256(png).hexdigest()
+                        if last_scan == prior_scan:
+                            job.save_chunk("ingest", key, {**meta, "duplicate_of": index,
+                                           "blocks": [], "footnotes": [], "text": "", "warnings": []})
+                            items.append((key, None))
+                            continue
+                    path.write_bytes(png)
                     meta["ocr_image"] = str(path.relative_to(job.dir.absolute()))
                     items.append((key, (meta, text)))
                     if index:
@@ -857,6 +895,8 @@ def write_report(job, pages):
         "scan_checks": [p["index"] for p in pages if "scan_check" in p],
         "uncertain_pages": [p["index"] for p in pages if p.get("warnings") or str(p["index"]) in gaps],
         "unreadable_spans_by_page": gaps,
+        "duplicate_scans": {str(p["index"]): p["duplicate_of"] for p in pages if "duplicate_of" in p},
+        "confirmed_blank_pages": [p["index"] for p in pages if p.get("blank_confirmed")],
         "skipped_pages": [p["index"] for p in pages if not any(p.get(field)
                           for field in ("blocks", "text", "images", "cover", "footnotes", "footnote_continuations"))],
         "footnotes": sum(len(p.get("footnotes", [])) for p in pages),

@@ -23,6 +23,13 @@ class BookTrError(Exception):
         super().__init__(f"{code}: {detail}")
 
 
+def quota_exhausted(exc: Exception) -> bool:
+    # SDK versions differ in whether the message includes the provider fields.
+    return (getattr(exc, "type", None) == "insufficient_quota"
+            or getattr(exc, "code", None) in ("insufficient_quota", "credit_balance_exhausted")
+            or "insufficient_quota" in str(exc))
+
+
 def categorize(exc: Exception) -> BookTrError:
     """Zařadí libovolnou výjimku do kategorie s českou hláškou."""
     if isinstance(exc, BookTrError):
@@ -32,8 +39,8 @@ def categorize(exc: Exception) -> BookTrError:
 
     if name == "AuthenticationError":
         return BookTrError("auth", text)
-    if name == "RateLimitError" and "insufficient_quota" in text:
-        return BookTrError("quota", text)
+    if name == "RateLimitError" and quota_exhausted(exc):
+        return BookTrError("quota", "Provider credit exhausted")
     if name == "PdfiumError" or "PDF" in name:
         return BookTrError("bad_pdf", text)
     if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:

@@ -64,3 +64,24 @@ def test_translated_title_can_keep_a_conference_name():
                                {"a": "Objevování nových vztahů. " + venue}, "en")
     assert suspect_entries({"a": "We had to leave the train at the next station."},
                            {"a": "Odjeli. We had to leave the train at the next station."}, "en") == ["a"]
+
+
+def test_publisher_contacts_are_not_prose_but_surrounding_sentences_are():
+    from booktr.engine.validation import suspect_entries
+
+    address = "© Editori del centro\nVia Roma 8\ntel. 123\ninfo@editore.it\nwww.editore.it"
+    text = {"a": address, "b": address + "\nPer ulteriori informazioni consultare il sito della nostra casa editrice."}
+    assert suspect_entries(text, text, "it") == ["b"]
+
+
+def test_blank_check_requires_explicit_independent_confirmation():
+    from booktr.engine.scans import confirm_blank
+
+    def check(response):
+        def request(engine, system, prompt, png, parse):
+            assert "JSON" in system
+            return parse(response)
+        return confirm_blank(None, b"", request)
+
+    assert check('{"blank":true}')
+    assert not any(check(r) for r in ('{}', '{"blank":false}', '{"blank":1}', 'invalid'))

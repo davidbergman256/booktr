@@ -25,6 +25,14 @@ def test_api_timeout_is_bounded_retry_not_indefinite_offline_loop():
     assert ApiClient._classify(TimeoutError()) == 'retry'
 
 
+def test_credit_exhaustion_is_distinct_from_temporary_rate_limits():
+    class RateLimitError(Exception):
+        code = 'credit_balance_exhausted'
+    assert ApiClient._classify(RateLimitError()) == 'quota'
+    RateLimitError.code = 'rate_limit_exceeded'
+    assert ApiClient._classify(RateLimitError()) == 'retry'
+
+
 def test_cancelled_api_stops_even_while_offline():
     stop = threading.Event()
     client = ApiClient(Config(openai_api_key='test'), cancel_event=stop)

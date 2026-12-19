@@ -128,6 +128,7 @@ def text_schema(source: dict[str, str]) -> dict | bool:
 
 
 _WORDS = re.compile(r"[^\W\d_]+(?:[’'][^\W\d_]+)*")
+_CONTACT = re.compile(r"(?:\b(?:https?://|www\.)\S+|\S+@\S+\.\S+)", re.I)
 _BOOK_LABEL = re.compile(
     r"(?:(?:chapter|part|volume|section|plate|figure|table|appendix)\s+"
     r"(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b"
@@ -152,7 +153,10 @@ def suspect_entries(source, translated, language):
         return []
     suspect = []
     for key, text in source.items():
-        original = FOOTNOTE_MARKER.sub("", text).casefold()
+        # A publisher's address can contain enough lowercase URL components
+        # to look like prose. Still check any sentences surrounding the links.
+        plain = FOOTNOTE_MARKER.sub("", text)
+        original = plain.casefold()
         result = FOOTNOTE_MARKER.sub("", translated[key]).casefold()
         if language == "en" and len(original) > 150 and len(result) < .37 * len(original):
             suspect.append(key)
@@ -163,7 +167,7 @@ def suspect_entries(source, translated, language):
         # Compare words so punctuation, spacing and note placement cannot
         # disguise a verbatim copy. Short names and citations can stay intact.
         if language not in ("en", "unknown") and words == _WORDS.findall(result):
-            prose = [w for w in _WORDS.findall(FOOTNOTE_MARKER.sub("", text)) if len(w) > 1 and w.islower()]
+            prose = [w for w in _WORDS.findall(_CONTACT.sub(" ", plain)) if len(w) > 1 and w.islower()]
             if (len(prose) >= 8 and len(set(prose)) >= 6) or re.search(r"[\u3040-\u9fff]{16}", original):
                 suspect.append(key)
                 continue
