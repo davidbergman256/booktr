@@ -150,7 +150,8 @@ def _format_context(chunk, book, summaries):
 
 def chunk_user_prompt(chunk: dict, synopses: dict, book: dict) -> str:
     source = {p["id"]: p["text"] for p in chunk["paragraphs"]}
-    return chunk_context(chunk, synopses, book) + "PARAGRAPHS_JSON:\n" + json.dumps(source, ensure_ascii=False)
+    task = "Translate the following entries into Czech (čeština, cs). Write every sentence in Czech.\n"
+    return chunk_context(chunk, synopses, book) + task + "PARAGRAPHS_JSON:\n" + json.dumps(source, ensure_ascii=False)
 
 
 def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict, depth: int = 0) -> dict:

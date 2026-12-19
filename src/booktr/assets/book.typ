@@ -12,6 +12,7 @@
 #let book-table(columns, ..cells) = context {
   set par(justify: false, first-line-indent: 0pt)
   set text(size: 0.88em)
+  set table.cell(breakable: false)
   let grid = table(columns: columns, stroke: 0.4pt + luma(175), inset: 0.35em, ..cells)
   let size = measure(grid, width: page.width - 2 * margins.x)
   block(width: 100%, breakable: size.height > 0.8 * (page.height - 2 * margins.y), grid)

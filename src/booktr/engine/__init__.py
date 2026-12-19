@@ -130,7 +130,8 @@ class Engine(JobContext):
 
         with self.job.source_pdf.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
-        signature = fingerprint(digest, SCHEMA_VERSION, ingest.EXTRACTION_VERSION, ingest.OCR_SYSTEM, ingest.SCAN_CHECK,
+        signature = fingerprint(digest, SCHEMA_VERSION, ingest.EXTRACTION_VERSION, ingest.OCR_SYSTEM,
+                                ingest.SCAN_CHECK, ingest.scans.SURVEY, ingest.scans.LAYOUT,
                                 segment.LANG_SYSTEM, model_settings(self.config, self.config.model_vision))
         artifacts = ["pages.json", "book.json", "layout.json", "extraction-report.json"]
         job = self.job
@@ -139,8 +140,8 @@ class Engine(JobContext):
         self._legacy_reprint = False
         try:
             recorded = job.read_json("fingerprints.json")
-            if ("structured_reader" not in recorded and (recorded.get("reader") or recorded.get("extraction"))
-                    and recorded.get("translation")):
+            if ("scan_reader" not in recorded and recorded.get("translation")
+                    and any(recorded.get(k) for k in ("structured_reader", "reader", "extraction"))):
                 book = job.read_json("book.json")
                 published = job.read_json("publication.json").get("manuscript_sha256")
                 final = job.read_json("final.json")
@@ -153,11 +154,11 @@ class Engine(JobContext):
                         from .publication import audit
                         audit(job.dir / "book.pdf", book, final)
                     self._legacy_reprint = True
-                    job.ensure_fingerprint("structured_reader", signature, [], [])
+                    job.ensure_fingerprint("scan_reader", signature, [], [])
         except (OSError, ValueError, TypeError, KeyError, AttributeError, BookTrError):
             pass
         # Translation checkpoints are independently bound to the whole book.
-        job.ensure_fingerprint("structured_reader", signature, artifacts, ["ingest"])
+        job.ensure_fingerprint("scan_reader", signature, artifacts, ["ingest"])
         if (self.job.exists("pages.json") or self.job.exists("book.json")) and not ingest.artifacts_valid(self.job):
             log.warning("Rebuilding damaged extraction from individually validated pages")
             # The PDF, OCR contract and settings still match. ingest.run checks

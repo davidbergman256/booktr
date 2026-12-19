@@ -20,6 +20,8 @@ def test_recall_counts_repeated_words_and_excludes_figure_labels():
 
 
 def test_caption_does_not_interrupt_sentence_or_detach_from_figure():
+    assert not segment.is_caption({"text": "Figure 1.7 is a depiction of this process."})
+    assert segment.is_caption({"text": "Figure 1.7: Summary"})
     pages = [{"index": 1, "text": "The location of the village near several"},
              {"index": 2, "blocks": [
                  {"type": "paragraph", "text": "Fig. 1. Bridge", "bbox": [20, 200, 190, 210]},
@@ -30,6 +32,15 @@ def test_caption_does_not_interrupt_sentence_or_detach_from_figure():
     assert sentence["text"].endswith("several springs was significant.")
     assert sentence["source_pages"] == [1, 2]
     assert book["images"][0]["caption_id"] == caption["id"]
+
+
+def test_scanner_hand_cannot_become_a_figure_or_cover(tmp_path):
+    meta = {"index": 1, "cover": None, "ocr_image": "unused.png",
+            "scan": {"art": [], "holding_hand": True}}
+    page = ingest._normalize_ocr(
+        '{"blocks":[{"text":"Opening words"}],"figures":[{"bbox":[560,0,999,999]}],'
+        '"decorative_cover":true}', meta, tmp_path)
+    assert page["text"] == "Opening words" and not page["images"] and not page["cover"]
 
 
 def test_table_is_text_and_figure_stays_with_its_own_caption():

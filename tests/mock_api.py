@@ -40,6 +40,8 @@ class MockApi:
         if tag == "LANG":
             return "en"
         if tag == "OCR":
+            if "holding_hand" in system:
+                return '{"top":"top","layout":"single","blank":false,"holding_hand":false,"art":[]}'
             return self.ocr_text
         return "OK"
 

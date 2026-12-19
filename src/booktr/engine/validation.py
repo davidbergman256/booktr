@@ -5,7 +5,7 @@ import json
 import re
 
 FOOTNOTE_MARKER = re.compile(r"\[\[FN:([^\]\s]+)\]\]")
-CONTRACT_VERSION = "source-text-v3"
+CONTRACT_VERSION = "source-text-v4"
 
 
 def fixed_entries(book):
@@ -123,7 +123,7 @@ def text_schema(source: dict[str, str]) -> dict | bool:
             "properties": {key: {"type": "string"} for key in source}}
 
 
-_WORDS = re.compile(r"[^\W\d_]+")
+_WORDS = re.compile(r"[^\W\d_]+(?:[’'][^\W\d_]+)*")
 _BOOK_LABEL = re.compile(
     r"(?:(?:chapter|part|volume|section|plate|figure|table|appendix)\s+"
     r"(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b"
@@ -143,13 +143,8 @@ and but from into that through about after said what who then how why
 
 
 def suspect_entries(source, translated, language):
-    """Flag copied English prose and severe omissions, not individual names.
-
-    Use contiguous source phrases with function words. A citation, surname,
-    place, year or acronym is not enough to classify an entry as untranslated.
-    No Latin-script length heuristic is applied to non-English originals.
-    """
-    if language not in ("en", "unknown"):
+    """Detect copied prose across languages, with finer checks for English."""
+    if language == "cs":
         return []
     suspect = []
     for key, text in source.items():
@@ -160,6 +155,15 @@ def suspect_entries(source, translated, language):
             continue
         words = _WORDS.findall(original)
         if not words:
+            continue
+        # Compare words so punctuation, spacing and note placement cannot
+        # disguise a verbatim copy. Short names and citations can stay intact.
+        if language not in ("en", "unknown") and words == _WORDS.findall(result):
+            prose = [w for w in _WORDS.findall(FOOTNOTE_MARKER.sub("", text)) if len(w) > 1 and w.islower()]
+            if (len(prose) >= 8 and len(set(prose)) >= 6) or re.search(r"[\u3040-\u9fff]{16}", original):
+                suspect.append(key)
+                continue
+        if language not in ("en", "unknown"):
             continue
         unchanged = original.strip() == result.strip()
         # Captions and chapter headings may only contain one function word.
@@ -201,9 +205,11 @@ def validate_publication(book, final):
     """Recheck the complete manuscript, including handoffs from stored jobs."""
     original = source_entries(book)
     validate_text_map(original, final)
-    if any(final[k] != text for k, text in fixed_entries(book).items()):
+    fixed = fixed_entries(book)
+    if any(final[k] != text for k, text in fixed.items()):
         raise ValueError("A formula or table identifier changed during translation")
-    failed = suspect_entries(original, final, book.get("source_lang", "unknown"))
+    failed = suspect_entries({k: v for k, v in original.items() if k not in fixed},
+                             final, book.get("source_lang", "unknown"))
     if failed:
         raise ValueError(f"untranslated or shortened text in {failed[:5]}")
     return final

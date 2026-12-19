@@ -128,6 +128,12 @@ def test_untranslated_sentences_and_severe_omissions_are_detected():
     assert not suspect_entries({"title": "New York"}, {"title": "New York"}, "en")
 
 
+def test_italian_prose_is_rejected_even_when_only_punctuation_changed():
+    source = {"p": "Il cielo era quella parte della terra che non si poteva toccare."}
+    assert suspect_entries(source, {"p": source["p"][:-1]}, "it") == ["p"]
+    assert not suspect_entries(source, {"p": "Nebe bylo tou částí země, které se nedalo dotknout."}, "it")
+
+
 def test_copied_english_is_retranslated_and_reviewed_in_isolation(fake_engine):
     bad = "The coach had already left before I reached the gate."
     book = segment.build_book([bad + "\n\nI stopped and looked back."], "Journey", "en")

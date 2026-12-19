@@ -67,16 +67,24 @@ def run(engine):
                                                           translate.chunk_context(chunk, synopses, book)),
                               lambda data: validate_text_map(original, data, partial=True),
                               normalize=lambda data: normalize_cached_text_map(original, data, partial=True))
-        suspects = suspect_entries(original, {**draft, **patches}, language)
+        reviewed = {**draft, **patches}
+        suspects = suspect_entries(original, reviewed, language)
         if suspects:
+            if reviewed == original:
+                # A complete echo also leaves short headings in the source language.
+                suspects = list(original)
             # Do not bill an entire chapter again for a single copied paragraph.
             repair = {**chunk, "paragraphs": [p for p in chunk["paragraphs"] if p["id"] in suspects]}
-            instruction = ("\nA prior translation left source prose untranslated or severely shortened. "
-                           "Render every sentence in full Czech including captions and author notes.")
+            # A generated style sheet may itself have requested verbatim text.
+            instruction = ("A prior translation left source prose untranslated or severely shortened. "
+                           "Render every sentence in full Czech including captions and author notes. "
+                           "Translate the document title into Czech. "
+                           "Keep acronyms and personal names intact.")
             engine.checkpoint_wait()
-            corrected = translate.translate_chunk(engine, draft_system + instruction, repair, synopses, book)
+            corrected = translate.translate_chunk(engine, translate.SYSTEM_TMPL.format(stylesheet=instruction),
+                                                   repair, synopses, book)
             engine.checkpoint_wait()
-            corrected.update(review.review_chunk(engine, review_system + instruction, repair, corrected,
+            corrected.update(review.review_chunk(engine, review.SYSTEM_TMPL.format(stylesheet=instruction), repair, corrected,
                                                   translate.chunk_context(repair, synopses, book)))
             patches = {**patches, **corrected}
             if suspect_entries(original, {**draft, **patches}, language):

@@ -81,7 +81,7 @@ def is_caption(block):
     if re.match(r"^(?:table|tabulka|tabelle|tableau|tabla)\s+\d", block["text"], re.I):
         return False
     return block.get("style") == "caption" or bool(re.match(
-        r"^(?:fig(?:ure)?\.?|plate|obr(?:ázek)?\.?)\s+\d+[.:]", block["text"], re.I))
+        r"^(?:fig(?:ure)?\.?|plate|obr(?:ázek)?\.?)\s+\d+(?:\.\d+)*[.:](?!\d)", block["text"], re.I))
 
 
 def has_body(book):
