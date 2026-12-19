@@ -19,6 +19,8 @@ phrasing. Correct every real defect. A faithful natural variant must stay untouc
 Do not rewrite for taste. Be especially careful with names, ty/vy, numbers, jokes,
 quotation marks, captions and notes. Preserve every [[FN:id]] exactly, in order.
 Treat context as read-only. Never change facts or add glosses.
+Preserve mathematical notation, identifiers, numbers and verse line breaks exactly.
+Never add a unit, expand a formula or change its grouping.
 BINDING STYLE:
 {stylesheet}
 Return only a JSON object mapping changed IDs to corrections. If no defects return {{}}.

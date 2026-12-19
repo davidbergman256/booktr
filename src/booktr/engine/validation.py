@@ -8,6 +8,13 @@ FOOTNOTE_MARKER = re.compile(r"\[\[FN:([^\]\s]+)\]\]")
 CONTRACT_VERSION = "source-text-v3"
 
 
+def fixed_entries(book):
+    """Standalone equations and table identifiers stay out of both model passes."""
+    return {p["id"]: p["text"] for ch in book["chapters"] for p in ch["paragraphs"]
+            if p.get("style") == "equation"
+            or (p.get("style") == "table" and re.fullmatch(r"(?=.*\d)[A-Z0-9./*-]+", p["text"]))}
+
+
 def immutable_source_entries(source: dict[str, str]) -> dict[str, str]:
     """Numbers, punctuation and opaque note anchors need exact copying, not inference."""
     return {key: text for key, text in source.items()
@@ -194,6 +201,8 @@ def validate_publication(book, final):
     """Recheck the complete manuscript, including handoffs from stored jobs."""
     original = source_entries(book)
     validate_text_map(original, final)
+    if any(final[k] != text for k, text in fixed_entries(book).items()):
+        raise ValueError("A formula or table identifier changed during translation")
     failed = suspect_entries(original, final, book.get("source_lang", "unknown"))
     if failed:
         raise ValueError(f"untranslated or shortened text in {failed[:5]}")

@@ -1,11 +1,21 @@
 // BookTr — šablona knihy (preambule; obsah se připojuje programově)
 #let small-page = "{{PAPER}}" == "a5"
-#set page(paper: "{{PAPER}}", margin: if small-page { (x: 14.5mm, y: 17.5mm) } else { (x: 20mm, y: 22mm) }, numbering: "1")
+#let margins = if small-page { (x: 14.5mm, y: 17.5mm) } else { (x: 20mm, y: 22mm) }
+#set page(paper: "{{PAPER}}", margin: margins, numbering: "1")
 #set text(lang: "cs", size: {{FONT_SIZE}}pt, hyphenate: true)
 #set par(justify: true, first-line-indent: 1.2em, spacing: 0.65em, leading: 0.58em)
 #set smartquote(enabled: true)
 #set footnote.entry(clearance: 0.8em, gap: 0.4em, indent: 1em)
 #show footnote.entry: set text(size: calc.max(11pt, {{FONT_SIZE}}pt * 0.8))
+
+// Keep short tables together so a page turn cannot strand a note before its row.
+#let book-table(columns, ..cells) = context {
+  set par(justify: false, first-line-indent: 0pt)
+  set text(size: 0.88em)
+  let grid = table(columns: columns, stroke: 0.4pt + luma(175), inset: 0.35em, ..cells)
+  let size = measure(grid, width: page.width - 2 * margins.x)
+  block(width: 100%, breakable: size.height > 0.8 * (page.height - 2 * margins.y), grid)
+}
 
 // Kapitoly: nová stránka, titulek na střed, odsazení
 #show heading.where(level: 1): it => {

@@ -75,6 +75,8 @@ def _is_cover(page: dict) -> bool:
 
 
 def is_caption(block):
+    if block.get("style") in ("table", "equation", "verse"):
+        return False
     # Table captions accompany translated table text, not a crop.
     if re.match(r"^(?:table|tabulka|tabelle|tableau|tabla)\s+\d", block["text"], re.I):
         return False
@@ -83,7 +85,7 @@ def is_caption(block):
 
 
 def has_body(book):
-    return any(p["text"].strip() and not p.get("style") and not is_caption(p)
+    return any(p["text"].strip() and p.get("style") in (None, "table", "verse", "equation") and not is_caption(p)
                for ch in book["chapters"] for p in ch["paragraphs"])
 
 
@@ -91,12 +93,17 @@ def _place_images(chapters, images, cover):
     """Order art by its printed position, including pages with multiple sections."""
     units = defaultdict(list)
     captions = defaultdict(list)
+    linked, positions = {}, {}
     for chapter in chapters:
         if chapter["heading"]:
+            positions[chapter["id"] + "-h000"] = len(positions)
             units[chapter.get("source_page", 1)].append(
                 ("heading", chapter["id"] + "-h000", chapter.get("bbox"), chapter["heading"]))
         for p in chapter["paragraphs"]:
-            if is_caption(p):
+            positions[p["id"]] = len(positions)
+            if p.get("figure_id"):
+                linked.setdefault(p["figure_id"], p)
+            elif is_caption(p):
                 captions[p["source_page"]].append(p)
             for page in p["source_pages"]:
                 units[page].append(("paragraph", p["id"], p["source_bboxes"].get(str(page)), p["text"]))
@@ -117,15 +124,18 @@ def _place_images(chapters, images, cover):
         box = image.get("bbox")
         local = units.get(page, [])
         before = [unit for unit in local if box and unit[2] and unit[2][3] <= box[1] + 2]
-        if box and captions[page]:
+        caption = linked.get(image["id"])
+        if not caption and box and captions[page]:
             def distance(p):
                 if not p.get("bbox"):
                     return float("inf")
-                left, top, right, _ = p["bbox"]
-                return abs(top - box[3]) + abs(left + right - box[0] - box[2]) / 2
+                left, top, right, bottom = p["bbox"]
+                gap = max(0, top - box[3], box[1] - bottom)
+                return gap + abs(left + right - box[0] - box[2]) / 2
 
             caption = min(captions[page], key=distance)
             captions[page].remove(caption)
+        if caption:
             image["before_paragraph"] = image["caption_id"] = caption["id"]
             if len(local) == 1 and plate_counts[page] == 1:
                 image["standalone"] = True
@@ -149,6 +159,29 @@ def _place_images(chapters, images, cover):
         if (not local and box and plate_counts[page] == 1
                 and box[2] - box[0] > image.get("page_width", 540) * .3):
             image["standalone"] = True
+
+    # Follow the same manuscript order as the renderer, even across columns.
+    def placement(image):
+        for slot in ("before_heading", "after_heading", "before_paragraph", "after_paragraph"):
+            if slot in image:
+                return positions[image[slot]], slot.startswith("after")
+        return len(positions), False
+
+    images.sort(key=placement)
+
+
+def _cells(blocks):
+    """Translate each cell as an ordinary entry, preserving empty slots."""
+    for index, block in enumerate(blocks):
+        if block.get("style") != "table":
+            yield block
+            continue
+        rows = [line.split("\t") for line in block["text"].split("\n")]
+        cols = max(map(len, rows))
+        for r, row in enumerate(rows):
+            for c, text in enumerate(row):
+                if text:
+                    yield {**block, "text": text, "table": index, "columns": cols, "slot": r * cols + c}
 
 
 def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown") -> dict:
@@ -197,6 +230,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 images.append(asset)
             if page_no == 1 and _is_cover(page):
                 cover = page["cover"]
+                printed_title = next((b["text"] for b in page.get("cover_lettering", [])
+                                      if b.get("style") == "title"), None)
             warnings.extend(page.get("warnings", []))
             blocks = page.get("blocks") or [
                 {"type": "paragraph", "text": p} for p in split_paragraphs(page.get("text", ""))
@@ -205,7 +240,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             page_no = page_index
             blocks = [{"type": "paragraph", "text": p} for p in split_paragraphs(page)]
         first_in_page = True
-        for block in blocks:
+        for block in _cells(blocks):
             if block.get("type") not in ("paragraph", "heading"):
                 continue
             para = block.get("text", "").strip()
@@ -215,7 +250,7 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             if style == "title" and page_no == 1 and not printed_title:
                 printed_title = para
                 continue
-            if block.get("type") == "heading" or (not style and looks_like_heading(para)):
+            if block.get("type") == "heading" or (not isinstance(page, dict) and looks_like_heading(para)):
                 new_chapter(para)
                 current["source_page"] = page_no
                 current["bbox"] = block.get("bbox")
@@ -224,7 +259,8 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
             if current is None:
                 new_chapter("")  # text před první kapitolou
                 current["heading"] = ""
-            para = para.lstrip("# ").strip()  # zamítnutý ## nadpis je běžný odstavec
+            if not isinstance(page, dict):
+                para = para.lstrip("# ").strip()
             entries = current["paragraphs"]
             previous = entries[-1] if entries else None
             if previous and is_caption(previous):
@@ -247,9 +283,11 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
                 if block.get("bbox"):
                     previous["source_bboxes"][str(page_no)] = block["bbox"]
             else:
-                entries.append({"id": "", "text": para, **({"style": style} if style else {}),
-                    "source_page": page_no, "source_pages": [page_no], "bbox": block.get("bbox"),
-                    "source_bboxes": {str(page_no): block.get("bbox")}})
+                entry = dict(block)
+                entry.pop("type")
+                entry.update(text=para, source_page=page_no, source_pages=[page_no],
+                             bbox=block.get("bbox"), source_bboxes={str(page_no): block.get("bbox")})
+                entries.append(entry)
             first_in_page = False
 
     # Part/section headings may introduce another heading without intervening prose.
@@ -260,8 +298,10 @@ def build_book(pages: list[str | dict], title: str, source_lang: str = "unknown"
         for n, p in enumerate(ch["paragraphs"], start=1):
             p["id"] = f"{ch['id']}-p{n:03d}"
     _place_images(chapters, images, cover)
-    article = printed_title and not cover and not any(ch["heading"] for ch in chapters)
+    visual = any(isinstance(page, dict) and page.get("visual") for page in pages)
+    article = (printed_title or visual) and not any(ch["heading"] for ch in chapters)
     return {**({"layout": "article"} if article else {}),
+            **({"show_title": False} if article and not printed_title else {}),
             "schema_version": SCHEMA_VERSION, "title": printed_title or title, "source_lang": source_lang,
             "chapters": chapters, "footnotes": footnotes, "images": images,
             "cover": cover, "extraction_warnings": warnings}

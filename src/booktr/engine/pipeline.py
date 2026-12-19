@@ -11,7 +11,7 @@ from ..errors import BookTrError
 from . import review, translate
 from .stylesheet import WHOLE_BOOK_STYLE, fits_one_request
 from .checkpoints import cached_call, checkpoint_key, model_settings
-from .validation import normalize_cached_text_map, source_entries, suspect_entries, validate_text_map
+from .validation import fixed_entries, normalize_cached_text_map, source_entries, suspect_entries, validate_text_map
 
 
 def run(engine):
@@ -39,8 +39,12 @@ def run(engine):
         chunks = translate.plan_chunks(book, engine.config)
     draft_settings = model_settings(engine.config, engine.config.model_draft)
     review_settings = model_settings(engine.config, engine.config.model_review, review=True)
+    fixed = fixed_entries(book)
     keyed = []
     for chunk in chunks:
+        chunk["paragraphs"] = [p for p in chunk["paragraphs"] if p.get("source_id", p["id"]) not in fixed]
+        if not chunk["paragraphs"]:
+            continue
         chunk["draft_system"] = translate.SYSTEM_TMPL.format(stylesheet=style)
         chunk["review_system"] = review.SYSTEM_TMPL.format(stylesheet=style)
         chunk["context"] = translate.chunk_user_prompt(chunk, synopses, book)
@@ -104,7 +108,7 @@ def run(engine):
             text = parts[key]["draft"][p["id"]]
             drafted[ident].append(text)
             reviewed[ident].append(parts[key]["patches"].get(p["id"], text))
-    draft = {key: " ".join(values) for key, values in drafted.items()}
+    draft = {key: fixed[key] if key in fixed else " ".join(drafted[key]) for key in source}
     patches = {key: " ".join(values) for key, values in reviewed.items() if values != drafted[key]}
     try:
         validate_text_map(source, draft)

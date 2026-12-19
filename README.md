@@ -20,10 +20,14 @@ limits are 1,200 words, 100 entries and 12,000 characters for that shortcut.
 Drafts and reviews have separate checkpoints. Reselect the PDF to resume or
 to reprint a finished translation at a different font size.
 
-The app separates a genuine cover from the opening text. It keeps illustrations
-in reading order, translates detected text captions, and puts each caption on
-the same page as its picture. It preserves the artwork itself, so lettering
+The app separates a genuine cover from the opening text. The page reader
+distinguishes chapter openings from sections, lists and form labels. It links
+captions to pictures in reading order, even when a caption sits above its
+picture. The main caption prints with the picture. BookTr preserves the artwork itself, so lettering
 inside a drawing or a decorative cover can remain in the original language.
+Detected tables reflow as grids of translated cells. Standalone equations
+keep their transcribed notation. Check the grouping of fractions and any
+labels that span several cells against the original.
 Footnotes are translated once, linked at each reference, renumbered in reading
 order and typeset at the foot of the new pages. Unresolved note references
 stop the export. Before replacing a finished PDF, BookTr checks its printed
@@ -87,9 +91,13 @@ The desktop app can also request a missing key for the current session.
 
 BookTr reads straightforward single-column text locally. Other pages use
 `model_vision` (default `gpt-6.1-terra`) to find reading order, notes and
-illustrations. BookTr crops the art from the page locally. It checks for
-omitted words when enough selectable text is available. Scans without a text
-layer have no independent word check. Tables and formulas may reflow as text.
+illustrations. BookTr crops the art from the page locally. With enough
+selectable text, it checks for missing words or Japanese and Chinese characters.
+During translation, scans with little selectable text can incur a second
+vision request. The model reviews the printed area using repeated lines in
+the document as spelling clues. The completion screen lists source pages
+flagged for review. The job's `pages.json` records corrections and uncertain
+blocks under `scan_check`. Both readings can miss the same error.
 
 Drafting and source-based review default to `gpt-6-luna` with reasoning
 set to `none`. The reviewer returns only changes. A malformed edit or a likely

@@ -21,6 +21,8 @@ Keep the same forms of address even in interrupted dialogue. Translate captions
 and all narrative prose. Preserve names and citations but add no English glosses.
 Use Czech quotation marks „…“ and natural Czech word order.
 
+Preserve mathematical notation, identifiers, numbers and verse line breaks exactly.
+Never add a unit, expand a formula or change its grouping.
 STYLE SHEET:
 {stylesheet}
 

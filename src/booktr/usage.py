@@ -81,6 +81,11 @@ def completion_summary(job):
         elif (cost := report.get("estimated_usd")) is not None:
             amount = "< 0,01" if cost < .01 else f"{cost:.2f}".replace(".", ",")
             fields.append(f"Odhad za tento běh {amount} USD")
+        if job.exists("extraction-report.json"):
+            uncertain = job.read_json("extraction-report.json").get("uncertain_pages", [])
+            if uncertain:
+                pages = ", ".join(map(str, uncertain[:12])) + ("…" if len(uncertain) > 12 else "")
+                fields.append(f"Zkontrolujte přepis předlohy na str. {pages}")
         return "  ·  ".join(fields)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""

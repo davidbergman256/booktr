@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
+from itertools import groupby
 from pathlib import Path
 
 from ..errors import BookTrError
@@ -132,7 +133,7 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
             # A tall plate must leave room for its caption. A single dimension
             # keeps the embedded art's aspect ratio intact.
             area_width = .78 * asset.get("page_width", 540)
-            width_percent = min(100, 100 * width / max(1, area_width),
+            width_percent = min(100, max(28, 100 * width / max(1, area_width)),
                                 86 * width / max(1, height))
             if asset.get("standalone"):
                 width_percent = min(92, max(width_percent, min(78, 110 * width / max(1, height))))
@@ -158,15 +159,17 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
     if cover:
         path = json.dumps(cover["path"], ensure_ascii=False)
         parts.append(f'#page(margin: 0pt, numbering: none)[#image({path}, width: 100%, height: 100%, fit: "contain")]')
-    front = title_page_entries(book)
+    front = title_page_entries(book) if book.get("show_title", True) else []
     title = content(final.get("book-title") or book.get("title", "Kniha"))
     byline = "".join(f'\n#v(1.1em)\n#text(size: 16pt, style: "italic")[{content(final[key])}]'
                      for key in front[1:])
     parts.append(f'#set document(title: [{title}])')
-    if article:
+    if article and cover:
+        parts.append("#counter(page).update(1)")
+    if article and book.get("show_title", True):
         parts.append('#align(center)[#set par(justify: false)\n'
                      f'#text(size: 26pt, weight: "bold", hyphenate: false)[{title}]{byline}]\n#v(0.65em)')
-    else:
+    elif not article:
         parts.append('#page(numbering: none)[#align(center + horizon)['
                      f'#text(size: 26pt, weight: "bold")[{title}]{byline}'
                      '\n#v(1.25em)\n#line(length: 14%, stroke: 0.7pt)]]')
@@ -178,7 +181,20 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
             parts.append(("== " if article else "= ") + content(final[ident]))
             parts.append("")
             place("after_heading", ident)
-        for p in ch["paragraphs"]:
+        for _, group in groupby(ch["paragraphs"], key=lambda p: (p["source_page"], p["table"])
+                                if "table" in p else p["id"]):
+            cells = list(group)
+            p = cells[0]
+            if "table" in p:
+                cols = p["columns"]
+                slots = ["[]"] * ((cells[-1]["slot"] // cols + 1) * cols)
+                for cell in cells:
+                    place("before_paragraph", cell["id"])
+                    slots[cell["slot"]] = "[" + content(final[cell["id"]]) + "]"
+                parts.append(f'#book-table({cols}, ' + ", ".join(slots) + ")\n")
+                for cell in cells:
+                    place("after_paragraph", cell["id"])
+                continue
             ident = p["id"]
             place("before_paragraph", ident)
             if ident not in shown_captions and ident not in placeholders and ident not in front:
@@ -187,13 +203,17 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                     text = re.sub(r"(?<!\S)\](?!\S)\s*", "", text).strip()
                 if text:
                     body = content(text)
-                    if article:
-                        if p.get("style") == "byline":
-                            body = f'#align(center)[#text(size: 0.92em, style: "italic")[{body}]]\n#v(0.9em)'
-                        elif p.get("style") == "section":
-                            body = f"== {body}"
-                        elif "\n" in body:
-                            body = body.replace("\n", "#linebreak() ")
+                    if p.get("style") == "byline":
+                        body = f'#align(center)[#text(size: 0.92em, style: "italic")[{body}]]\n#v(0.9em)'
+                    elif p.get("style") == "caption":
+                        body = f'#text(size: 0.9em, style: "italic")[{body}]'
+                    elif p.get("style") == "section":
+                        body = f"== {body}"
+                    elif p.get("style") == "equation":
+                        body = body.replace("\n", "#linebreak() ")
+                        body = f"#align(center)[{body}]"
+                    elif "\n" in body:
+                        body = body.replace("\n", "#linebreak() ")
                     if strip_orphans:
                         # Plain-text editions often mark italics with paired
                         # underscores. Only convert balanced textual spans.

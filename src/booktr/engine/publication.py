@@ -99,7 +99,10 @@ def _preview(image):
     """Compare visible ink, ignoring the matte of fully transparent pixels."""
     from PIL import Image
 
-    preview = image.resize((48, 48)).convert("RGBA")
+    # Fractional placement can give a PDFium bitmap a transparent border.
+    # Sample the same visible extent at every font size.
+    bounds = image.getbbox() if image.mode == "RGBA" else None
+    preview = image.resize((48, 48), box=bounds).convert("RGBA")
     white = Image.new("RGBA", preview.size, "white")
     return Image.alpha_composite(white, preview).convert("RGB")
 
@@ -148,7 +151,7 @@ def audit(path, book, final, *, directory=None):
         references.append(match[1])
         return labels.setdefault(match[1], str(len(labels) + 1))
 
-    duplicate = title_page_entries(book)[:1]
+    duplicate = title_page_entries(book)[:1] if book.get("show_title", True) else ["book-title"]
     for key, original in source_entries(book).items():
         if key in duplicate or key in note_ids or original.strip().casefold() == "[illustration]":
             continue
