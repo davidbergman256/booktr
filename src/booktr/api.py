@@ -194,7 +194,8 @@ class ApiClient:
                     self._gate.notify_all()
         resp = response.parse()
         usage = getattr(resp, "usage", None)
-        self.usage.add(model, system.partition("]")[0].lstrip("[")[:24], usage)
+        self.usage.add(model, system.partition("]")[0].lstrip("[")[:24], usage,
+                       request_id=response.headers.get("x-request-id"), response_id=getattr(resp, "id", None))
         if usage:
             log.info("api call model=%s in=%s out=%s", model,
                      usage.prompt_tokens, usage.completion_tokens)

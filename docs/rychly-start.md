@@ -28,7 +28,7 @@ Klíč vložte do skrytého pole. **Ověřit** načte seznam modelů nebo hlasů
 
 ## První kniha
 
-**Přeložit knihu** vytvoří české PDF. V **Audiokniha** si vyberte hotový překlad nebo vlastní české PDF či TXT. **Odhad ceny** u uložené knihy nic neúčtuje. **Namluvit** spustí placené čtení. Překlad a čtení používají samostatné služby. Text knihy se odesílá příslušné službě.
+**Přeložit knihu** vytvoří české PDF. V **Audiokniha** si vyberte hotový překlad nebo vlastní české PDF či TXT. **Odhad ceny** u uložené knihy nic neúčtuje. **Namluvit** spustí placené čtení. Překlad a čtení používají samostatné služby. Text knihy se odesílá příslušné službě. U skenů, ilustrací a složitějších stránek se při překladu posílá do OpenAI také obrázek celé stránky.
 
 Tlačítko **Přehrát** otevře hotovou audioknihu bez dalšího placení. Ponechte soubor `.chapters.json` vedle nahrávky. Po přerušení vyberte stejnou knihu a hlas.
 

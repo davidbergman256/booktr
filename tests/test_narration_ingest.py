@@ -103,7 +103,7 @@ def test_scanned_book_transcribes_front_page_before_omitting_empty_cover_text(jo
 #page[#image("cover.png", width: 100%, height: 100%)]
 #page[#image("scan.png", width: 100%, height: 100%)]
 ''')
-    api = TranscriptionOnlyApi({1: {"blocks": [], "footnotes": [], "figures": []}, 2: {
+    api = TranscriptionOnlyApi({1: {"blocks": [], "decorative_cover": True}, 2: {
         "blocks": [{"type": "heading", "text": "Druhá kapitola"},
                    {"type": "paragraph", "text": "Český text naskenované knihy."}],
         "footnotes": [], "figures": [],
@@ -287,7 +287,7 @@ def test_printed_book_and_saved_translation_have_the_same_narration(job, config,
     rebuilt, spoken = prepare_source(imported, config)
     assert rebuilt["title"] == book["title"]
     assert len(rebuilt["chapters"]) == 1 and len(rebuilt["footnotes"]) == 2
-    assert rebuilt["images"][0]["caption_id"]
+    assert any(p.get("style") == "caption" for p in rebuilt["chapters"][0]["paragraphs"])
     for factory in (GoogleProvider, ElevenLabsProvider):
         provider = factory(config)
         try:

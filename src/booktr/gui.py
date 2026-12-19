@@ -364,7 +364,7 @@ class App(ctk.CTk):
                             'Text knihy odešleme této službě. Namluvení se účtuje podle vašeho tarifu. ')
         else:
             description += ('Vložte klíč OpenAI API pro překlad knihy nebo čtení skenů. '
-                            'Text a případné skeny odešleme do OpenAI. Cena závisí na využití API. ')
+                            'Text a obrázky skenovaných nebo složitých stránek odešleme do OpenAI. Cena závisí na využití API. ')
         self.label(self.frame, description, muted=True, wraplength=680, justify='left',
                    anchor='w').pack(fill='x', pady=(0, 12))
         row = ctk.CTkFrame(self.frame, fg_color=BG)

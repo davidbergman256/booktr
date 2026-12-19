@@ -1,5 +1,37 @@
 # Reading complete pages with vision
 
+## App verification on 19 December 2026
+
+Both translations started with empty job folders and used the normal engine.
+The scan used the article's printed title without a manual override. The
+paper's six figures and three note links passed the PDF publication check.
+The scan contains superscripts ¹ and ² with no definitions in the excerpt,
+so they remain superscripts. Both manuscripts reprinted at 20 pt offline.
+
+| Source | OpenAI responses | Estimated USD | Time | Pages at 14 pt | Pages at 20 pt |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qālūnyā scan, 2 pages | 4 | 0.0128 | 16.9 s | 2 | 3 |
+| NAACL paper, 8 pages | 51 | 0.0929 | 35.2 s | 13 | 24 |
+
+The estimates use the reported tokens. Including development retries, the
+integration runs produced 118 distinct request IDs and cost an estimated
+$0.296. The paper initially stopped on table captions and on conference names
+in citations. The final clean runs include the fixes. These are two examples.
+They cannot establish a success rate across books. Complex tables and
+equations can lose formatting. Figure labels remain in the source language.
+
+To reproduce with your own PDF, choose an unused output path. This spends
+OpenAI credits. The report lists each returned request ID in `usage.receipts`.
+
+```sh
+.venv/bin/python scripts/benchmark_book.py book.pdf --output-dir outputs/new-run
+```
+
+## Standalone prototype at commit 5109615
+
+The following measurements and commands refer to that historical snapshot.
+The app now contains the reader. The separate trial script was retired.
+
 This is an experimental English-to-Czech command, separate from the desktop app.
 It reads 1–10 selected pages, renders each at 160 dpi and sends the page image and
 any selectable text to OpenAI. Terra locates paragraphs, notes and illustrations.
@@ -7,7 +39,7 @@ BookTr crops the original rendering and uses its existing translation, editorial
 review and Typst export. The new article layout puts the title above the text.
 Ordinary book exports retain their title page.
 
-## Reproduce
+### Reproduce the historical trial
 
 Run from the repository root with the usual private BookTr configuration.
 The first command spends API credits. Remove `--publish` to test extraction alone.
@@ -30,7 +62,7 @@ the extracted manuscript. Human review still matters for omissions, reading orde
 crop boundaries and Czech quality. Earlier successful exports can remain in the
 folder after a later failure. Check the latest report and PDF hash.
 
-## Live trial on 19 December 2026
+### Prototype results on 19 December 2026
 
 | Input | Pages read | Observation |
 | --- | --- | --- |

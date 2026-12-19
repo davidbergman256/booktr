@@ -175,7 +175,8 @@ def _plan(book: dict, final: dict, provider, *, legacy_pauses=False) -> list[Spe
                 raise BookTrError("unknown", "Audiobook requires a complete translated book")
             if paragraph.get("text", "").strip().casefold() != "[illustration]":
                 prose = _speech_text(translated)
-                text_parts.append(_with_pause(prose) if spoken_pauses and paragraph["id"] in captions else prose)
+                caption = paragraph["id"] in captions or paragraph.get("style") == "caption"
+                text_parts.append(_with_pause(prose) if spoken_pauses and caption else prose)
             # Read a repeated note only once, immediately after its first owner.
             text_parts.extend(following_notes(translated))
         source_pages = {page for paragraph in chapter.get("paragraphs", [])

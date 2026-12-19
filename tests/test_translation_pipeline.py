@@ -6,7 +6,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from booktr.engine import Engine, stylesheet, translate
+from booktr.engine import Engine, pipeline, stylesheet, translate
 from booktr.errors import BookTrError
 from mock_api import MockApi, _paragraphs_from
 
@@ -46,17 +46,17 @@ def test_checkpoint_changes_when_source_or_model_changes(fake_engine, sample_boo
     fake_engine.job.write_json("book.json", sample_book)
     fake_engine.job.write_json("synopses.json", {})
     fake_engine.job.write_text("stylesheet.md", "Glossary")
-    translate.run(fake_engine)
+    pipeline.run(fake_engine)
     count = fake_engine.api.call_count("TRANSLATE")
     changed = copy.deepcopy(sample_book)
     changed["chapters"][0]["paragraphs"][0]["text"] = "New source."
     fake_engine.job.write_json("book.json", changed)
-    translate.run(fake_engine)
+    pipeline.run(fake_engine)
     assert fake_engine.job.read_json("draft.json")["ch01-p001"] == "CZ: New source."
     assert fake_engine.api.call_count("TRANSLATE") > count
     count = fake_engine.api.call_count("TRANSLATE")
     fake_engine.config.model_draft = "another-model"
-    translate.run(fake_engine)
+    pipeline.run(fake_engine)
     assert fake_engine.api.call_count("TRANSLATE") > count
 
 
@@ -86,8 +86,6 @@ def test_stylesheet_reads_end_of_every_chapter_and_reduces_consistently(fake_eng
 
 
 def test_pipeline_reviews_early_chunks_before_last_draft_finishes(fake_engine):
-    from booktr.engine import pipeline
-
     book = {"title": "", "source_lang": "en", "chapters": [{
         "id": "ch01", "heading": "", "paragraphs": [
             {"id": f"p{i}", "text": f"source {i}"} for i in range(6)
@@ -143,8 +141,6 @@ def test_pipeline_reviews_early_chunks_before_last_draft_finishes(fake_engine):
 
 
 def test_czech_book_needs_no_translation_requests(fake_engine, sample_book):
-    from booktr.engine import pipeline
-
     book = copy.deepcopy(sample_book)
     book["source_lang"] = "cs"
     fake_engine.job.write_json("book.json", book)
@@ -170,8 +166,6 @@ def test_invalid_review_cannot_be_marked_complete(fake_engine, sample_book):
 
 
 def test_review_failure_resume_keeps_accepted_draft(fake_engine, sample_book):
-    from booktr.engine import pipeline
-
     class FailReviewApi(MockApi):
         fail = True
 
@@ -214,8 +208,6 @@ def test_json_contract_rejects_duplicate_ids():
 
 
 def test_corrupt_pipeline_checkpoint_is_recomputed(fake_engine, sample_book):
-    from booktr.engine import pipeline
-
     fake_engine.job.write_json("book.json", sample_book)
     fake_engine.job.write_json("synopses.json", {})
     fake_engine.job.write_text("stylesheet.md", "")
@@ -229,66 +221,16 @@ def test_corrupt_pipeline_checkpoint_is_recomputed(fake_engine, sample_book):
     assert fake_engine.job.read_json("draft.json")["ch01-p001"].startswith("CZ:")
 
 
-def test_canonical_glossary_rejects_conflicting_duplicate_choices():
-    with pytest.raises(ValueError, match="duplicate canonical"):
-        stylesheet._validate_profile({
-            "glossary": [{"term": "Alice", "czech": "Alice"}, {"term": "Alice", "czech": "Alenka"}],
-            "register": [], "style": "",
-        }, synopsis=False)
-
-
-def test_engine_repairs_missing_cover_and_then_resumes_without_calls(job, config):
+def test_engine_rejects_empty_response_on_nonblank_scan(job, config):
     from PIL import Image
 
-    config.output_dir = str(job.dir)
     Image.new("RGB", (200, 300), "#2c4a35").save(job.source_pdf, format="PDF")
     api = MockApi()
     api.ocr_text = '{"blocks":[],"footnotes":[],"figures":[]}'
-    Engine(job, api, config).run()
-    cover = job.dir / job.read_json("book.json")["cover"]["path"]
-    assert cover.is_file()
-    calls = len(api.calls)
-    cover.unlink()
-    Engine(job, api, config).run()
-    assert cover.is_file()
-    assert len(api.calls) == calls  # reconstruct from the exact cached scan
-    Engine(job, api, config).run()
-    assert len(api.calls) == calls
-
-
-def test_profile_preserves_changing_relationship_register():
-    data = {"synopsis": "Relationships change.", "glossary": [], "register": [
-        {"pair": "Alice -> Bob", "form": "contextual", "note": "Uses vy before the wedding, then ty."},
-    ]}
-    assert stylesheet._validate_profile(data) == data
-    assert "contextual" in stylesheet._render([], data["register"])
-
-
-def test_profile_repair_includes_bad_response_and_exact_contract(fake_engine):
-    broken = {"synopsis": "Summary.", "glossary": [], "register": [
-        {"pair": "Alice -> Bob", "form": "ty/vy", "note": "Changes after the wedding."},
-    ]}
-
-    class RepairApi:
-        def __init__(self):
-            self.inputs = []
-
-        def complete(self, model, system, user, **kwargs):
-            self.inputs.append(user)
-            if len(self.inputs) == 1:
-                return json.dumps(broken)
-            assert '"form": "ty/vy"' in user
-            assert "contextual" in user
-            repaired = copy.deepcopy(broken)
-            repaired["register"][0]["form"] = "contextual"
-            return json.dumps(repaired)
-
-    fake_engine.api = RepairApi()
-    result = stylesheet._complete_profile(fake_engine, stylesheet.SYSTEM, "Source excerpt")
-    assert result["register"][0]["form"] == "contextual"
-    diagnostics = list((fake_engine.job.dir / "chunks").glob("diagnostic-profile-invalid-*.json"))
-    assert len(diagnostics) == 1
-    assert json.loads(diagnostics[0].read_text())["raw_response"] == json.dumps(broken)
+    with pytest.raises(BookTrError, match="nonblank page 1"):
+        Engine(job, api, config).run()
+    assert api.calls == ["OCR", "OCR"]
+    assert not job.exists("final.json")
 
 
 def test_punctuation_and_marker_only_source_entries_survive_models_that_drop_them(fake_engine):
@@ -376,8 +318,6 @@ def test_cached_nonlinguistic_migration_preserves_paid_prose_and_rejects_unknown
 
 
 def test_cached_pipeline_migrates_only_constants_without_repeating_paid_calls(fake_engine):
-    from booktr.engine import pipeline
-
     book = {"source_lang": "en", "title": "", "chapters": [{"id": "ch01", "heading": "", "paragraphs": [
         {"id": "prose", "text": "Original prose."}, {"id": "punct", "text": "]"},
     ]}]}

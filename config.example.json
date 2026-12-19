@@ -1,5 +1,6 @@
 {
   "openai_api_key": "",
+  "model_vision": "gpt-6.1-terra",
   "model_draft": "gpt-6-luna",
   "model_review": "gpt-6-luna",
   "pin_models": false,

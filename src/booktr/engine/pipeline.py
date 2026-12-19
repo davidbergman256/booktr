@@ -30,7 +30,6 @@ def run(engine):
 
     synopses = job.read_json("synopses.json")
     style = job.read_text("stylesheet.md") if job.exists("stylesheet.md") else ""
-    guides = job.read_json("chapter-guides.json") if job.exists("chapter-guides.json") else {}
     max_words = getattr(engine.config, "chunk_words", translate.MAX_CHUNK_WORDS)
     whole = style == WHOLE_BOOK_STYLE and fits_one_request(source, max_words)
     if whole:
@@ -42,9 +41,8 @@ def run(engine):
     review_settings = model_settings(engine.config, engine.config.model_review, review=True)
     keyed = []
     for chunk in chunks:
-        guide = guides.get(chunk["chapter"], style)
-        chunk["draft_system"] = translate.SYSTEM_TMPL.format(stylesheet=guide)
-        chunk["review_system"] = review.SYSTEM_TMPL.format(stylesheet=guide)
+        chunk["draft_system"] = translate.SYSTEM_TMPL.format(stylesheet=style)
+        chunk["review_system"] = review.SYSTEM_TMPL.format(stylesheet=style)
         chunk["context"] = translate.chunk_user_prompt(chunk, synopses, book)
         key = checkpoint_key(chunk["key"], chunk["draft_system"], chunk["review_system"],
                              draft_settings, review_settings, chunk["context"])

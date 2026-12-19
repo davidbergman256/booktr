@@ -173,14 +173,18 @@ def suspect_entries(source, translated, language):
         # Search for an English sentence pasted into otherwise translated text.
         if len(words) < 8:
             continue
-        output_words = _WORDS.findall(result)
+        # A long proper name (e.g. a conference or journal in a citation)
+        # routinely stays in English even when the prose has been translated.
+        printed = _WORDS.findall(FOOTNOTE_MARKER.sub("", translated[key]))
+        output_words = [word.casefold() for word in printed]
         shared = _ENGLISH_GRAMMAR.intersection(words).intersection(output_words)
         if len(shared) < (3 if language == "unknown" else 2):
             continue
         phrases = {tuple(words[i:i+8]) for i in range(len(words)-7)}
         for i in range(len(output_words)-7):
             window = output_words[i:i+8]
-            if tuple(window) in phrases and len(shared.intersection(window)) >= 2:
+            if (tuple(window) in phrases and len(shared.intersection(window)) >= 2
+                    and sum(word[0].isupper() for word in printed[i:i+8]) < 3):
                 suspect.append(key)
                 break
     return suspect

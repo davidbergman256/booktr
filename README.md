@@ -66,8 +66,9 @@ environment is missing, it uses uv or Python 3 with pip to install dependencies.
 
 Choose **Přeložit knihu** and select a PDF. If no key is configured, the app
 offers a masked field for an OpenAI API key. The key stays in memory until quit unless you choose to save it.
-Translation sends text and any pages requiring OCR to OpenAI and incurs API
-charges. A retry uses the saved job. Select the same PDF again to resume it.
+Translation sends text to OpenAI. For scans, illustrations and complex pages
+it also sends a rendered page image and the page's text layer. These requests
+incur API charges. Select the same PDF again to resume a saved job.
 
 For a manual installation use Python 3.11 or newer with Tk support.
 
@@ -84,7 +85,13 @@ The desktop app can also request a missing key for the current session.
 
 ## Speed and cost
 
-Both drafting and source-based review default to `gpt-6-luna` with reasoning
+BookTr reads straightforward single-column text locally. Other pages use
+`model_vision` (default `gpt-6.1-terra`) to find reading order, notes and
+illustrations. BookTr crops the art from the page locally. It checks for
+omitted words when enough selectable text is available. Scans without a text
+layer have no independent word check. Tables and formulas may reflow as text.
+
+Drafting and source-based review default to `gpt-6-luna` with reasoning
 set to `none`. The reviewer returns only changes. A malformed edit or a likely
 copied English passage triggers a focused retry. BookTr uses
 [explicit prompt caching](https://developers.openai.com/api/docs/guides/prompt-caching)
@@ -101,11 +108,14 @@ only when the image, request and model settings still match.
 
 BookTr recognizes the old default Luna/Sol and Luna/Terra configurations and
 upgrades them in memory for new books, including the old default of 12 workers.
-Set `"pin_models": true` to keep those choices and the detailed guide. Other
+Set `"pin_models": true` to keep those model choices. Other
 custom model pairs stay configured. Existing compatible jobs can reuse their
 saved reviewer. The finished screen reports pages, pictures, notes, elapsed
 time and an estimated API cost for this run. The local job's `usage.json`
-records token counts by stage. The estimate uses
+records token counts by stage and OpenAI response and request IDs. BookTr
+keeps a timestamped `usage-*.json` copy for runs with calls, so later offline
+reprints cannot erase their records. These files contain no prompt or credential.
+The estimate uses
 [standard short-context prices](https://developers.openai.com/api/docs/pricing)
 for known models. Missing usage or unknown prices leave the estimate blank.
 Reprinting a matching completed job requires no new API key or model calls.
@@ -154,30 +164,26 @@ and short samples. Previously generated audio can be reopened without any keys.
 
 ## Verification and performance
 
-The same 349-page input took **34.01 seconds** in a cold test, compared
-with **566.36 seconds** in the [previous full run](docs/research/2026-10-01-live-benchmark.md).
-That is **16.7× faster** with an estimated **$0.26** in translation API usage.
-Both runs included source-based review. The new run reached 160
-concurrent requests. Smaller quotas or image-heavy scans can take longer.
-
-A separate 61-chapter test produced a 259-page Czech book with all 33
-selected pictures in order and all seven detected captions alongside their
-pictures. A separate story exercised five links to three translated footnotes.
-[Measurements, test sources and limits](docs/research/2026-12-12-translation.md)
-explain the tested snapshots and the subsequent publication checks.
+Run the offline checks with the first three commands. The last command sends
+your chosen PDF through the app engine with real provider billing. Use an
+empty output folder to measure a fresh translation.
 
 ```sh
 python -m pytest -q
+python -m booktr --self-test
 python tests/smoke_e2e.py
-python tests/benchmark_pipeline.py
-python scripts/benchmark_book.py book.pdf --config config.json --output-dir outputs/benchmark
+python scripts/benchmark_book.py book.pdf --output-dir outputs/benchmark
 ```
 
-The last command incurs normal translation API usage. It records whole-book
-elapsed time, stage timings, request durations, concurrency and model settings.
-Use a fresh output directory for a cold measurement. Synthetic scheduling tests
-measure scheduling alone. Latency depends on source size, scanned pages, provider quotas
-and selected models. Full review remains enabled.
+Check `benchmark-report.json` for the source hash, initial cache count, models,
+timings, request IDs and estimated cost. In the job folder, `pages.json` shows
+the extracted text and crops. `publication.json` records the exported PDF hash,
+figure, caption and note checks. Review the PDF alongside the source to judge
+the translation and see what the reader may have missed.
+
+[Two live runs and their limitations](docs/research/2026-12-19-vision-trial.md)
+cover a scanned article and a two-column paper. Earlier book benchmarks used
+a different reader.
 
 ## Local macOS build
 
@@ -235,7 +241,7 @@ preserves an already published release.
 ## Architecture
 
 - `engine/document.py`, `ingest.py`, `segment.py`: positioned source book and assets.
-- `engine/memory.py` and `stylesheet.py` build shared book guidance.
+- `engine/stylesheet.py` builds shared book guidance.
 - `engine/pipeline.py`: bounded draft → source-based editorial review workers.
 - `engine/validation.py`, `checkpoints.py`, `state.py`: fidelity and durable resume.
 - `engine/typeset.py` and `publication.py` produce and validate native PDFs.

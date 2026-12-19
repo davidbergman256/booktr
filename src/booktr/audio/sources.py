@@ -10,10 +10,11 @@ import hashlib
 import json
 import re
 import threading
+import time
 from pathlib import Path
 
 from ..errors import BookTrError
-from ..engine import Engine
+from ..engine import JobContext
 from ..engine.checkpoints import fingerprint, model_settings
 from ..engine.validation import parse_text_map, source_entries, validate_publication
 from .service import AudiobookService
@@ -106,31 +107,9 @@ class _LazyOcrApi:
             api = self._api
         return api.complete(*args, **kwargs)
 
-
-class _ExtractionContext:
-    """Expose extraction primitives without entering the translation workflow."""
-    run_chunks = Engine.run_chunks
-    narration_only = True
-
-    def __init__(self, job, config, progress_cb, pause_event, cancel_event, api, before_ocr):
-        self.job, self.config = job, config
-        self._progress_cb = progress_cb or (lambda stage, cur, total: None)
-        self.pause_event = pause_event if pause_event is not None else threading.Event()
-        if pause_event is None:
-            self.pause_event.set()
-        self.cancel_event = cancel_event if cancel_event is not None else threading.Event()
-        self.api = _LazyOcrApi(config, self.cancel_event, api, before_ocr)
-
-    def checkpoint_wait(self):
-        while True:
-            if self.cancel_event.is_set():
-                raise BookTrError("cancelled", "Narration source preparation cancelled")
-            if self.pause_event.wait(.2):
-                return
-
-    def report(self, stage, cur, total):
-        self.job.set_progress(stage=stage, cur=cur, tot=total, status="running")
-        self._progress_cb(stage, cur, total)
+    @property
+    def usage(self):
+        return getattr(self._api, "usage", None)
 
 
 def _import_signature(job, config, kind):
@@ -144,8 +123,8 @@ def _import_signature(job, config, kind):
     except OSError as exc:
         raise BookTrError("bad_pdf", "Audiobook source file is unavailable") from exc
     settings = ["native-narration-layout-v4", SCHEMA_VERSION, ingest.EXTRACTION_VERSION,
-                ingest.OCR_SYSTEM, ingest.ANCHOR_SYSTEM,
-                model_settings(config, config.model_draft)] if kind == "czech_pdf" else []
+                ingest.OCR_SYSTEM,
+                model_settings(config, config.model_vision)] if kind == "czech_pdf" else []
     return fingerprint("narration-source", _SOURCE_VERSION, kind, digest, job.title, *settings)
 
 
@@ -207,7 +186,9 @@ def prepare_source(job, config, progress_cb=None, pause_event=None, cancel_event
     # their writes still leaves an authoritative import ownership record.
     if (job.exists("book.json") or job.exists("final.json")) and not _import_owned(job):
         raise BookTrError("bad_pdf", "Choose an explicit Czech import in its own narration job")
-    context = _ExtractionContext(job, config, progress_cb, pause_event, cancel_event, api, before_ocr)
+    transcription = _LazyOcrApi(config, cancel_event, api, before_ocr)
+    context = JobContext(job, transcription, config, progress_cb, pause_event, cancel_event)
+    context.narration_only = True
     context.checkpoint_wait()
     signature = _import_signature(job, config, kind)
     artifacts = ["book.json", "final.json", "pages.json", "extraction-report.json", "audio-source.json"]
@@ -231,7 +212,11 @@ def prepare_source(job, config, progress_cb=None, pause_event=None, cancel_event
             # remain valid because their keys include every spoken character.
             pass
     if kind == "czech_pdf":
-        pages = ingest.run(context)
+        started = time.monotonic()
+        try:
+            pages = ingest.run(context)
+        finally:
+            context.save_usage(started)
     else:
         context.report("ingest", 0, 1)
         text = _read_text(job.dir / "source.txt")

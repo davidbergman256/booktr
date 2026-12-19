@@ -28,11 +28,15 @@ def estimate_usd(model, totals):
 
 class Usage:
     def __init__(self):
+        self._receipts = []
         self._totals = defaultdict(Counter)
         self._lock = threading.Lock()
 
-    def add(self, model, stage, usage):
+    def add(self, model, stage, usage, *, request_id=None, response_id=None):
         with self._lock:
+            if request_id or response_id:
+                self._receipts.append({"request_id": request_id, "response_id": response_id,
+                                       "model": model, "stage": stage})
             totals = self._totals[model, stage]
             totals["calls"] += 1
             if usage is None:
@@ -45,13 +49,15 @@ class Usage:
 
     def report(self):
         with self._lock:
+            receipts = list(self._receipts)
             rows = [{"model": model, "stage": stage, **totals, "estimated_usd": estimate_usd(model, totals)}
                     for (model, stage), totals in sorted(self._totals.items())]
         cost = [row["estimated_usd"] for row in rows]
         return {"estimated_usd": None if None in cost else round(sum(cost), 9),
                 "input_tokens": sum(row.get("input", 0) for row in rows),
                 "output_tokens": sum(row.get("output", 0) for row in rows),
-                "basis": "Reported tokens, Standard short context, USD, 2026-12-12", "by_stage": rows}
+                "basis": "Reported tokens, Standard short context, USD, 2026-12-12", "by_stage": rows,
+                "receipts": receipts}
 
 
 def completion_summary(job):
