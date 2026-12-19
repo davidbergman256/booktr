@@ -18,7 +18,8 @@ from pathlib import Path
 
 from ..errors import BookTrError
 from ..paths import safe_filename
-from .document import NOTE_TOKEN
+from .contents import contents_rows, minor_headings
+from .document import NOTE_TOKEN, display_text
 from .publication import compile_checked, title_page_entries
 from .validation import validate_publication
 
@@ -29,7 +30,7 @@ _TYPST_SPECIALS = "\\#$*_`[]<>@~=/"
 
 def escape_typst(text: str) -> str:
     out = []
-    for c in text:
+    for c in display_text(text):
         out.append("\\" + c if c in _TYPST_SPECIALS else c)
     return "".join(out)
 
@@ -80,6 +81,15 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
     shown_images: set[str] = set()
     shown_captions: set[str] = set()
     assets = book.get("images", [])
+    contents_title, contents = contents_rows(book, final)
+    contents_end = next(reversed(contents), None)
+    targets = {target for _, target in contents.values() if target}
+    minor = minor_headings(book)
+
+    def heading(ident, text, level):
+        label = f" <sec-{ident}>" if ident in targets else ""
+        return "=" * level + " " + " ".join(text.splitlines()) + label
+
     # Some text-only exports literally print "[Illustration]" in place of a
     # missing file and leave unmatched closing brackets. Suppress just those
     # artifacts in display, retaining every original entry in the manuscript.
@@ -178,7 +188,7 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
         if ch.get("heading"):
             ident = f"{ch['id']}-h000"
             place("before_heading", ident)
-            parts.append(("== " if article else "= ") + content(final[ident]))
+            parts.append(heading(ident, content(final[ident]), 2 if article or ch["id"] in minor else 1))
             parts.append("")
             place("after_heading", ident)
         for _, group in groupby(ch["paragraphs"], key=lambda p: (p["source_page"], p["table"])
@@ -196,6 +206,8 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                     place("after_paragraph", cell["id"])
                 continue
             ident = p["id"]
+            if ident == contents_title:
+                parts.append("#pagebreak(weak: true)")
             place("before_paragraph", ident)
             if ident not in shown_captions and ident not in placeholders and ident not in front:
                 text = final[ident]
@@ -203,12 +215,21 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                     text = re.sub(r"(?<!\S)\](?!\S)\s*", "", text).strip()
                 if text:
                     body = content(text)
-                    if p.get("style") == "byline":
+                    if ident in contents:
+                        title, target = contents[ident]
+                        body = content(title)
+                        if target:
+                            ref = f"<sec-{target}>"
+                            body = (f"#link({ref})[#grid(columns: (1fr, auto), column-gutter: 1em,"
+                                    f" [{body}], [#context counter(page).at({ref}).first()])]")
+                        body = (f"#block(width: 100%, breakable: false, below: 0.6em)"
+                                f"[#set par(justify: false, first-line-indent: 0pt)\n{body}]")
+                    elif p.get("style") == "byline":
                         body = f'#align(center)[#text(size: 0.92em, style: "italic")[{body}]]\n#v(0.9em)'
                     elif p.get("style") == "caption":
                         body = f'#text(size: 0.9em, style: "italic")[{body}]'
                     elif p.get("style") == "section":
-                        body = f"== {body}"
+                        body = heading(ident, body, 2)
                     elif p.get("style") == "equation":
                         body = body.replace("\n", "#linebreak() ")
                         body = f"#align(center)[{body}]"
@@ -221,6 +242,8 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                     parts.append(body)
                     parts.append("")
             place("after_paragraph", ident)
+            if ident == contents_end:
+                parts.append("#pagebreak(weak: true)")
     # An image-only document may have no text anchors at all.
     for asset in assets:
         image(asset)

@@ -6,6 +6,7 @@ import logging
 import re
 
 from ..errors import BookTrError
+from .document import GAP
 from .checkpoints import cached_call, checkpoint_key, model_settings
 from .validation import (immutable_source_entries, normalize_cached_text_map, parse_object,
                          parse_text_map, text_schema, validate_text_map)
@@ -220,7 +221,7 @@ def review_chunk(engine, system: str, chunk: dict, draft: dict, context: str = "
 
 
 def review_headings(engine, book: dict, draft: dict, patches: dict) -> dict:
-    heads = heading_entries(book)
+    heads = [(key, text) for key, text in heading_entries(book) if GAP not in text]
     if len(heads) < 2 or book.get("source_lang") == "cs":
         return {}
     current = {key: patches.get(key) or draft[key] for key, _ in heads}

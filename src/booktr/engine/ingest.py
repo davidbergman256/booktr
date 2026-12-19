@@ -18,7 +18,7 @@ from tempfile import TemporaryDirectory
 from ..errors import BookTrError
 from . import scans
 from .checkpoints import checkpoint_key, fingerprint, model_settings
-from .document import (SCHEMA_VERSION, extract_layout, footnote_id,
+from .document import (GAP, SCHEMA_VERSION, extract_layout, footnote_id,
                        margin_key, note_tokens, without_running_margins)
 
 EXTRACTION_VERSION = 15
@@ -589,11 +589,12 @@ def _proofread_scan(engine, page, path, repeated):
                          ensure_ascii=False)
     changes, uncertain = _visual_request(engine, SCAN_CHECK, request, buf.getvalue(), parse,
                                          retry="\nPreserve the exact block IDs, note anchors and table structure.")
+    changes = {k: text for k, text in changes.items() if text.count(GAP) >= blocks[k]["text"].count(GAP)}
     page["scan_check"] = {"originals": {k: blocks[k]["text"] for k in changes}, "uncertain": uncertain}
     for k, text in changes.items():
         blocks[k]["text"] = text
     page["text"] = _block_text(page["blocks"])
-    if uncertain or any("[illegible]" in b["text"] for b in items):
+    if uncertain or any(GAP in b["text"] for b in items):
         page["warnings"].append(f"Uncertain scan transcription on source page {page['index']}.")
     return page
 
@@ -670,6 +671,8 @@ def _read_panel(engine, metadata, native, feedback):
             from PIL import Image
             with Image.open(io.BytesIO(png)) as image:
                 gray = image.convert("L")
+                if metadata.get("raster") and gray.getextrema()[1] == 0 and not native.strip():
+                    return page
                 if metadata.get("panel"):
                     # The other half can be a title page. Ignore the binding
                     # and scanner border on an otherwise empty facing sheet.
@@ -837,13 +840,26 @@ def run(engine):
             job.save_chunk("ingest", f"p{index:04d}", page)
 
     job.write_json("pages.json", pages)
+    write_report(job, pages)
+    return pages
+
+
+def write_report(job, pages):
+    gaps = {}
+    for p in pages:
+        spans = sum(item["text"].count(GAP) for field in ("blocks", "footnotes", "footnote_continuations")
+                    for item in p.get(field, []))
+        if spans:
+            gaps[str(p["index"])] = spans
     job.write_json("extraction-report.json", {
         "source_pages": len(pages),
         "visual_pages": [p["index"] for p in pages if p.get("visual")],
         "scan_checks": [p["index"] for p in pages if "scan_check" in p],
-        "uncertain_pages": [p["index"] for p in pages if p.get("warnings")],
-        "footnotes": sum(len(p["footnotes"]) for p in pages),
-        "images": sum(len(p["images"]) for p in pages),
+        "uncertain_pages": [p["index"] for p in pages if p.get("warnings") or str(p["index"]) in gaps],
+        "unreadable_spans_by_page": gaps,
+        "skipped_pages": [p["index"] for p in pages if not any(p.get(field)
+                          for field in ("blocks", "text", "images", "cover", "footnotes", "footnote_continuations"))],
+        "footnotes": sum(len(p.get("footnotes", [])) for p in pages),
+        "images": sum(len(p.get("images", [])) for p in pages),
         "warnings": [warning for p in pages for warning in p.get("warnings", [])],
     })
-    return pages

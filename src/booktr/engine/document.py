@@ -10,6 +10,17 @@ import statistics
 from collections import Counter
 
 SCHEMA_VERSION = 2
+GAP = "[illegible]"
+
+
+def display_text(text):
+    """Keep provenance in the manuscript, show one ellipsis per gap in print."""
+    if GAP not in text:
+        return text
+    text = re.sub(r"\s*(?:\[illegible\]\s*)+", " … ", text)
+    return re.sub(r"… ([,.;:!?])", r"…\1", text.strip())
+
+
 NOTE_TOKEN = re.compile(r"\[\[FN:([\w.-]+)\]\]")
 _NOTE_START = re.compile(r"^(\d{1,3}|[*†‡§]+)(?:[.)]?\s+|(?=[A-Za-zÀ-ž]))(.+)$")
 

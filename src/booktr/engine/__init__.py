@@ -237,6 +237,8 @@ class Engine(JobContext):
                     self._prepare_translation(stylesheet, translate, review)
                 # Both output maps are needed to resume the overlapped stage.
                 complete = artifact and self.job.exists(artifact)
+                if stage == "ingest" and complete:
+                    ingest.write_report(self.job, self.job.read_json("pages.json"))
                 if stage == "segment" and complete:
                     # A truncated index is recoverable from the extracted pages.
                     # Keep downstream work until its content fingerprint is checked.

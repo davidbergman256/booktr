@@ -4,6 +4,8 @@ from __future__ import annotations
 import json
 import re
 
+from .document import GAP
+
 FOOTNOTE_MARKER = re.compile(r"\[\[FN:([^\]\s]+)\]\]")
 CONTRACT_VERSION = "source-text-v4"
 
@@ -18,7 +20,7 @@ def fixed_entries(book):
 def immutable_source_entries(source: dict[str, str]) -> dict[str, str]:
     """Numbers, punctuation and opaque note anchors need exact copying, not inference."""
     return {key: text for key, text in source.items()
-            if not any(char.isalpha() for char in FOOTNOTE_MARKER.sub("", text))}
+            if text == GAP or not any(char.isalpha() for char in FOOTNOTE_MARKER.sub("", text))}
 
 
 def normalize_cached_text_map(source: dict[str, str], output: dict, *, partial: bool = False) -> dict:
@@ -79,6 +81,8 @@ def validate_text_map(source: dict[str, str], output: dict[str, str], *, partial
             raise ValueError(f"empty or non-text translation for {key}")
         if FOOTNOTE_MARKER.findall(source[key]) != FOOTNOTE_MARKER.findall(translated):
             raise ValueError(f"footnote markers changed in {key}; copy every [[FN:id]] exactly")
+        if source[key].count(GAP) != translated.count(GAP):
+            raise ValueError(f"unreadable scan gaps changed in {key}")
         if key in immutable and translated != source[key]:
             raise ValueError(f"nonlinguistic source changed in {key}; preserve it verbatim")
     return output

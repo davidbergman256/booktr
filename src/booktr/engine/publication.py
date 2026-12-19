@@ -7,7 +7,8 @@ from pathlib import Path
 
 from ..errors import BookTrError
 from .checkpoints import fingerprint
-from .document import NOTE_TOKEN
+from .contents import contents_rows
+from .document import NOTE_TOKEN, display_text
 from .validation import source_entries
 
 
@@ -151,15 +152,30 @@ def audit(path, book, final, *, directory=None):
         references.append(match[1])
         return labels.setdefault(match[1], str(len(labels) + 1))
 
-    duplicate = title_page_entries(book)[:1] if book.get("show_title", True) else ["book-title"]
-    for key, original in source_entries(book).items():
-        if key in duplicate or key in note_ids or original.strip().casefold() == "[illustration]":
-            continue
-        expected.append(NOTE_TOKEN.sub(number, final[key]))
     pages, figures, captions = [], 0, 0
     assets = list(_assets(book))
+    _, contents = contents_rows(book, final)
+    offset = int(book.get("layout") == "article") - int(bool(book.get("cover")))
     document = pdfium.PdfDocument(path)
     try:
+        # Check printed folios against actual PDF destinations at this font size.
+        folios = {}
+        for _, target in contents.values():
+            if target:
+                dest = pdfium.raw.FPDF_GetNamedDestByName(document, f"sec-{target}".encode())
+                page_index = pdfium.raw.FPDFDest_GetDestPageIndex(document, dest) if dest else -1
+                if page_index < 0:
+                    raise BookTrError("typeset", f"Missing contents destination for {target}")
+                folios[target] = str(page_index + offset)
+        duplicate = title_page_entries(book)[:1] if book.get("show_title", True) else ["book-title"]
+        for key, original in source_entries(book).items():
+            if key in duplicate or key in note_ids or original.strip().casefold() == "[illustration]":
+                continue
+            text = final[key]
+            if key in contents:
+                title, target = contents[key]
+                text = title + (folios[target] if target else "")
+            expected.append(NOTE_TOKEN.sub(number, display_text(text)))
         for index in range(len(document)):
             page = document[index]
             try:
@@ -167,9 +183,9 @@ def audit(path, book, final, *, directory=None):
                 try:
                     printed = text.get_text_bounded().rstrip()
                     # Books have an unnumbered title page. Articles start with body text.
-                    number = index + int(book.get("layout") == "article") - int(bool(book.get("cover")))
-                    if number > 0:
-                        printed = printed.removesuffix(str(number))
+                    folio = index + offset
+                    if folio > 0:
+                        printed = printed.removesuffix(str(folio))
                     pages.append(_characters(printed))
                 finally:
                     text.close()
@@ -180,7 +196,7 @@ def audit(path, book, final, *, directory=None):
                     _check_art(obj, asset, directory or path.parent)
                     if ident := asset.get("caption_id"):
                         caption = final[ident]
-                        numbered = NOTE_TOKEN.sub(lambda m: labels[m[1]], caption)
+                        numbered = NOTE_TOKEN.sub(lambda m: labels[m[1]], display_text(caption))
                         if _characters(numbered) not in pages[-1]:
                             raise BookTrError("typeset", f"Missing illustration caption: {ident}")
                         captions += 1
@@ -195,7 +211,7 @@ def audit(path, book, final, *, directory=None):
     count = sum(map(len, pages))
     if references:
         _check_notes(path, references)
-        notes = _characters("".join(label + final[ident] for ident, label in labels.items()))
+        notes = _characters("".join(label + display_text(final[ident]) for ident, label in labels.items()))
         matches = _matches_reflow(pages, original, notes)
     else:
         matches = "".join(pages) == original
