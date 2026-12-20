@@ -248,6 +248,8 @@ preserves an already published release.
 
 ## Architecture
 
+For Windows setup, release evidence, real PDF findings and open work, see the [engineering handoff](docs/windows-handoff.md).
+
 - `engine/document.py`, `ingest.py`, `segment.py`: positioned source book and assets.
 - `engine/stylesheet.py` builds shared book guidance.
 - `engine/pipeline.py`: bounded draft → source-based editorial review workers.
