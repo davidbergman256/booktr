@@ -75,6 +75,7 @@ def test_api_stream_and_fallback_have_identical_chapter_joins(job, tmp_path, mon
         assert output.suffix == ".m4b"
         manifest = json.loads(output.with_suffix(".chapters.json").read_text())
         assert manifest["chapters"][1]["start_ms"] == 2000
+        assert manifest["speech_breaks_ms"] == [2000]
         assert manifest["duration_ms"] == 3000
         audio = decode(output)
         assert abs(len(audio)//2 - 72000) < 1024

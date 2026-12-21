@@ -62,6 +62,20 @@ if another voice is now selected. **Otevřít v přehrávači** opens the M4B
 in the default media app. Playback position depends on the browser allowing
 local storage for the page.
 
+### Listening in a car
+
+Connect the USB stick and select **Na USB do auta** on the finished audiobook
+or next to a saved recording in **Audiokniha**. Choose **Uložit na disk** with
+the stick's drive letter, or **Vybrat disk nebo složku** to browse. Wait for
+**MP3 jsou připravené** before safely ejecting the drive.
+
+BookTr converts the existing recording locally, without another speech request.
+It creates a separate album folder and numbers both the MP3 files and their track
+tags. Each track lasts about 15 minutes. BookTr prefers known sentence and chapter
+boundaries and uses quiet pauses when timing information is missing. A section
+without a suitable break can run longer. In the car, open the book's folder,
+turn off shuffle and single-track repeat, and play **001.mp3**.
+
 ## Run locally
 
 On a Mac with a prepared checkout, double-click **BookTr.command**. It locates

@@ -463,8 +463,11 @@ class App(ctk.CTk):
 
     def audio_exports(self, parent, path, *, first=False):
         from .audio.sharing import MAIL_LIMIT
+        from .gui_usb import show_usb
+        self.button(parent, 'Na USB do auta', lambda: show_usb(self, path),
+                    width=165, height=48).pack(side='left', padx=(0 if first else 10, 0))
         self.button(parent, 'Stáhnout', lambda: self.save_audio(path), secondary=True,
-                    width=122, height=48).pack(side='left', padx=(0 if first else 10, 0))
+                    width=112, height=48).pack(side='left', padx=(10, 0))
         try:
             size = path.stat().st_size
         except OSError:

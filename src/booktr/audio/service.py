@@ -478,6 +478,10 @@ class AudiobookService:
             manifest = {"version": _MANIFEST_VERSION, "fingerprint": fingerprint, "title": title,
                         "provider": provider.identity, "audio": destination.name,
                         "duration_ms": offsets[-1]["end_ms"], "chapters": chapters}
+            if pauses:
+                # Only joins after complete sentences or chapters are safe for car tracks.
+                manifest["speech_breaks_ms"] = [part["end_ms"] for part, pause in zip(offsets, pauses)
+                                                if pause]
             def encoding_progress(percent):
                 self._report(percent, 100, "encode")
 

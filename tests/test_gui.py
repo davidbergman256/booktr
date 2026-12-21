@@ -201,7 +201,47 @@ def test_finished_text_audiobook_does_not_offer_to_create_it_again(app, tmp_path
     app.show_done(tmp_path / 'Příběh.wav')
     buttons = {w.cget('text') for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)}
     assert 'Přehrát audioknihu' in buttons
+    assert 'Na USB do auta' in buttons
     assert 'Vytvořit audioknihu' not in buttons
+
+
+def test_car_export_to_detected_drive(app, tmp_path, monkeypatch):
+    import time
+    import wave
+    from booktr import gui_usb
+    from booktr.audio.encoding import find_ffmpeg
+    if not find_ffmpeg():
+        pytest.skip("FFmpeg unavailable")
+    drive = tmp_path / 'USB'
+    drive.mkdir()
+    monkeypatch.setattr(gui_usb, 'removable_drives', lambda: [drive])
+    source = tmp_path / 'Příběh.wav'
+    with wave.open(str(source), 'wb') as stream:
+        stream.setparams((1, 2, 24000, 0, 'NONE', ''))
+        stream.writeframes(b'\x00\x10' * 24000)
+    app.mode = 'audio_only'
+    app.show_done(source)
+    app.update()
+
+    def button(root, prefix):
+        return next(w for w in widgets(root) if isinstance(w, gui.ctk.CTkButton)
+                    and w.cget('text').startswith(prefix))
+
+    button(app.frame, 'Na USB do auta').invoke()
+    app.update()
+    dialog = app.grab_current()
+    button(dialog, 'Uložit na disk').invoke()
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        app.update()
+        if any(isinstance(w, gui.ctk.CTkLabel) and 'bezpečně vysuňte' in w.cget('text')
+               for w in widgets(dialog)):
+            break
+        time.sleep(.025)
+    else:
+        pytest.fail('USB export did not show safe removal instructions')
+    assert (drive / 'Příběh' / '001.mp3').stat().st_size > 100
+    button(dialog, 'Zavřít').invoke()
 
 
 def test_combined_job_retries_only_audio_after_pdf_is_finished(app, tmp_path, monkeypatch):
