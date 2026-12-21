@@ -8,7 +8,7 @@ from pathlib import Path
 
 from ..config import app_dir
 from ..state import atomic_write_text
-from .providers import FLASH_MODEL
+from .providers import eleven_edition
 
 TEMPLATE = Path(__file__).resolve().parent.parent / "assets" / "player.html"
 _FORMATS = {".m4b": "audio/mp4", ".wav": "audio/wav"}
@@ -41,7 +41,7 @@ def recent_recording(job, directory):
         if voice["provider"] == "google":
             label = "Google " + voice["voice"].removeprefix("cs-CZ-Chirp3-HD-")
         elif voice["provider"] == "elevenlabs":
-            label = "ElevenLabs Flash" if voice["model"] == FLASH_MODEL else "ElevenLabs v4"
+            label = eleven_edition(voice["model"])
         else:
             return None
         return path, label

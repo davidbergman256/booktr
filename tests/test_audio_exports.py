@@ -28,7 +28,7 @@ def test_new_reader_defaults_to_chirp_and_keeps_each_api_selection(monkeypatch, 
     monkeypatch.setenv("BOOKTR_ENV_FILE", str(tmp_path / "absent.env"))
     cfg = settings.load_config(validate=False)
     assert cfg.voice_mode == "normal"
-    for choice, model in (("normal", "chirp3-hd"), ("charon", "chirp3-hd"),
+    for choice, model in (("normal", "chirp3-hd"), ("turbo", "eleven_v4_turbo"),
                           ("advanced", "eleven_v4"), ("flash", "eleven_flash_v2_5")):
         settings.save_preferences(Config(voice_mode=choice))
         cfg = settings.load_config(validate=False)

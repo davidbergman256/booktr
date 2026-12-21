@@ -17,7 +17,7 @@ def main() -> int:
     modes.add_argument("--estimate-audio", metavar="JOB", help="odhad ceny namluvení uložené knihy bez volání API")
     parser.add_argument("--audiobook", action="store_true", help="vytvoří také audioknihu (s --headless)")
     parser.add_argument("--font-size", type=int, choices=range(12, 25), help="velikost písma v PDF")
-    parser.add_argument("--voice-mode", choices=("normal", "charon", "advanced", "flash"), help="hlas audioknihy")
+    parser.add_argument("--voice-mode", choices=("normal", "turbo", "advanced", "flash"), help="hlas audioknihy")
     parser.add_argument("--config", metavar="JSON", help="soukromá konfigurace služeb")
     parser.add_argument("--self-test", action="store_true", help="ověří sazbu a audioknihu bez volání placených služeb")
     args = parser.parse_args()

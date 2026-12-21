@@ -11,7 +11,7 @@ you want and click **Uložit nastavení**.
 | Mode | API narrator | Best starting point |
 | --- | --- | --- |
 | `normal` | Google Chirp 3 HD · Gacrux | Default for long books |
-| `charon` | Google Chirp 3 HD · Charon | A second voice at the same list rate |
+| `turbo` | ElevenLabs Eleven v4 Turbo · George | Half the v4 list price |
 | `advanced` | ElevenLabs Eleven v4 · George | Expressive dialogue |
 | `flash` | ElevenLabs Flash v2.5 · George | Fastest in our [chapter test](research/2026-12-13-narration.md) |
 
@@ -104,8 +104,8 @@ For George, configure `ELEVENLABS_API_KEY` with text-to-speech, voice-read and
 model-read access. Leave `ELEVENLABS_VOICE_ID` unset to use the default
 multilingual voice George (`JBFqnCBsd6RMkjVDRZzb`). To use another voice, set
 `elevenlabs_voice_id` in your private config or set `ELEVENLABS_VOICE_ID`.
-Keep `elevenlabs_model` at `eleven_v4`. Choosing Flash explicitly selects
-`eleven_flash_v2_5` instead. BookTr checks access to the selected model and
+Keep `elevenlabs_model` at `eleven_v4`. Turbo selects `eleven_v4_turbo` and Flash selects
+`eleven_flash_v2_5`. All three use the same ElevenLabs API key. BookTr checks access to the selected model and
 voice before sending any text.
 
 Voice-library fees and account permissions vary. A successful voice lookup
@@ -155,7 +155,7 @@ The same choices are available without the desktop interface:
 ```sh
 python -m booktr --estimate-audio "/path/to/saved-translation-job" --voice-mode flash
 python -m booktr --audiobook-only "/path/to/saved-translation-job" --voice-mode flash
-python -m booktr --audiobook-only "Kniha česky.txt" --voice-mode charon
+python -m booktr --audiobook-only "Kniha česky.txt" --voice-mode turbo
 python -m booktr --audiobook-only "Kniha česky.pdf" --config config.json --voice-mode normal
 python -m booktr --audiobook-only "Kniha česky.txt" --config config.json --voice-mode advanced
 ```
@@ -177,7 +177,7 @@ command. `--audiobook-only` selects narration alone and cannot be combined with
 ## Generation and exports
 
 Chirp requests stay under 4,500 UTF-8 bytes and start at most 180 times
-per minute. Eleven v4 uses the dialogue endpoint with at most 1,800
+per minute. Eleven v4 and v4 Turbo use the dialogue endpoint with at most 1,800
 characters per request. Flash uses the speech endpoint with at most 3,000
 characters. Both pass neighboring context for continuity. The splitter
 prefers complete sentences.
@@ -225,11 +225,11 @@ add `--examples dist/narrator/Audio` to include the longer readings too.
 
 ## Pricing
 
-Use **Odhad ceny** in the library or `--estimate-audio` before generating a
-saved book. The estimate counts distinct, uncached requests. Google shows
-the list price in USD before free allowances. For George, ElevenLabs shows
-estimated credits, with Flash rounded up per request. A custom narrator
-shows remaining characters because library rates can vary. BookTr saves
+Use **Namluvit** or **Hlasy a ceny** in the library to see the cost in Kč
+for each voice. Only distinct, uncached requests count toward the estimate.
+The CLI option `--estimate-audio` returns the underlying list price in USD.
+For George, the Flash and v4 Turbo credit estimates round up per request.
+Custom narrators may carry additional fees. BookTr saves
 the latest run in `audio-usage.json`, including actual credits when every
 successful response supplied them. Your plan, retries and allowances
 determine the invoice. Translation and OCR charges are separate.

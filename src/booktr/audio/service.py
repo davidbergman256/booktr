@@ -18,7 +18,7 @@ from ..engine.validation import FOOTNOTE_MARKER
 from .chunking import split_text
 from .encoding import StreamingEncoder, _make_m4b, _temporary_path, find_ffmpeg
 from .joins import missing_pause, pause_targets, pcm_blocks
-from .providers import FLASH_MODEL, GEORGE_VOICE, HttpProvider, PcmAudio, make_provider
+from .providers import eleven_edition, GEORGE_VOICE, HttpProvider, PcmAudio, make_provider
 from .usage import estimate
 
 _MANIFEST_VERSION = 2
@@ -269,7 +269,7 @@ def _destination(directory, title, identity):
     if identity.get("provider") == "google":
         edition = "Google " + identity["voice"].removeprefix("cs-CZ-Chirp3-HD-")
     elif identity.get("provider") == "elevenlabs":
-        edition = "ElevenLabs Flash" if identity["model"] == FLASH_MODEL else "ElevenLabs v4"
+        edition = eleven_edition(identity["model"])
         if identity["voice"] != GEORGE_VOICE:
             edition += " " + hashlib.sha256(identity["voice"].encode()).hexdigest()[:8]
     else:

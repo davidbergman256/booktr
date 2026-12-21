@@ -12,14 +12,14 @@ Na hlavní obrazovce klikněte na **Klíče API**. Stačí klíč služby, ktero
 | Co chcete dělat | Jaký klíč potřebujete |
 | --- | --- |
 | Přeložit knihu do češtiny nebo přečíst sken | [OpenAI](https://platform.openai.com/api-keys) |
-| Namluvit českou knihu hlasem Flash v2.5 nebo Eleven v4 | [ElevenLabs](https://elevenlabs.io/app/developers/api-keys) |
-| Namluvit českou knihu hlasem Gacrux nebo Charon | [Google Cloud](https://console.cloud.google.com/apis/credentials) |
+| Namluvit českou knihu hlasem Flash v2.5, Eleven v4 nebo Eleven v4 Turbo | [ElevenLabs](https://elevenlabs.io/app/developers/api-keys) |
+| Namluvit českou knihu hlasem Gacrux | [Google Cloud](https://console.cloud.google.com/apis/credentials) |
 | Poslechnout si ukázku nebo uloženou audioknihu | Žádný |
 
 Klikněte na název služby a **Získat klíč**. Na stránce služby si vytvořte vlastní klíč.
 
 - **OpenAI** — zvolte **Create new secret key** v [projektu s přístupem k API](https://help.openai.com/en/articles/9186755-managing-projects-in-the-api-platform). Pro překlad potřebujete přístup k Chat Completions.
-- **ElevenLabs** — při [vytvoření klíče](https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key) povolte Text to Speech a čtení Voices a Models. Hlas Flash v2.5 vyberte v Nastavení.
+- **ElevenLabs** — při [vytvoření klíče](https://elevenlabs.io/docs/help-center/technical/how-do-i-authorize-myself-using-an-api-key) povolte Text to Speech a čtení Voices a Models. Pro všechny tři hlasy stačí jeden klíč.
 - **Google Cloud** — v projektu s aktivní fakturací nejdřív [zapněte Cloud Text-to-Speech API](https://console.cloud.google.com/apis/library/texttospeech.googleapis.com). [Omezte svůj klíč](https://docs.cloud.google.com/docs/authentication/api-keys) na tuto službu.
 
 Klíč vložte do skrytého pole. **Ověřit** načte seznam modelů nebo hlasů bez překladu a namlouvání. Stav kreditu tím nezjistíte.

@@ -123,7 +123,7 @@ def check_connection(field, key, config, *, transport=None):
     """Check metadata only. Never send document data, synthesize, or follow redirects."""
     if not valid_key(field, key):
         return False, "Vložte samotný klíč pro vybranou službu."
-    from .audio.providers import CHARON_VOICE, FLASH_MODEL, GEORGE_VOICE
+    from .audio.providers import CHARON_VOICE, GEORGE_VOICE, eleven_model
 
     def get(url, headers):
         response = client.get(url, headers=headers)
@@ -145,7 +145,7 @@ def check_connection(field, key, config, *, transport=None):
                     return False, "Připojeno. Vybraný český hlas není dostupný."
             else:
                 headers = {"xi-api-key": key}
-                model = config.elevenlabs_model if config.voice_mode == "advanced" else FLASH_MODEL
+                model = eleven_model(config)
                 models = get("https://api.elevenlabs.io/v1/models", headers)
                 if not any(m.get("model_id") == model and m.get("can_do_text_to_speech") for m in models):
                     return False, "Připojeno. Vybraný model hlasu není dostupný."

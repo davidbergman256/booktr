@@ -38,13 +38,13 @@ still need human review.
 BookTr narrates Czech books through Google Cloud or ElevenLabs. In
 **Nastavení → Hlas audioknihy**, choose **Poslechnout** to compare recordings
 of the same Czech passage. Playback is free. New installations select
-**Google Chirp 3 HD · Gacrux**. Charon is another Chirp voice. **Eleven v4**
-and **Flash v2.5** use George or your configured ElevenLabs narrator. BookTr
+**Google Chirp 3 HD · Gacrux**. **Eleven v4 Turbo**, **Eleven v4**,
+and **Flash v2.5** share one ElevenLabs API key and use George or your configured ElevenLabs narrator. BookTr
 uses only the selected service and stops if that voice is unavailable.
 
-In **Audiokniha**, **Odhad ceny** checks how much of a saved book still needs
-speech. It works without credentials or a network connection. **Namluvit**
-starts narration at the selected provider's rates. See the
+In **Audiokniha**, **Namluvit** or **Hlasy a ceny** opens a comparison of the four
+voices, free samples and estimated remaining costs in Kč. Confirm the selected
+voice using the button showing its price. See the
 [measured speed and credit use](docs/research/2026-12-13-narration.md).
 
 Translate a book once, then click **Vytvořit audioknihu** on the finished-book
@@ -147,7 +147,7 @@ python -m booktr --headless book.pdf --config config.json --font-size 18
 python -m booktr --headless book.pdf --config config.json --audiobook --voice-mode normal
 python -m booktr --estimate-audio "/path/to/saved-translation-job" --voice-mode flash
 python -m booktr --audiobook-only "/path/to/saved-translation-job" --voice-mode flash
-python -m booktr --audiobook-only "Kniha česky.pdf" --voice-mode charon
+python -m booktr --audiobook-only "Kniha česky.pdf" --voice-mode turbo
 python -m booktr --audiobook-only "Kniha česky.txt" --config config.json --voice-mode advanced
 python -m booktr --self-test
 ```

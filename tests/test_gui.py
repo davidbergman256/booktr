@@ -287,7 +287,7 @@ def test_api_voice_samples_are_stoppable_without_requests_or_a_setting_change(ap
     app.update()
     controls = list(widgets(app.settings_window))
     choices = [w for w in controls if isinstance(w, gui.ctk.CTkRadioButton)]
-    assert {w.cget("value") for w in choices} == {"normal", "charon", "advanced", "flash"}
+    assert {w.cget("value") for w in choices} == {"normal", "turbo", "advanced", "flash"}
     buttons = [w for w in controls if isinstance(w, gui.ctk.CTkButton) and w.cget("text") == "Poslechnout"]
     assert len(buttons) == 4
     for idx, button in enumerate(buttons):
@@ -446,7 +446,7 @@ def test_repeated_settings_dialogs_reuse_tk_state_and_remove_widget_traces(app):
         app.update()
         assert app.settings_size is size and app.settings_voice is voice
         assert voice.get() == app.config_obj.voice_mode and int(size.get()) == app.config_obj.font_size
-        voice.set("charon")
+        voice.set("turbo")
         size.set("22")
         next(w for w in widgets(app.settings_window) if isinstance(w, gui.ctk.CTkButton)
              and w.cget("text") == "Zpět").invoke()
@@ -606,7 +606,7 @@ def test_import_waits_for_voice_confirmation(app, tmp_path, monkeypatch):
     assert not provider.calls
     assert len([w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
                 and w.cget("text") == "Poslechnout"]) == 4
-    _confirm_voice(app, "charon")
+    _confirm_voice(app, "turbo")
     _finish_audio(app)
-    assert app.current_job.progress()["book_voice"] == "charon"
+    assert app.current_job.progress()["book_voice"] == "turbo"
     assert provider.calls

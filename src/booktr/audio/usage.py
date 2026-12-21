@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from ..usage import crowns
-from .providers import FLASH_MODEL, GEORGE_VOICE
+from .providers import FLASH_MODEL, GEORGE_VOICE, TURBO_MODEL
 
 
 def estimate(identity, chunks, todo):
@@ -17,12 +17,12 @@ def estimate(identity, chunks, todo):
     if identity.get("provider") == "elevenlabs" and identity.get("voice") == GEORGE_VOICE:
         if model == "eleven_v4":
             credits = characters
-        elif model == FLASH_MODEL:
+        elif model in (FLASH_MODEL, TURBO_MODEL):
             credits = sum((n + 1) // 2 for n in lengths)
     # Published API prices per million characters, independent of credit rounding.
     # https://elevenlabs.io/pricing/api and https://cloud.google.com/text-to-speech/pricing
     if identity.get("provider") == "elevenlabs":
-        rate = {"eleven_v4": 80, FLASH_MODEL: 40}.get(model)
+        rate = {"eleven_v4": 80, FLASH_MODEL: 40, TURBO_MODEL: 40}.get(model)
     usd = round(characters * rate / 1_000_000, 6) if rate else None
     return {"model": model, "chunks": len(chunks), "new_requests": len(lengths),
             "characters": sum(len(c.text) for c in chunks), "new_characters": characters,

@@ -15,10 +15,10 @@ from .gui_settings import BG, GREEN, PAPER, fit_window
 GUIDE = {
     OPENAI: ("Překlad a čtení stránek", "V projektu OpenAI vytvořte klíč přes Create new secret key. "
              "Překlad využívá kredit API. Předplatné ChatGPT jej nezahrnuje."),
-    GOOGLE: ("Hlasy Gacrux a Charon", "V projektu s fakturací zapněte Cloud Text-to-Speech API. "
+    GOOGLE: ("Hlas Gacrux", "V projektu s fakturací zapněte Cloud Text-to-Speech API. "
              "Vytvořte klíč a omezte ho na tuto službu."),
-    ELEVEN: ("Hlasy Flash a Eleven v4", "Vytvořte klíč s oprávněním Text to Speech a čtením Voices a Models. "
-             "Pro rychlé čtení vyberte v Nastavení hlas Flash v2.5."),
+    ELEVEN: ("Hlasy Flash, Eleven v4 a v4 Turbo", "Vytvořte klíč s oprávněním Text to Speech a čtením Voices a Models. "
+             "Jeden klíč platí pro všechny tři hlasy ElevenLabs."),
 }
 
 

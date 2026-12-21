@@ -226,7 +226,7 @@ class App(ctk.CTk):
             item.grid_columnconfigure(0, weight=1)
             path = preview_path(cfg, mode)
             name = voice_label(cfg, mode)
-            if path and mode in ('advanced', 'flash'):
+            if path and mode in ('advanced', 'flash', 'turbo'):
                 name = 'George · ' + name
             ctk.CTkRadioButton(item, text=name, variable=voice, value=mode, command=refresh,
                                font=self.font_button, text_color=INK, fg_color=GREEN, hover_color=GREEN,
@@ -557,7 +557,7 @@ class App(ctk.CTk):
             voice_mode = voice_mode or progress.get('book_voice')
         if isinstance(font_size, int) and 12 <= font_size <= 24:
             cfg = replace(cfg, font_size=font_size)
-        if voice_mode in ('normal', 'charon', 'advanced', 'flash'):
+        if voice_mode in ('normal', 'charon', 'advanced', 'flash', 'turbo'):
             cfg = replace(cfg, voice_mode=voice_mode)
         self.run_config = cfg
         cfg = self.keys.apply(cfg)

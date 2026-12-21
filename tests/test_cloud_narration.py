@@ -40,7 +40,7 @@ def _el_ok(request, limit=2):
     if request.method == "GET":
         if request.url.path == "/v1/models":
             return httpx.Response(200, json=[{"model_id": m, "can_do_text_to_speech": True}
-                                             for m in ("eleven_v4", FLASH_MODEL)])
+                                             for m in ("eleven_v4", "eleven_v4_turbo", FLASH_MODEL)])
         return httpx.Response(200, json={"voice_id": GEORGE_VOICE})
     payload = json.loads(request.content)
     if payload["model_id"] == FLASH_MODEL:
@@ -183,12 +183,14 @@ def test_eleven_editions_do_not_overwrite_or_reencode_each_other(job, tmp_path, 
     monkeypatch.setattr(service, "find_ffmpeg", lambda: None)
     outputs = []
     with httpx.Client(transport=httpx.MockTransport(_el_ok)) as client:
-        for mode in ("advanced", "flash"):
+        for mode in ("advanced", "flash", "turbo"):
             cfg = _cfg(tmp_path, mode)
             outputs.append(run_saved(job, cfg, provider=ElevenLabsProvider(cfg, client=client)))
-    assert outputs[0] != outputs[1] and all(p.is_file() for p in outputs)
+    assert len(set(outputs)) == 3 and all(p.is_file() for p in outputs)
     monkeypatch.setattr(service, "stitch_wav", lambda *a, **k: pytest.fail("encoded again"))
     monkeypatch.setattr(HttpProvider, "_request", lambda *a, **k: pytest.fail("billed again"))
+    assert "v4 Turbo" in outputs[2].name
+    assert run_saved(job, _cfg(tmp_path, "turbo")) == outputs[2]
     assert run_saved(job, _cfg(tmp_path)) == outputs[0]
     assert job.read_json("audio-usage.json")["requests"] == 0
 
@@ -198,7 +200,7 @@ def test_estimate_command_needs_no_keys_or_paid_api(job, tmp_path, monkeypatch, 
     _ready(job)
     monkeypatch.setattr(cli, "setup_logging", lambda: None)
     monkeypatch.setattr(settings, "load_config", lambda validate=False: Config(output_dir=str(tmp_path)))
-    monkeypatch.setattr(sys, "argv", ["booktr", "--estimate-audio", str(job.dir), "--voice-mode", "charon"])
+    monkeypatch.setattr(sys, "argv", ["booktr", "--estimate-audio", str(job.dir), "--voice-mode", "normal"])
     monkeypatch.setattr(HttpProvider, "_request", lambda *a, **k: pytest.fail("estimate accessed provider"))
     assert cli.main() == 0
     result = json.loads(capsys.readouterr().out)
@@ -367,3 +369,30 @@ def test_cnb_conversion_stays_fixed_after_first_price(monkeypatch):
     monkeypatch.setattr(httpx, "get", lambda *a, **k: rate("25.50"))
     usage.refresh_czk_rate()
     assert usage.crowns(100) == "2 450,00 Kč"
+
+
+def test_turbo_uses_existing_key_dialogue_and_discount(job, tmp_path):
+    from booktr.audio.providers import make_provider
+    from booktr.credentials import ELEVEN, speech_field
+    _ready(job)
+    cfg = _cfg(tmp_path, "turbo")
+    assert speech_field(cfg.voice_mode) == ELEVEN
+    assert preview_path(replace(cfg, elevenlabs_voice_id="custom"), "turbo") is None
+    data = estimate_saved(job, cfg)
+    standard = estimate_saved(job, replace(cfg, voice_mode="advanced"))
+    assert data["list_usd"] == pytest.approx(standard["list_usd"] / 2)
+    assert data["estimated_credits"] == estimate_saved(job, replace(cfg, voice_mode="flash"))["estimated_credits"]
+
+    def respond(request):
+        assert request.headers["xi-api-key"] == cfg.elevenlabs_api_key
+        if request.method == "POST":
+            assert request.url.path == "/v1/text-to-dialogue"
+            body = json.loads(request.content)
+            assert body["model_id"] == "eleven_v4_turbo" and body["language_code"] == "cs"
+            assert body["inputs"] == [{"text": "Dobrý den.", "voice_id": GEORGE_VOICE}]
+        return _el_ok(request)
+
+    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
+        provider = make_provider(cfg, client=client)
+        provider.validate()
+        assert provider.synthesize("Dobrý den.").frames

@@ -10,7 +10,7 @@ repo = os.path.dirname(spec_dir)
 assets = os.path.join(repo, "src", "booktr", "assets")
 datas = [(os.path.join(assets, name), "booktr/assets") for name in ("book.typ", "player.html")]
 datas += [(os.path.join(assets, "voices", name), "booktr/assets/voices")
-          for name in ("chirp-Gacrux.wav", "chirp-Charon.wav", "eleven-v4.wav", "eleven-flash.wav")]
+          for name in ("chirp-Gacrux.wav", "eleven-v4-turbo.wav", "eleven-v4.wav", "eleven-flash.wav")]
 datas += collect_data_files("customtkinter")
 datas += collect_data_files("imageio_ffmpeg")
 binaries = collect_dynamic_libs("typst")

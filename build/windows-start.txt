@@ -5,8 +5,8 @@ BookTr 0.4.0 · Windows 10 a 11 · 64bitové počítače Intel a AMD
 2. V Nastavení si můžete zdarma poslechnout čtyři hlasy přes Poslechnout.
    Vyberte hlas a klikněte na Uložit nastavení. Ukázky žádný klíč nevyžadují.
 3. Na hlavní obrazovce klikněte na Klíče API. Zvolte jen službu, kterou
-   potřebujete. Překlad a čtení skenů používají OpenAI. Hlasy Gacrux
-   a Charon používají Google Cloud. Hlasy Flash a Eleven v4 používají ElevenLabs.
+   potřebujete. Překlad a čtení skenů používají OpenAI. Hlas Gacrux využívá
+   Google Cloud. Flash, Eleven v4 a v4 Turbo sdílejí jeden klíč ElevenLabs.
 4. Přes Získat klíč otevřete správnou stránku. Vložte svůj klíč do skrytého
    pole. Ověřit zkontroluje přístup bez překladu a namlouvání. Uložit klíč
    ho uloží do Správce pověření Windows. Pokud nechcete klíč trvale uložit,

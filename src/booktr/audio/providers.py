@@ -26,6 +26,21 @@ DEFAULT_GOOGLE_VOICE = "cs-CZ-Chirp3-HD-Gacrux"
 CHARON_VOICE = "cs-CZ-Chirp3-HD-Charon"
 GEORGE_VOICE = "JBFqnCBsd6RMkjVDRZzb"
 FLASH_MODEL = "eleven_flash_v2_5"
+TURBO_MODEL = "eleven_v4_turbo"
+
+
+def eleven_model(config):
+    mode = getattr(config, "voice_mode", "advanced")
+    if mode == "turbo":
+        return TURBO_MODEL
+    if mode in ("normal", "charon", "flash"):
+        return FLASH_MODEL
+    return getattr(config, "elevenlabs_model", "eleven_v4")
+
+
+def eleven_edition(model):
+    return {FLASH_MODEL: "ElevenLabs Flash", TURBO_MODEL: "ElevenLabs v4 Turbo"}.get(model, "ElevenLabs v4")
+
 _TRANSIENT_STATUSES = {408, 429, 500, 502, 503, 504}
 
 
@@ -290,7 +305,8 @@ class ElevenLabsProvider(HttpProvider):
         self._api_key = getattr(config, "elevenlabs_api_key", "")
         self.voice = getattr(config, "elevenlabs_voice_id", "") or GEORGE_VOICE
         self.flash = getattr(config, "voice_mode", "") == "flash"
-        self.model = FLASH_MODEL if self.flash else getattr(config, "elevenlabs_model", "eleven_v4")
+        self.model = eleven_model(config)
+        self.turbo = getattr(config, "voice_mode", "") == "turbo"
         if self.flash:
             self.max_chars = 3000
         self.identity = {"provider": "elevenlabs", "voice": self.voice, "model": self.model,
@@ -304,7 +320,7 @@ class ElevenLabsProvider(HttpProvider):
         return {"xi-api-key": self._api_key, "Content-Type": "application/json"}
 
     def validate(self):
-        if not self.flash and self.model != "eleven_v4":
+        if not self.flash and not self.turbo and self.model != "eleven_v4":
             raise BookTrError("config", "Advanced narration requires the Eleven v4 model")
         models = self._request("GET", "https://api.elevenlabs.io/v1/models").json()
         if not any(model.get("model_id") == self.model and model.get("can_do_text_to_speech") for model in models):
@@ -341,6 +357,6 @@ def make_provider(config, **kwargs):
     mode = getattr(config, "voice_mode", "normal")
     if mode in ("normal", "charon"):
         return GoogleProvider(config, **kwargs)
-    if mode in ("advanced", "flash"):
+    if mode in ("advanced", "flash", "turbo"):
         return ElevenLabsProvider(config, **kwargs)
     raise BookTrError("config", "Unknown audiobook voice mode")

@@ -64,8 +64,8 @@ class Config:
                 setattr(self, effort, 'low')
         if isinstance(self.font_size, bool) or not isinstance(self.font_size, int) or not 12 <= self.font_size <= 24:
             raise ValueError("font_size must be an integer from 12 to 24")
-        if self.voice_mode not in ("normal", "charon", "advanced", "flash"):
-            raise ValueError("voice_mode must be normal, charon, advanced or flash")
+        if self.voice_mode not in ("normal", "charon", "turbo", "advanced", "flash"):
+            raise ValueError("voice_mode must be normal, turbo, advanced or flash")
         if self.page_format not in ("a4", "a5"):
             raise ValueError("page_format must be a4 or a5")
         for name, low, high in (("translation_workers", 1, 160), ("chunk_words", 200, 6000), ("audio_workers", 1, 8)):
@@ -199,7 +199,8 @@ def load_config(validate: bool = True) -> Config:
             kwargs.update({k: prefs[k] for k in ("font_size", "voice_mode", "page_format") if k in prefs})
         except (OSError, ValueError) as exc:
             raise BookTrError("config", "unreadable reader preferences") from exc
-    if kwargs.get("voice_mode") == "offline":
+    if kwargs.get("voice_mode") in ("offline", "charon"):
+        # Retired defaults stay on Google. Explicit unfinished Charon jobs can still resume.
         kwargs.pop("voice_mode")
     try:
         cfg = Config(**kwargs, extra={k: v for k, v in raw.items() if k not in known})

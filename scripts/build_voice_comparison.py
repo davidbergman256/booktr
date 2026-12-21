@@ -19,7 +19,7 @@ import wave
 ROOT = Path(__file__).resolve().parents[1]
 VOICES = [
     ("Gacrux", "Google Chirp 3 HD", "chirp-Gacrux.wav", "Google-Chirp3-Gacrux"),
-    ("Charon", "Google Chirp 3 HD", "chirp-Charon.wav", "Google-Chirp3-Charon"),
+    ("George", "ElevenLabs Eleven v4 Turbo", "eleven-v4-turbo.wav", "Eleven-v4-Turbo-George"),
     ("George", "ElevenLabs Eleven v4", "eleven-v4.wav", "Eleven-v4-George"),
     ("George", "ElevenLabs Flash v2.5", "eleven-flash.wav", "Eleven-Flash-George"),
 ]

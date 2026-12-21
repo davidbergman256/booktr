@@ -113,7 +113,7 @@ def show_settings(app, *, after_save=None):
                      row=5, column=0, sticky='ew', pady=(0, 8))
     for row, mode, description in (
         (6, 'normal', 'Výchozí hlas pro delší knihy.'),
-        (7, 'charon', 'Mužský hlas se stejnou cenou za znak.'),
+        (7, 'turbo', 'Výrazné čtení za polovinu ceny Eleven v4.'),
         (8, 'advanced', 'Výrazné podání dialogů a emocí.'),
         (9, 'flash', 'Rychlejší čtení s nižší spotřebou kreditů.'),
     ):
@@ -129,7 +129,7 @@ def show_settings(app, *, after_save=None):
             button = app.button(item, 'Poslechnout', None, width=150, height=44, secondary=True)
             button.configure(command=lambda b=button, p=path: listen(b, p))
             button.grid(row=0, column=1, rowspan=2, sticky='e', padx=(8, 0))
-        if mode in ('advanced', 'flash') and path:
+        if mode in ('advanced', 'flash', 'turbo') and path:
             description = 'George. ' + description
         ctk.CTkLabel(item, text=description, font=(app.font_family, 15), text_color=MUTED,
                      wraplength=330, anchor='w', justify='left').grid(

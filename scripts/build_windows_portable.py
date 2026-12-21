@@ -18,7 +18,7 @@ NAME = "BookTr-Windows-x64"
 PYTHON = "cpython-3.12.13-windows-x86_64-none"
 TARGET = ["--python-platform", "x86_64-pc-windows-msvc", "--python-version", "3.12"]
 LOCK = BUILD / "windows-x64.lock"
-VOICE_SAMPLES = ("chirp-Gacrux.wav", "chirp-Charon.wav", "eleven-v4.wav", "eleven-flash.wav")
+VOICE_SAMPLES = ("chirp-Gacrux.wav", "eleven-v4-turbo.wav", "eleven-v4.wav", "eleven-flash.wav")
 
 
 def run(*args, **kwargs):
