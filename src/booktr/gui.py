@@ -15,6 +15,7 @@ from tkinter import StringVar, filedialog, messagebox
 import customtkinter as ctk
 
 from . import strings_cs as S
+from .audio.balance import CreditDeclined
 from .api import ApiClient
 from .config import Config, load_config
 from .credentials import KEY_PAGES, NAMES, OPENAI, ReaderKeys, speech_field
@@ -245,7 +246,12 @@ class App(ctk.CTk):
         except Exception as exc:
             self.show_error(categorize(exc))
             return
-        self.start_job(job, mode)
+        if messagebox.askyesno(
+                'Překlad · OpenAI',
+                'Překlad se platí z účtu OpenAI. Jeho zůstatek BookTr nevidí. '
+                'Pokud kredit dojde, hotové části se uloží a po dobití můžete pokračovat.\n\n'
+                'Spustit překlad?', parent=self, default='no'):
+            self.start_job(job, mode)
 
     def show_progress(self, title):
         self.clear()
@@ -499,7 +505,7 @@ class App(ctk.CTk):
                 if self.mode in ('audio_saved', 'audio_only'):
                     from .audio import run_saved, run_source
                     make_audio = run_saved if self.mode == 'audio_saved' else run_source
-                    output = make_audio(job, cfg, progress_cb=report,
+                    output = make_audio(job, cfg, progress_cb=report, credit_check=self.check_credits,
                                         pause_event=self.pause_event, cancel_event=self.cancel_event)
                 else:
                     api = ApiClient(cfg, on_offline=lambda: self.queue.put(('offline', True)),
@@ -514,9 +520,11 @@ class App(ctk.CTk):
                         # re-enter translation or require its credentials.
                         self.mode = 'audio_saved'
                         job.set_progress(output_mode='audio_saved', status='running')
-                        output = run_saved(job, cfg, progress_cb=report,
+                        output = run_saved(job, cfg, progress_cb=report, credit_check=self.check_credits,
                                            pause_event=self.pause_event, cancel_event=self.cancel_event)
                 self.queue.put(('done', output))
+            except CreditDeclined as exc:
+                self.queue.put(('credit_stop', *exc.args))
             except Exception as exc:
                 log.error('book processing interrupted (%s)', type(exc).__name__)
                 self.queue.put(('error', categorize(exc)))
@@ -531,8 +539,46 @@ class App(ctk.CTk):
             pass
         self.after(100, self.poll_queue)
 
+    def check_credits(self, title, details, allowed):
+        if allowed:
+            answer = queue.SimpleQueue()
+            self.queue.put(('credit_question', title, details, answer))
+            while not self.cancel_event.is_set():
+                try:
+                    if answer.get(timeout=.2):
+                        return
+                    break
+                except queue.Empty:
+                    continue
+        raise CreditDeclined(title, details)
+
     def handle_event(self, event):
         kind = event[0]
+        if kind == 'credit_question':
+            _, title, details, answer = event
+            approved = False
+            try:
+                if not self.cancel_event.is_set():
+                    approved = messagebox.askyesno(
+                        title, details + '\n\nSpustit placené namluvení?',
+                        parent=self, default='no', icon='warning')
+            finally:
+                answer.put(approved)
+            return
+        if kind == 'credit_stop':
+            self.busy = False
+            self.clear()
+            self.header(settings=False)
+            self.label(self.frame, event[1], font=self.font_button, anchor='w').pack(fill='x')
+            self.label(self.frame, event[2].replace('\n\n', '\n'), wraplength=630,
+                       anchor='w', justify='left').pack(fill='x', pady=14)
+            self.label(self.frame, 'Žádné nové části se nenamluvily. Hotové části zůstávají uložené.',
+                       muted=True, wraplength=630, anchor='w').pack(fill='x', pady=(0, 12))
+            self.button(self.frame, 'Znovu ověřit kredit', self.retry).pack(anchor='w')
+            self.button(self.frame, 'Vybrat jiný hlas', lambda: show_settings(self, after_save=self.show_voice_retry),
+                        secondary=True).pack(anchor='w', pady=8)
+            self.button(self.frame, 'Zpět na začátek', self.show_start, secondary=True).pack(anchor='w')
+            return
         if kind == 'estimate':
             label = self.pending_estimates.pop(event[1], None)
             if label is not None and label.winfo_exists():

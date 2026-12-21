@@ -512,7 +512,7 @@ def test_manage_keys_mask_save_verify_remove_without_a_book(app, tmp_path, monke
         entry.insert(0, 'private-value')
         click(w, 'Ověřit')
         deadline = time.monotonic() + 3
-        while not any(isinstance(c, gui.ctk.CTkLabel) and c.cget("text") == "Spojení funguje" for c in widgets(w)):
+        while not any(isinstance(c, gui.ctk.CTkLabel) and c.cget("text") == "Spojení funguje Klíč ještě není uložený." for c in widgets(w)):
             assert time.monotonic() < deadline
             app.update()
             time.sleep(.01)

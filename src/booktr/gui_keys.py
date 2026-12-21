@@ -18,7 +18,7 @@ GUIDE = {
     GOOGLE: ("Hlasy Gacrux a Charon", "V projektu s fakturací zapněte Cloud Text-to-Speech API. "
              "Vytvořte klíč a omezte ho na tuto službu."),
     ELEVEN: ("Hlasy Flash a Eleven v4", "Vytvořte klíč s oprávněním Text to Speech a čtením Voices a Models. "
-             "Pro rychlé čtení vyberte v Nastavení hlas Flash v2.5."),
+             "Pro kontrolu kreditu povolte User → Read (user_read)."),
 }
 
 
@@ -181,7 +181,7 @@ def show_keys(app, field=OPENAI):
                     return
                 verify_button.configure(state="normal")
                 if typed == entry.get().strip():
-                    display(message, success)
+                    display(message + (" Klíč ještě není uložený." if typed and success else ""), success)
                 else:
                     display("Klíč se změnil. Ověřte ho znovu.", False)
 

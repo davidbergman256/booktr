@@ -9,18 +9,32 @@ def estimate(identity, chunks, todo):
     lengths = [len(chunk.text) for chunk, _ in todo.values()]
     characters = sum(lengths)
     model = identity.get("model", "")
-    credits = usd = None
+    credits = rate = None
     if identity.get("provider") == "google" and model == "chirp3-hd":
         # Standard list price before monthly allowances and discounts.
-        usd = round(characters * 30 / 1_000_000, 6)
+        rate = 30
     if identity.get("provider") == "elevenlabs" and identity.get("voice") == GEORGE_VOICE:
         if model == "eleven_v4":
             credits = characters
         elif model == FLASH_MODEL:
             credits = sum((n + 1) // 2 for n in lengths)
+    # Published API prices per million characters, independent of credit rounding.
+    # https://elevenlabs.io/pricing/api and https://cloud.google.com/text-to-speech/pricing
+    if identity.get("provider") == "elevenlabs":
+        rate = {"eleven_v4": 80, FLASH_MODEL: 40}.get(model)
+    usd = round(characters * rate / 1_000_000, 6) if rate else None
     return {"model": model, "chunks": len(chunks), "new_requests": len(lengths),
             "characters": sum(len(c.text) for c in chunks), "new_characters": characters,
             "estimated_credits": credits, "list_usd": usd}
+
+
+def price_label(data):
+    usd = 0 if data.get("new_requests") == 0 else data.get("list_usd")
+    if usd is None:
+        return None
+    if 0 < usd < .01:
+        return "< 0,01 USD"
+    return f"{usd:.2f} USD".replace(".", ",")
 
 
 def summary(data, *, finished=False):

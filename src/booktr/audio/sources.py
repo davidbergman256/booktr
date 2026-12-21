@@ -276,11 +276,11 @@ def estimate_saved(job, config):
     return AudiobookService(job, config).estimate(book, final)
 
 
-def run_saved(job, config, progress_cb=None, pause_event=None, cancel_event=None, *, provider=None):
+def run_saved(job, config, progress_cb=None, pause_event=None, cancel_event=None, *, provider=None, credit_check=None):
     """Narrate completed Czech text, retaining its translation or import origin."""
     book, final, kind = _checked_saved(job)
     job.set_progress(output_mode="audio_saved", audio_source_kind=kind or "translation", status="running")
-    return AudiobookService(job, config, progress_cb=progress_cb, pause_event=pause_event,
+    return AudiobookService(job, config, credit_check=credit_check, progress_cb=progress_cb, pause_event=pause_event,
                             cancel_event=cancel_event, provider=provider, output_mode="audio_saved").run(book, final)
 
 
@@ -317,14 +317,14 @@ class _SpeechPreflight:
             self._provider.close()
 
 
-def run_source(job, config, progress_cb=None, pause_event=None, cancel_event=None, *, api=None, provider=None):
+def run_source(job, config, progress_cb=None, pause_event=None, cancel_event=None, *, api=None, provider=None, credit_check=None):
     """Narrate Czech source; verify speech access before any paid scan OCR."""
     job.set_progress(output_mode="audio_only", status="running")
     preflight = _SpeechPreflight(config, cancel_event, provider)
     try:
         book, final = prepare_source(job, config, progress_cb, pause_event, cancel_event,
                                      api=api, before_ocr=preflight.validate)
-        return AudiobookService(job, config, progress_cb=progress_cb, pause_event=pause_event,
+        return AudiobookService(job, config, credit_check=credit_check, progress_cb=progress_cb, pause_event=pause_event,
                                 cancel_event=cancel_event, provider=preflight.provider(),
                                 provider_validated=preflight.validated, output_mode="audio_only").run(book, final)
     finally:
