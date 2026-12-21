@@ -103,7 +103,7 @@ def test_invalid_or_mismatched_key_cannot_be_saved_or_sent(vault, field, value):
 @pytest.mark.parametrize('field, host, header, expected', [
     (keys.OPENAI, 'api.openai.com', 'authorization', ['/v1/models']),
     (keys.GOOGLE, 'texttospeech.googleapis.com', 'x-goog-api-key', ['/v1/voices']),
-    (keys.ELEVEN, 'api.elevenlabs.io', 'xi-api-key', ['/v1/models', '/v1/voices/' + GEORGE_VOICE]),
+    (keys.ELEVEN, 'api.elevenlabs.io', 'xi-api-key', ['/v1/models', '/v1/voices/' + GEORGE_VOICE, '/v1/user/subscription']),
 ])
 def test_check_uses_only_selected_provider_read_only_metadata(field, host, header, expected):
     requests = []

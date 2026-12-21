@@ -70,3 +70,14 @@ def test_interrupted_text_copy_preserves_previous_source_and_cleans_temporary(tm
     monkeypatch.setattr(state.shutil, 'copyfile', original_copy)
     state.Job.from_text(source, base_dir=tmp_path / 'narration')
     assert target.read_bytes() == source.read_bytes()
+
+
+def test_resume_offers_most_recent_job_first(tmp_path):
+    import os
+
+    for folder, timestamp in [("z", 200000), ("a", 100000)]:
+        job = state.Job(tmp_path / folder)
+        job.source_pdf.touch()
+        job.set_progress(title=folder, status="running")
+        os.utime(job.dir / "progress.json", (timestamp, timestamp))
+    assert [job.title for job in state.list_unfinished(tmp_path)] == ["z", "a"]

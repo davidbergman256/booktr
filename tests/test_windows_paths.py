@@ -56,3 +56,53 @@ def test_real_windows_long_wav_can_be_reopened_without_changing_key(tmp_path):
     path.parent.mkdir(parents=True, exist_ok=True)
     _write_wav(path, PcmAudio(bytes(48000)))
     assert _wav_info(_checkpoint_path(directory, chunk, True))[0] == (1, 2, 24000)
+
+
+def test_real_windows_progress_lock_survives_an_open_reader(job):
+    import os
+    import threading
+    import pytest
+    if os.name != "nt":
+        pytest.skip("Requires Windows sharing rules")
+    with (job.dir / "progress.json").open("rb") as reader:
+        release = threading.Timer(.12, reader.close)
+        release.start()
+        try:
+            job.set_progress(cur=2, tot=3)
+        finally:
+            release.join()
+    assert job.progress()["cur"] == 2
+    assert not list(job.dir.glob("*.tmp"))
+
+
+def test_persistent_progress_lock_is_not_an_open_pdf(job, monkeypatch):
+    import pytest
+    from booktr import state
+    from booktr.errors import categorize
+
+    original = job.progress()
+    def locked(tmp, path):
+        error = PermissionError("locked")
+        error.winerror = 5
+        error.filename2 = str(path)
+        raise error
+
+    monkeypatch.setattr(state.os, "replace", locked)
+    monkeypatch.setattr(state.time, "sleep", lambda delay: None)
+    with pytest.raises(PermissionError) as failed:
+        job.set_progress(cur=2)
+    assert categorize(failed.value).code == "state_locked"
+    assert job.progress() == original
+    assert not list(job.dir.glob("*.tmp"))
+
+
+def test_long_review_filename_does_not_expand_during_atomic_write(tmp_path):
+    from booktr.state import atomic_write_text
+
+    # A valid destination can exceed MAX_PATH if the temporary name repeats
+    # the complete title and appends a UUID before the extension.
+    directory = tmp_path / ("b" * max(1, 110 - len(str(tmp_path))))
+    path = directory / ("Č" * max(1, 225 - len(str(directory))) + ".kontrola.txt")
+    atomic_write_text(path, "Strana 12 – zkontrolujte přepis.")
+    assert path.read_text(encoding="utf8").startswith("Strana 12")
+    assert list(directory.iterdir()) == [path]

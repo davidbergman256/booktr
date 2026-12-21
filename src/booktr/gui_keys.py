@@ -10,7 +10,7 @@ import customtkinter as ctk
 
 from .credentials import (ELEVEN, GOOGLE, GOOGLE_ENABLE, KEY_PAGES, NAMES, OPENAI,
                           VaultError, check_connection, valid_key)
-from .gui_settings import BG, GREEN, PAPER, fit_window
+from .gui_settings import BG, GREEN, INK, PAPER, fit_window
 
 GUIDE = {
     OPENAI: ("Překlad a čtení stránek", "V projektu OpenAI vytvořte klíč přes Create new secret key. "
@@ -18,7 +18,7 @@ GUIDE = {
     GOOGLE: ("Hlas Gacrux", "V projektu s fakturací zapněte Cloud Text-to-Speech API. "
              "Vytvořte klíč a omezte ho na tuto službu."),
     ELEVEN: ("Hlasy Flash, Eleven v4 a v4 Turbo", "Vytvořte klíč s oprávněním Text to Speech a čtením Voices a Models. "
-             "Jeden klíč platí pro všechny tři hlasy ElevenLabs."),
+             "Pro kontrolu kreditu povolte User → Read (user_read)."),
 }
 
 
@@ -78,7 +78,8 @@ def show_keys(app, field=OPENAI):
     line(panel, "Stačí služby, které používáte. Na poslech ukázek ani hotových knih klíč nepotřebujete.",
          muted=True).pack(fill="x", padx=12, pady=(6, 16))
     chooser = ctk.CTkSegmentedButton(panel, values=list(NAMES.values()), font=app.font_body,
-                                      selected_color=GREEN, selected_hover_color="#1d503b", height=46)
+                                      fg_color='#e0eae7', unselected_color='#e0eae7', unselected_hover_color='#c5ded6',
+                          text_color=INK, selected_color='#93d7c6', selected_hover_color="#80cabb", height=46)
     chooser.pack(fill="x", padx=12, pady=(0, 12))
     form = ctk.CTkFrame(panel, fg_color=PAPER, corner_radius=14)
     form.pack(fill="x", padx=12)
@@ -181,7 +182,7 @@ def show_keys(app, field=OPENAI):
                     return
                 verify_button.configure(state="normal")
                 if typed == entry.get().strip():
-                    display(message, success)
+                    display(message + (" Klíč ještě není uložený." if typed and success else ""), success)
                 else:
                     display("Klíč se změnil. Ověřte ho znovu.", False)
 

@@ -101,7 +101,8 @@ python scripts/cloud_setup.py --config config.json --provider google
 ## ElevenLabs
 
 For George, configure `ELEVENLABS_API_KEY` with text-to-speech, voice-read and
-model-read access. Leave `ELEVENLABS_VOICE_ID` unset to use the default
+model-read access. Enable **User → Read** for the desktop balance check.
+Leave `ELEVENLABS_VOICE_ID` unset to use the default
 multilingual voice George (`JBFqnCBsd6RMkjVDRZzb`). To use another voice, set
 `elevenlabs_voice_id` in your private config or set `ELEVENLABS_VOICE_ID`.
 Keep `elevenlabs_model` at `eleven_v4`. Turbo selects `eleven_v4_turbo` and Flash selects
@@ -228,7 +229,16 @@ add `--examples dist/narrator/Audio` to include the longer readings too.
 Use **Namluvit** or **Hlasy a ceny** in the library to see the cost in Kč
 for each voice. Only distinct, uncached requests count toward the estimate.
 The CLI option `--estimate-audio` returns the underlying list price in USD.
-For George, the Flash and v4 Turbo credit estimates round up per request.
+The [ElevenAPI list price](https://elevenlabs.io/pricing/api) uses input
+characters, including spaces. OpenAI translation tokens are billed separately.
+The desktop app checks the selected model and balance before paid narration.
+For [Pay As You Go](https://elevenlabs.io/docs/overview/administration/pay-as-you-go),
+compare the estimate in USD with the money available under **Subscription → ElevenAPI**.
+The model multiplier alone cannot convert that balance to credits. BookTr shows
+the reported credit balance separately and requires confirmation. It cannot
+verify automatic top-ups or an individual key's spending limit. On other plans,
+the desktop estimate for George rounds up each request using the returned model
+rates when available. The command line runs without the desktop confirmation.
 Custom narrators may carry additional fees. BookTr saves
 the latest run in `audio-usage.json`, including actual credits when every
 successful response supplied them. Your plan, retries and allowances

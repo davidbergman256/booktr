@@ -16,11 +16,12 @@ import customtkinter as ctk
 
 from . import strings_cs as S
 from .audio.balance import CreditDeclined
+from .gui_art import artwork
 from .api import ApiClient
 from .config import Config, load_config
 from .credentials import KEY_PAGES, NAMES, OPENAI, ReaderKeys, speech_field
 from .engine import Engine
-from .errors import BookTrError, action_label, categorize, friendly_message
+from .errors import BookTrError, action_label, categorize, diagnostic, friendly_message
 from .gui_settings import BG, GREEN, INK, MUTED, PAPER, fit_window, show_settings, voice_label, font_picker, preview_controls
 from .gui_keys import masked_entry, open_help, save_key, show_keys
 from .state import Job, jobs_base_dir, list_ready_books, list_unfinished
@@ -34,16 +35,19 @@ AUDIO_MODES = {'audio', 'audio_saved', 'audio_only'}
 
 class App(ctk.CTk):
     def __init__(self):
+        # Tk caches the screen size on creation. Enable DPI awareness before that.
+        if sys.platform == 'win32':
+            ctk.ScalingTracker.activate_high_dpi_awareness()
         ctk.set_appearance_mode('light')
         ctk.set_default_color_theme('green')
         super().__init__(fg_color=BG)
         self.title(S.APP_TITLE)
-        width, height = fit_window(self, (900, 660), (780, 580))
+        width, height = fit_window(self, (1060, 710), (780, 580))
         self.compact = height < 580 or width < 780
         self.font_family = 'Segoe UI' if sys.platform == 'win32' else 'Helvetica'
-        self.font_head = ctk.CTkFont(self.font_family, 32, weight='bold')
+        self.font_head = ctk.CTkFont('Georgia', 32, weight='bold')
         self.font_body = ctk.CTkFont(self.font_family, 18)
-        self.font_button = ctk.CTkFont(self.font_family, 20, weight='bold')
+        self.font_button = ctk.CTkFont(self.font_family, 18, weight='bold')
         self.queue = queue.Queue()
         self.worker = None
         self.busy = False
@@ -69,7 +73,7 @@ class App(ctk.CTk):
         self.key_window = None
         frame_type = ctk.CTkScrollableFrame if self.compact else ctk.CTkFrame
         self.frame = frame_type(self, fg_color=BG, corner_radius=0)
-        self.frame.pack(fill='both', expand=True, padx=14 if self.compact else 40, pady=12 if self.compact else 30)
+        self.frame.pack(fill='both', expand=True, padx=14 if self.compact else 36, pady=12 if self.compact else 22)
         self.protocol('WM_DELETE_WINDOW', self.on_close)
         try:
             self.config_obj = load_config(validate=False)
@@ -87,6 +91,8 @@ class App(ctk.CTk):
         for token in self.pending_estimates:
             token.set()
         self.pending_estimates.clear()
+        if self.compact:
+            self.frame._parent_canvas.yview_moveto(0)
         for widget in self.frame.winfo_children():
             widget.destroy()
 
@@ -98,49 +104,59 @@ class App(ctk.CTk):
     def button(self, parent, text, command, *, secondary=False, **kwargs):
         height = kwargs.pop('height', 54)
         return ctk.CTkButton(parent, text=text, command=command, font=self.font_button,
-                            fg_color='#e5e9e1' if secondary else GREEN,
-                            hover_color='#d7ddd2' if secondary else '#1d503b',
+                            fg_color='#dceee9' if secondary else GREEN,
+                            hover_color='#c9e6de' if secondary else '#06544f',
                             text_color=INK if secondary else 'white', corner_radius=12,
                             height=height, **kwargs)
 
     def header(self, settings=True, *, after_save=None):
         bar = ctk.CTkFrame(self.frame, fg_color=BG)
-        bar.pack(fill='x', pady=(0, 12 if self.compact else 34))
-        ctk.CTkLabel(bar, text='BookTr', text_color=GREEN,
-                     font=(self.font_family, 27, 'bold')).pack(side='left')
+        bar.pack(fill='x', pady=(0, 8))
+        logo = ctk.CTkImage(artwork('logo'), size=(42, 42))
+        ctk.CTkLabel(bar, image=logo, compound='left', padx=10, text=' BookTr',
+                     text_color=INK, font=(self.font_family, 25, 'bold')).pack(side='left')
         if settings:
-            self.button(bar, 'Nastavení', lambda: show_settings(self, after_save=after_save), secondary=True,
-                        width=140).pack(side='right')
-            self.button(bar, 'Klíče API', lambda: show_keys(
-                self, speech_field(self.config_obj.voice_mode) if after_save else OPENAI),
-                secondary=True, width=130).pack(side='right', padx=(0, 10))
+            def control(title, action):
+                ctk.CTkButton(bar, text=title, command=action, fg_color=PAPER,
+                              hover_color='#e4f0ed', text_color=INK, border_color='#d6e2de',
+                              border_width=1, corner_radius=12, width=110, height=44,
+                              font=(self.font_family, 16, 'bold')).pack(side='right', padx=(8, 0))
+            control('Nastavení', lambda: show_settings(self, after_save=after_save))
+            control('Klíče API', lambda: show_keys(
+                self, speech_field(self.config_obj.voice_mode) if after_save else OPENAI))
+        ctk.CTkFrame(self.frame, height=1, fg_color='#d7e2de').pack(fill='x', pady=(7, 14))
 
     def show_start(self):
         self.clear()
         self.header()
-        self.label(self.frame, 'Knihy v češtině.', large=True, anchor='w').pack(fill='x', pady=(24, 8))
-        self.label(self.frame, 'Vyberte, co chcete s knihou udělat.', muted=True,
-                   anchor='w').pack(fill='x', pady=(0, 38))
-        choices = ctk.CTkFrame(self.frame, fg_color=BG)
+        body = ctk.CTkFrame(self.frame, fg_color='transparent')
+        body.pack(fill='x', expand=True)
+        self.label(body, 'Knihy v češtině', font=('Georgia', 40, 'bold')).pack()
+        self.label(body, 'Chcete knihu číst, nebo poslouchat?', muted=True).pack(pady=(6, 24))
+        choices = ctk.CTkFrame(body, fg_color='transparent')
         choices.pack(fill='x')
         choices.grid_columnconfigure((0, 1), weight=1, uniform='choice')
-        for column, mode, title, detail in (
-            (0, 'pdf', 'Přeložit knihu', 'PDF s obrázky a poznámkami.'),
-            (1, 'audio', 'Audiokniha', 'Z hotové české knihy, bez dalšího překladu.'),
+        for col, art, title, detail, action in (
+            (0, 'read', 'Přeložit knihu', 'Vytvořte české PDF s obrázky a poznámkami.', lambda: self.pick_book('pdf')),
+            (1, 'listen', 'Audiokniha', 'Poslechněte si českou knihu hlasem, který si vyberete.', self.show_audio_sources),
         ):
-            pane = ctk.CTkFrame(choices, fg_color=PAPER, corner_radius=16)
-            pane.grid(row=0, column=column, sticky='nsew', padx=(0, 10) if column == 0 else (10, 0))
-            command = self.show_audio_sources if mode == 'audio' else lambda: self.pick_book('pdf')
-            self.button(pane, title, command,
-                        secondary=column == 1, height=100).pack(fill='x', padx=18, pady=(18, 14))
-            self.label(pane, detail, muted=True, wraplength=300).pack(padx=12, pady=(0, 22))
-        self.label(self.frame, 'Přeložte knihu jednou. Stejný český text pak můžete číst i poslouchat.',
-                   muted=True, wraplength=740, anchor='w', justify='left').pack(fill='x', pady=(30, 0))
-        footer = ctk.CTkFrame(self.frame, fg_color=BG)
-        footer.pack(side='bottom', fill='x', pady=(24, 0))
-        voice = voice_label(self.config_obj)
-        self.label(footer, f'Písmo PDF: {self.config_obj.font_size} bodů   ·   Hlas: {voice}',
-                   muted=True, anchor='w').pack(fill='x')
+            pane = ctk.CTkFrame(choices, fg_color=PAPER, corner_radius=22,
+                                border_color='#d9e3df', border_width=1)
+            pane.grid(row=0, column=col, sticky='nsew', padx=(0, 10) if not col else (10, 0))
+            art_image = ctk.CTkImage(artwork(art), size=(260, 111))
+            illustration = ctk.CTkLabel(pane, text='', image=art_image, cursor='hand2')
+            illustration.pack(pady=(21, 12))
+            illustration.bind('<Button-1>', lambda event, fn=action: fn())
+            self.button(pane, title, action, secondary=bool(col), height=56).pack(
+                side='bottom', fill='x', padx=23, pady=(16, 23))
+            description = self.label(pane, detail, wraplength=286, justify='center', height=54)
+            description.pack(fill='x', expand=True, padx=20)
+        footer = ctk.CTkFrame(self.frame, fg_color='transparent')
+        footer.pack(fill='x', pady=(12, 0))
+        self.label(footer, f'Písmo PDF   ·   {self.config_obj.font_size} bodů', muted=True,
+                   font=(self.font_family, 16)).pack(side='left')
+        self.label(footer, f'Hlas   ·   {voice_label(self.config_obj)}', muted=True,
+                   font=(self.font_family, 16)).pack(side='right')
 
     def show_audio_sources(self):
         from .audio.player import recent_recording
@@ -177,10 +193,13 @@ class App(ctk.CTk):
                 tools.grid(row=2, column=0, columnspan=2, sticky='w', padx=18, pady=10)
                 self.button(tools, 'Přehrát', lambda p=path: self.open_player(p),
                             width=120, height=48).pack(side='left')
+                self.audio_exports(tools, path)
         self.button(self.frame, 'Vybrat české PDF nebo text', self.pick_czech_book).pack(fill='x', pady=(0, 14))
         footer = ctk.CTkFrame(self.frame, fg_color=BG)
         footer.pack(fill='x')
         self.button(footer, 'Zpět', self.show_start, secondary=True, width=120).pack(side='left')
+        self.button(footer, 'Poslat soubor e-mailem', self.pick_recording,
+                    secondary=True, width=210).pack(side='left', padx=10)
         self.button(footer, 'Přeložit a namluvit', lambda: self.pick_book('audio'),
                     secondary=True, width=270).pack(side='right')
 
@@ -304,6 +323,8 @@ class App(ctk.CTk):
                    anchor='w').pack(fill='x', pady=(0, 34))
         self.button(self.frame, 'Pokračovat', lambda: self.start_job(job)).pack(anchor='w')
         self.button(self.frame, 'Vybrat jinou knihu', self.show_start, secondary=True).pack(anchor='w', pady=16)
+        if report := job.progress().get("last_error"):
+            self.details_button(report, lambda: self.show_resume(job))
 
     def pick_book(self, mode='pdf'):
         path = filedialog.askopenfilename(title='Vybrat knihu', filetypes=[('Kniha v PDF', '*.pdf')])
@@ -343,21 +364,28 @@ class App(ctk.CTk):
     def show_progress(self, title):
         self.clear()
         self.header(settings=False)
-        self.label(self.frame, 'Připravuji audioknihu.' if self.mode in AUDIO_MODES else 'Připravuji vaši knihu.',
-                   large=True, anchor='w').pack(fill='x', pady=(24, 10))
-        self.label(self.frame, title, muted=True, wraplength=740, anchor='w').pack(fill='x', pady=(0, 30))
-        self.offline_banner = self.label(self.frame, S.OFFLINE_BANNER, wraplength=720,
+        card = ctk.CTkFrame(self.frame, fg_color=PAPER, corner_radius=22,
+                            border_width=1, border_color='#d9e3df')
+        card.pack(fill='x', expand=True)
+        panel = ctk.CTkFrame(card, fg_color='transparent')
+        panel.pack(fill='x', padx=32, pady=26)
+        art = artwork('listen' if self.mode in AUDIO_MODES else 'read')
+        ctk.CTkLabel(panel, text='', image=ctk.CTkImage(art, size=(186, 79))).pack()
+        self.label(panel, 'Připravuji audioknihu.' if self.mode in AUDIO_MODES else 'Připravuji vaši knihu.',
+                   large=True).pack(fill='x', pady=(8, 6))
+        self.label(panel, title, muted=True, wraplength=610).pack(fill='x', pady=(0, 19))
+        self.offline_banner = self.label(panel, S.OFFLINE_BANNER, wraplength=720,
                                         fg_color='#f3dfb8', corner_radius=10, height=70)
-        self.stage_label = self.label(self.frame, 'Připravuji hlas…' if self.mode == 'audio_saved' else 'Čtu knihu…', anchor='w')
+        self.stage_label = self.label(panel, 'Připravuji hlas…' if self.mode == 'audio_saved' else 'Čtu knihu…', anchor='w')
         self.stage_label.pack(fill='x', pady=(0, 18))
-        self.progress_bar = ctk.CTkProgressBar(self.frame, progress_color=GREEN,
-                                            fg_color='#dde3d8', height=16, corner_radius=8)
+        self.progress_bar = ctk.CTkProgressBar(panel, progress_color=GREEN,
+                                            fg_color='#d4e4e0', height=16, corner_radius=8)
         self.progress_bar.pack(fill='x')
         self.progress_bar.set(0)
-        self.time_label = self.label(self.frame, '', muted=True, anchor='w')
-        self.time_label.pack(fill='x', pady=(16, 30))
-        self.pause_btn = self.button(self.frame, S.PAUSE, self.toggle_pause, secondary=True)
-        self.pause_btn.pack(anchor='w')
+        self.time_label = self.label(panel, '', muted=True, anchor='w')
+        self.time_label.pack(fill='x', pady=(10, 14))
+        self.pause_btn = self.button(panel, S.PAUSE, self.toggle_pause, secondary=True)
+        self.pause_btn.pack()
         self.label(self.frame, 'Hotové části průběžně ukládám. Po zavření lze pokračovat.',
                    muted=True, wraplength=730, anchor='w').pack(side='bottom', fill='x', pady=(20, 0))
 
@@ -374,7 +402,18 @@ class App(ctk.CTk):
         self.output_path = Path(output)
         self.header()
         is_audio = self.mode in AUDIO_MODES
-        self.label(self.frame, 'Vaše audiokniha je hotová.' if is_audio else 'Vaše kniha je hotová.',
+        warnings = []
+        contains_originals = False
+        if not is_audio and self.current_job and self.current_job.exists('warnings.json'):
+            try:
+                warnings = self.current_job.read_json('warnings.json')
+                for name, field in (('quality.json', 'originals'), ('extraction-report.json', 'original_scans')):
+                    if self.current_job.exists(name) and self.current_job.read_json(name).get(field):
+                        contains_originals = True
+            except (OSError, ValueError, AttributeError):
+                pass
+        title = 'Kniha je hotová s upozorněním.' if warnings else 'Vaše kniha je hotová.'
+        self.label(self.frame, 'Vaše audiokniha je hotová.' if is_audio else title,
                    large=True, wraplength=740, anchor='w').pack(fill='x', pady=(36, 14))
         if not is_audio and (summary := completion_summary(self.current_job)):
             self.label(self.frame, summary, wraplength=700, anchor='w',
@@ -398,12 +437,22 @@ class App(ctk.CTk):
                         lambda: self.open_player(self.output_path)).pack(side='left')
             self.button(actions, 'Otevřít v přehrávači', lambda: self.open_path(self.output_path),
                         secondary=True).pack(side='left', padx=(14, 0))
+            exports = ctk.CTkFrame(self.frame, fg_color=BG)
+            exports.pack(anchor='w', pady=(14, 0))
+            self.audio_exports(exports, self.output_path, first=True)
         else:
-            self.button(self.frame, 'Otevřít knihu', lambda: self.open_path(self.output_path)).pack(anchor='w')
+            actions = ctk.CTkFrame(self.frame, fg_color=BG)
+            actions.pack(anchor='w')
+            self.button(actions, 'Otevřít knihu', lambda: self.open_path(self.output_path)).pack(side='left')
+            if warnings:
+                self.button(actions, 'Co zkontrolovat?',
+                            lambda: self.open_path(self.current_job.dir / 'kontrola.txt'),
+                            secondary=True).pack(side='left', padx=(14, 0))
         if is_audio and self.pdf_path:
             self.button(self.frame, 'Otevřít také PDF', lambda: self.open_path(self.pdf_path),
                         secondary=True).pack(anchor='w', pady=(14, 0))
-        elif not is_audio and self.current_job and self.current_job.exists('book.json') and self.current_job.exists('final.json'):
+        elif (not is_audio and not contains_originals and self.current_job
+              and self.current_job.exists('book.json') and self.current_job.exists('final.json')):
             audio_row = ctk.CTkFrame(self.frame, fg_color=BG)
             audio_row.pack(anchor='w', pady=(14, 0))
             self.button(audio_row, 'Vytvořit audioknihu',
@@ -411,11 +460,138 @@ class App(ctk.CTk):
                         secondary=True).pack(side='left')
             self.label(audio_row, 'Vybrat hlas a zjistit cenu', muted=True).pack(side='left', padx=16)
         self.button(self.frame, 'Další kniha', self.show_start, secondary=True).pack(anchor='w', pady=14)
-        if self.current_job and self.current_job.exists('warnings.json'):
-            warnings = self.current_job.read_json('warnings.json')
-            if warnings:
-                self.label(self.frame, 'Některá místa vyžadují kontrolu. Podrobnosti jsou u uložené knihy.',
-                           muted=True, wraplength=730, anchor='w').pack(fill='x', pady=12)
+
+    def audio_exports(self, parent, path, *, first=False):
+        from .audio.sharing import MAIL_LIMIT
+        self.button(parent, 'Stáhnout', lambda: self.save_audio(path), secondary=True,
+                    width=122, height=48).pack(side='left', padx=(0 if first else 10, 0))
+        try:
+            size = path.stat().st_size
+        except OSError:
+            return
+        caption = 'Poslat e-mailem' if size <= MAIL_LIMIT else 'Poslat odkaz e-mailem'
+        self.button(parent, caption, lambda: self.email_audio(path),
+                    secondary=True, height=48).pack(side='left', padx=(10, 0))
+
+    def pick_recording(self):
+        name = filedialog.askopenfilename(parent=self, title='Vyberte audioknihu',
+                                          initialdir=str(self.config_obj.output_path),
+                                          filetypes=[('Audiokniha', '*.m4b *.wav')])
+        if name:
+            self.email_audio(Path(name))
+
+    def save_audio(self, path):
+        from .audio.sharing import save_copy
+        name = filedialog.asksaveasfilename(parent=self, title='Uložit audioknihu',
+                                           initialfile=path.name, defaultextension=path.suffix,
+                                           filetypes=[('Audiokniha', '*' + path.suffix)])
+        if name:
+            try:
+                save_copy(path, Path(name))
+            except OSError as exc:
+                messagebox.showerror(S.APP_TITLE, f'Audioknihu nelze uložit.\n{exc}', parent=self)
+            else:
+                messagebox.showinfo(S.APP_TITLE, f'Audiokniha je uložená.\n{name}', parent=self)
+
+    def email_audio(self, path):
+        from .audio.sharing import MAIL_LIMIT, compose_audio
+        try:
+            if path.stat().st_size > MAIL_LIMIT:
+                self.share_link(path)
+                return
+            compose_audio(path)
+        except (OSError, ValueError):
+            messagebox.showinfo(S.APP_TITLE, 'Poštovní zprávu nelze otevřít. Přiložte soubor '
+                                f'ručně ve své poště.\n{path}', parent=self)
+            self.open_path(path.parent)
+
+    def share_link(self, path):
+        from .audio.downloads import DownloadError, share_recording
+        from .audio.sharing import compose_link
+
+        if not messagebox.askokcancel('Poslat odkaz e-mailem',
+                'Soubor je větší než 25 MB. Nahrát kopii do Google Cloud a otevřít e-mail?\n\n'
+                'Každý s odkazem ji může stáhnout po dobu 7 dní bez přihlášení. '
+                'Kopie v cloudu se pak automaticky smaže. Originál zůstane v počítači.',
+                parent=self):
+            return
+        window = ctk.CTkToplevel(self, fg_color=BG)
+        window.title('Poslat odkaz e-mailem')
+        window.transient(self)
+        fit_window(window, (630, 290), (540, 270))
+        window.grab_set()
+        status = self.label(window, 'Nahrávám audioknihu…', font=self.font_button,
+                            wraplength=480)
+        status.pack(pady=(32, 16))
+        bar = ctk.CTkProgressBar(window, progress_color=GREEN)
+        bar.set(0)
+        bar.pack(fill='x', padx=36)
+        note = self.label(window, 'Po ověření odkazu otevřu e-mail.', muted=True, wraplength=480)
+        note.pack(pady=18)
+        actions = ctk.CTkFrame(window, fg_color=BG)
+        actions.pack()
+        events = queue.Queue()
+        cancelled = threading.Event()
+
+        def close():
+            cancelled.set()
+            window.destroy()
+
+        window.protocol('WM_DELETE_WINDOW', close)
+        finish = self.button(actions, 'Zrušit', close, secondary=True)
+        finish.pack(side='right', padx=5)
+
+        def progress(done, total):
+            if cancelled.is_set():
+                raise InterruptedError()
+            events.put(('progress', done / total))
+
+        def upload():
+            try:
+                events.put(('done', share_recording(path, progress)))
+            except DownloadError as exc:
+                events.put(('error', str(exc)))
+            except Exception:
+                events.put(('error', 'Zkontrolujte soubor a internetové připojení.'))
+
+        def draft(url):
+            try:
+                compose_link(path, url)
+            except OSError:
+                note.configure(text='Pošta se neotevřela. Zkopírujte odkaz a vložte ho do zprávy.')
+
+        def copy(url):
+            self.clipboard_clear()
+            self.clipboard_append(url)
+            note.configure(text='Odkaz je zkopírovaný. Vložte ho do zprávy.')
+
+        def poll():
+            if cancelled.is_set():
+                return
+            while not events.empty():
+                kind, value = events.get_nowait()
+                if kind == 'progress':
+                    bar.set(value * .95)
+                    if value >= 1:
+                        status.configure(text='Dokončuji nahrávání a ověřuji odkaz…')
+                    continue
+                finish.configure(text='Zavřít')
+                if kind == 'error':
+                    status.configure(text='Odkaz se nepodařilo připravit.')
+                    note.configure(text=value)
+                    return
+                bar.set(1)
+                status.configure(text='Odkaz platí 7 dní.')
+                note.configure(text='V poště doplňte adresu a odešlete zprávu.')
+                self.button(actions, 'Otevřít e-mail', lambda: draft(value)).pack(side='left', padx=5)
+                self.button(actions, 'Kopírovat odkaz', lambda: copy(value),
+                            secondary=True).pack(side='left', padx=5)
+                draft(value)
+                return
+            window.after(150, poll)
+
+        threading.Thread(target=upload, daemon=True).start()
+        window.after(150, poll)
 
     def open_player(self, path):
         """Play exactly this file, independently of credentials and the current voice."""
@@ -491,8 +667,32 @@ class App(ctk.CTk):
                         secondary=True).pack(anchor='w', pady=(12, 0))
         self.button(self.frame, 'Zpět', self.show_start, secondary=True).pack(anchor='w', pady=12)
 
-    def show_error(self, err):
-        log.error('error category=%s', err.code)
+    def details_button(self, report, back):
+        self.button(self.frame, 'Podrobnosti', lambda: self.show_details(report, back),
+                    secondary=True, height=42).pack(anchor='w', pady=(6, 0))
+
+    def show_details(self, report, back):
+        self.clear()
+        self.header(settings=False)
+        self.label(self.frame, 'Podrobnosti chyby', large=True).pack(anchor='w', pady=(0, 12))
+        box = ctk.CTkTextbox(self.frame, height=190, font=self.font_body, wrap="word")
+        box.insert("1.0", report)
+        box.configure(state="disabled")
+        box.pack(fill='both', expand=True, pady=(0, 14))
+
+        def copy():
+            self.clipboard_clear()
+            self.clipboard_append(report)
+            button.configure(text='Zkopírováno')
+
+        button = self.button(self.frame, 'Kopírovat podrobnosti', copy)
+        button.pack(anchor='w')
+        self.button(self.frame, 'Zpět', back, secondary=True).pack(anchor='w', pady=(12, 0))
+
+    def show_error(self, err, report=None):
+        if report is None:
+            report = diagnostic(err, {})
+        log.error('%s', report.replace('\n', ' | '))
         if self.mode in AUDIO_MODES and self.current_job and (
                 err.code == 'audio_config' and err.detail.endswith('credentials unavailable')
                 or err.code == 'auth' and err.detail.startswith('Speech service returned HTTP')):
@@ -508,8 +708,8 @@ class App(ctk.CTk):
         self.clear()
         self.header()
         self.label(self.frame, friendly_message(err, getattr(self, 'run_config', self.config_obj)), wraplength=730,
-                   justify='left', anchor='w').pack(fill='x', pady=(42, 28))
-        action = action_label(err)
+                   justify='left', anchor='w').pack(fill='x', pady=(10, 18))
+        action = S.RETRY if err.code == "unknown" and self.current_job else action_label(err)
         command = self.destroy if action == S.QUIT else self.show_start if action == S.PICK_OTHER else self.retry
         if (self.current_job and self.mode == "audio_saved"
                 and err.code in ('audio_config', 'audio_payment', 'config', 'quota', 'auth')):
@@ -517,7 +717,8 @@ class App(ctk.CTk):
                         lambda: self.show_voices(self.current_job)).pack(anchor='w', pady=(0, 14))
         self.button(self.frame, action, command).pack(anchor='w')
         if action != S.PICK_OTHER:
-            self.button(self.frame, 'Zpět na začátek', self.show_start, secondary=True).pack(anchor='w', pady=16)
+            self.button(self.frame, 'Zpět na začátek', self.show_start, secondary=True).pack(anchor='w', pady=10)
+        self.details_button(report, lambda: self.show_error(err, report))
 
     def retry(self):
         if self.current_job:
@@ -566,11 +767,11 @@ class App(ctk.CTk):
                              status='running', output_mode=self.mode, last_error=None)
         except OSError as exc:
             error = categorize(exc)
-            self.show_error(error)
+            self.show_error(error, diagnostic(error, {}, exc))
             return
         # A segmented job can finish from local checkpoints alone. ApiClient
         # still requests credentials before the first uncached provider call.
-        if translates and not (job.exists("book.json") and job.exists("final.json")):
+        if translates and not job.exists("book.json"):
             try:
                 cfg.require_translation()
             except BookTrError:
@@ -614,8 +815,13 @@ class App(ctk.CTk):
             except CreditDeclined as exc:
                 self.queue.put(('credit_stop', *exc.args))
             except Exception as exc:
-                log.error('book processing interrupted (%s)', type(exc).__name__)
-                self.queue.put(('error', categorize(exc)))
+                error = categorize(exc)
+                details = diagnostic(error, job.progress(), exc)
+                try:
+                    job.set_progress(last_error=details)
+                except OSError:
+                    log.warning('Could not save error details')
+                self.queue.put(('error', error, details))
         self.worker = threading.Thread(target=work, name='booktr-job', daemon=True)
         self.worker.start()
 
@@ -658,14 +864,19 @@ class App(ctk.CTk):
             self.clear()
             self.header(settings=False)
             self.label(self.frame, event[1], font=self.font_button, anchor='w').pack(fill='x')
-            self.label(self.frame, event[2].replace('\n\n', '\n'), wraplength=630,
-                       anchor='w', justify='left').pack(fill='x', pady=14)
-            self.label(self.frame, 'Žádné nové části se nenamluvily. Hotové části zůstávají uložené.',
-                       muted=True, wraplength=630, anchor='w').pack(fill='x', pady=(0, 12))
-            self.button(self.frame, 'Znovu ověřit kredit', self.retry).pack(anchor='w')
-            self.button(self.frame, 'Vybrat jiný hlas', lambda: self.show_voices(self.current_job),
-                        secondary=True).pack(anchor='w', pady=8)
-            self.button(self.frame, 'Zpět na začátek', self.show_start, secondary=True).pack(anchor='w')
+            actions = ctk.CTkFrame(self.frame, fg_color=BG)
+            actions.pack(side='bottom', fill='x', pady=8)
+            self.button(actions, 'Znovu ověřit kredit', self.retry, width=220).pack(side='left')
+            self.button(actions, 'Vybrat jiný hlas', lambda: self.show_voices(self.current_job),
+                        secondary=True, width=180).pack(side='left', padx=8)
+            self.button(actions, 'Zpět na začátek', self.show_start,
+                        secondary=True, width=180).pack(side='right')
+            info = ctk.CTkScrollableFrame(self.frame, fg_color=PAPER, height=290)
+            info.pack(fill='both', expand=True, pady=10)
+            self.label(info, event[2].replace('\n\n', '\n'), wraplength=610,
+                       anchor='w', justify='left').pack(fill='x', padx=12, pady=10)
+            self.label(info, 'Žádné nové části se nenamluvily. Hotové části zůstávají uložené.',
+                       muted=True, wraplength=610, anchor='w').pack(fill='x', padx=12, pady=(0, 10))
             return
         if kind == 'estimate':
             if display := self.pending_estimates.get(event[1]):
@@ -687,7 +898,7 @@ class App(ctk.CTk):
                 self.offline_banner.pack_forget()
         elif kind in ('done', 'error'):
             self.busy = False
-            self.show_done(event[1]) if kind == 'done' else self.show_error(event[1])
+            self.show_done(event[1]) if kind == 'done' else self.show_error(*event[1:])
 
     def update_progress(self, stage, cur, total):
         if not hasattr(self, 'stage_label') or not self.stage_label.winfo_exists():

@@ -123,9 +123,9 @@ def test_untranslated_sentences_and_severe_omissions_are_detected():
               "b": "Jane Austen", "c": "The story continues here. " * 30}
     result = {"a": "Zastavil se. The coach had already left before I reached the gate.",
               "b": "Jane Austen", "c": "Konec."}
-    assert suspect_entries(source, result, "en") == ["a", "c"]
+    assert suspect_entries(source, result, "en") == ["a", "b", "c"]
     assert not suspect_entries(source, result, "cs")
-    assert not suspect_entries({"title": "New York"}, {"title": "New York"}, "en")
+    assert suspect_entries({"title": "New York"}, {"title": "New York"}, "en") == ["title"]
 
 
 def test_italian_prose_is_rejected_even_when_only_punctuation_changed():
@@ -157,6 +157,9 @@ def test_copied_english_is_retranslated_and_reviewed_in_isolation(fake_engine):
 
     class Retry(MockApi):
         def complete(self, model, system, user, **kwargs):
+            if system.startswith("[CHECK]"):
+                assert list(json.loads(user)) == ["ch01-p001"]
+                return '{"ch01-p001":"repair"}'
             if system.startswith("[TRANSLATE]"):
                 rows = _paragraphs_from(user, "PARAGRAPHS_JSON:")
                 calls.append(tuple(rows))
@@ -193,9 +196,9 @@ def test_split_long_entry_is_reassembled_in_source_order_with_notes(fake_engine)
     assert final["p"].count("[[FN:n1]]") == 1
 
 
-def test_repeated_czech_words_do_not_trigger_mixed_language_repair():
+def test_copied_text_is_routed_to_editor_regardless_of_language_guess():
     original = {"p": "On by to chtěl odnést do lesa, ale neví, jak na to."}
-    assert not suspect_entries(original, original, "unknown")
+    assert suspect_entries(original, original, "unknown") == ["p"]
     mixed = {"note": "The train had left."}
     assert suspect_entries(mixed, mixed, "unknown") == ["note"]
 
@@ -203,10 +206,10 @@ def test_repeated_czech_words_do_not_trigger_mixed_language_repair():
 def test_short_english_captions_are_checked_even_on_an_illustration_only_page():
     source = {"a": "Figure 2. York", "b": "Chapter IX", "c": "The river", "d": "The Times",
               "e": "Table of Contents", "f": "The End.", "g": "Bath"}
-    assert suspect_entries(source, source, "en") == ["a", "b", "c", "e", "f"]
-    assert suspect_entries(source, source, "unknown") == ["a", "b", "e", "f"]
+    assert suspect_entries(source, source, "en") == list(source)
+    assert suspect_entries(source, source, "unknown") == list(source)
     translated = {**source, "a": "Obrázek 2. York", "b": "Kapitola IX", "c": "Řeka", "e": "Obsah", "f": "Konec."}
-    assert not suspect_entries(source, translated, "en")
+    assert suspect_entries(source, translated, "en") == ["d", "g"]
 
 
 def test_chapter_label_harmonization_keeps_roman_numbers_without_a_request(fake_engine):
@@ -268,3 +271,43 @@ def test_recover_book_index_without_rebilling(job, config, broken):
     assert Engine(job, ApiClient(offline), offline).run().is_file()
     assert job.read_json("book.json") == expected
     assert job.read_json("usage.json")["by_stage"] == []
+
+
+def test_failed_repair_pinpoints_the_remaining_paragraph_and_pdf_pages(fake_engine):
+    import pytest
+    from booktr.errors import BookTrError, diagnostic
+    from booktr.engine import pipeline
+
+    book = {"title": "Název", "source_lang": "en", "chapters": [
+        {"id": "ch01", "heading": "", "paragraphs": [
+            {"id": "ch01-p001", "text": "The train had already left.", "source_pages": [7, 8]},
+            {"id": "ch01-p002", "text": "Jan", "source_pages": [9]}]}]}
+    fake_engine.job.write_json("book.json", book)
+    fake_engine.job.write_json("synopses.json", {})
+    class Untranslated(MockApi):
+        def translate(self, text):
+            return text
+
+        def complete(self, model, system, user, **kw):
+            if system.startswith("[CHECK]"):
+                return json.dumps({k: "repair" if k == "ch01-p001" else "keep" for k in json.loads(user)})
+            return super().complete(model, system, user, **kw)
+
+    fake_engine.api = Untranslated()
+    with pytest.raises(BookTrError) as failed:
+        pipeline.run(fake_engine)
+    report = diagnostic(failed.value, {"stage": "translate"})
+    assert "ch01-p001" in report and "ch01-p002" not in report
+    assert "Strany PDF: 7, 8" in report and "Část: ch01-0" in report
+    assert "train" not in report
+
+
+def test_bibliographical_imprints_and_surrounding_english_reach_the_editor():
+    note = ("7. J. Doe, The History and Future of the Railway (Boston: Hill Press, 1982); "
+            "Doe, The Railway and the Life of the City (London: South Bank, 1991).")
+    prose = "The train had already left before they could reach the station."
+    source = {"ref": note, "mixed": note + " " + prose, "short": note + " They had left."}
+    assert suspect_entries(source, source, "en") == list(source)
+    assert suspect_entries(source, {"ref": note, "mixed": note + " Vlak už odjel, než dorazili na nádraží.",
+                                        "short": note + " Už odešli."}, "en") == list(source)
+    assert suspect_entries({"ref": note}, {"ref": "7. Doe."}, "en") == ["ref"]

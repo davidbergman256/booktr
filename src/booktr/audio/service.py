@@ -19,7 +19,7 @@ from .chunking import split_text
 from .encoding import StreamingEncoder, _make_m4b, _temporary_path, find_ffmpeg
 from .joins import missing_pause, pause_targets, pcm_blocks
 from .providers import eleven_edition, GEORGE_VOICE, HttpProvider, PcmAudio, make_provider
-from .usage import estimate
+from .usage import apply_model_rates, estimate
 
 _MANIFEST_VERSION = 2
 
@@ -410,6 +410,8 @@ class AudiobookService:
                 if self.credit_check and provider.identity.get("provider") == "elevenlabs":
                     from .balance import read_balance, review
                     balance = read_balance(provider.client, self.config.elevenlabs_api_key)
+                    rates = None if balance.payg or balance.remaining is None else getattr(provider, "model_rates", None)
+                    apply_model_rates(usage, provider.identity, todo, rates)
                     self.credit_check(*review(balance, usage))
                     self._checkpoint_wait()
                 workers = _worker_count(self.config, provider)

@@ -23,7 +23,7 @@ _SOURCE_VERSION = 2
 _IMPORT_KINDS = {"czech_pdf", "czech_text"}
 
 
-def _validated_source(book: object, final: object) -> tuple[dict, dict[str, str]]:
+def _validated_source(book: object, final: object, job=None) -> tuple[dict, dict[str, str]]:
     """Fail before billing if any paragraph, heading or author note is missing."""
     try:
         if not isinstance(book, dict) or not isinstance(book.get("chapters"), list):
@@ -33,7 +33,7 @@ def _validated_source(book: object, final: object) -> tuple[dict, dict[str, str]
             raise ValueError("invalid chapter ID")
         if len(chapter_ids) != len(set(chapter_ids)):
             raise ValueError("duplicate chapter ID")
-        validate_publication(book, final)
+        validate_publication(book, final, job, audio=True)
         if not any(chapter.get("heading") or chapter.get("paragraphs") for chapter in book["chapters"]):
             raise ValueError("No text available for narration")
         return book, final
@@ -48,7 +48,7 @@ def load_saved(job) -> tuple[dict, dict[str, str]]:
         final = parse_text_map(job.read_text("final.json"))
     except (OSError, ValueError, TypeError, KeyError) as exc:
         raise BookTrError("bad_pdf", "Audiobook requires a complete saved translation") from exc
-    return _validated_source(book, final)
+    return _validated_source(book, final, job)
 
 
 def published_translation(source: Path, library: Path):

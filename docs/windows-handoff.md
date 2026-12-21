@@ -1,5 +1,13 @@
 # BookTr 0.4.0 · Windows engineering handoff
 
+### Installed 5.1.2 edition · audiobook sharing
+
+The configured Windows account uploads only after confirmation, using its existing Google Cloud login. The private EU bucket uses uniform access, enforced public access prevention and an eight-day deletion rule. Soft delete is disabled. Seven-day GET links grant access to anyone holding the URL. Keep them out of logs. Delete a specific object to revoke a link early.
+
+The dedicated download service account has conditional object viewer access under `audio/` only. Its signing key lives in two local Windows Credential Manager entries under `BookTr / Audio downloads 1` and `BookTr / Audio downloads 2` because of the UTF-16 size limit. A new computer needs separate provisioning. Never bundle the key or export it to the repository. When rotating, retain the previous key in Google Cloud until all outstanding seven-day links expire unless compromise requires immediate revocation. Cloud usage is billed to the existing project.
+
+For the newer working branch, see the [pipeline audit and Windows results](pipeline-audit.md). The published 0.4.0 baseline and its original handoff follow.
+
 Start on `main`. The shipped baseline is [v0.4.0](https://github.com/davidbergman256/booktr/releases/tag/v0.4.0) at [f02622b](https://github.com/davidbergman256/booktr/commit/f02622b65bf51018c5c62a273bee63ac4cb89112). The temporary Windows branch used a manual test workflow. Main includes the tested application, automatic builds and tagged releases. The release is already public.
 
 **First unfinished task:** finish a clean, unattended run on long camera-scanned books after confirming the intended provider account and budget. The last fresh attempts stopped when the API reported exhausted credit. Windows packaging was verified independently. The Mac job directories do not come with a clone.

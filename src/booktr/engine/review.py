@@ -143,7 +143,7 @@ def _apply_edits(draft, edits):
 
 
 def review_chunk(engine, system: str, chunk: dict, draft: dict, context: str = "", depth: int = 0,
-                 *, full=False) -> dict:
+                 *, full=False, failed=None) -> dict:
     source = {p["id"]: p["text"] for p in chunk["paragraphs"]}
     drafted = {key: draft.get(key, "") for key in source}
     try:
@@ -166,7 +166,7 @@ def review_chunk(engine, system: str, chunk: dict, draft: dict, context: str = "
             raw = engine.api.complete(engine.config.model_review, system, user, json_mode=True,
                                       reasoning_effort=getattr(engine.config, "reasoning_effort", "none"))
         except BookTrError as exc:
-            if exc.code != "truncated" or len(source) < 2 or depth >= 3:
+            if exc.code not in ("truncated", "refused") or (failed is None and (len(source) < 2 or depth >= 3)):
                 raise
             break
         try:
@@ -200,14 +200,14 @@ def review_chunk(engine, system: str, chunk: dict, draft: dict, context: str = "
                     retry += ("\nYour previous edit mixed masculine and feminine first-person forms "
                               "within one speech. Check who is speaking and keep that speaker consistent.")
                 changes.update(review_chunk(engine, retry, subset, draft, context,
-                                            depth=depth, full=True))
+                                            depth=depth, full=True, failed=failed))
             return validate_text_map(source, changes, partial=True)
         except (ValueError, TypeError) as exc:
             error = str(exc)
             log.warning("review %s attempt %d: %s", chunk["key"], attempt + 1, exc)
             user += f"\n\nValidation failed: {exc}. Return only valid changed IDs; preserve all footnote markers."
     # Recover from repeated invented IDs or a response length limit without
-    # discarding the accepted draft or ever publishing a partial review.
+    # discarding the accepted draft. Report isolated failures to the caller.
     if len(source) > 1 and depth < 3:
         paragraphs = [p for p in chunk["paragraphs"] if p["id"] in source]
         mid = len(paragraphs) // 2
@@ -215,8 +215,11 @@ def review_chunk(engine, system: str, chunk: dict, draft: dict, context: str = "
         for group in (paragraphs[:mid], paragraphs[mid:]):
             engine.checkpoint_wait()
             part = {**chunk, "paragraphs": group}
-            patches.update(review_chunk(engine, system, part, draft, context, depth + 1, full=full))
+            patches.update(review_chunk(engine, system, part, draft, context, depth + 1, full=full, failed=failed))
         return validate_text_map(source, patches, partial=True)
+    if failed is not None:
+        failed.update(source)
+        return {}
     raise BookTrError("validation", f"Review validation failed for {chunk['key']}: {error}")
 
 

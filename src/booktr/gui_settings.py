@@ -10,11 +10,11 @@ import customtkinter as ctk
 from .config import save_preferences
 from .audio.previews import PreviewPlayer, preview_path, voice_label
 
-BG = '#f5f3ec'
+BG = '#f6f7f3'
 PAPER = '#ffffff'
-INK = '#202b25'
-MUTED = '#626c65'
-GREEN = '#27664d'
+INK = '#12383b'
+MUTED = '#51686b'
+GREEN = '#096b63'
 
 
 def fit_window(window, preferred, minimum):
@@ -23,7 +23,9 @@ def fit_window(window, preferred, minimum):
     width = min(preferred[0], max(1, int(window.winfo_screenwidth() / scale) - 32))
     height = min(preferred[1], max(1, int(window.winfo_screenheight() / scale) - 84))
     window.minsize(min(width, minimum[0]), min(height, minimum[1]))
-    window.geometry(f'{width}x{height}')
+    x = max(0, round((window.winfo_screenwidth() - width * scale) / 2))
+    y = max(0, round((window.winfo_screenheight() - (height + 44) * scale) / 2))
+    window.geometry(f'{width}x{height}+{x}+{y}')
     return width, height
 
 

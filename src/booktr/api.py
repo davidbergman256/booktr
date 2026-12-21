@@ -202,8 +202,8 @@ class ApiClient:
         choice = resp.choices[0]
         if choice.finish_reason == "length":
             raise BookTrError("truncated", "Model response truncated; reduce chunk_words")
-        if getattr(choice.message, "refusal", None):
-            raise BookTrError("unknown", "Model refused this translation request")
+        if choice.finish_reason == "content_filter" or getattr(choice.message, "refusal", None):
+            raise BookTrError("refused", "Model refused this translation request")
         return choice.message.content or ""
 
     @staticmethod

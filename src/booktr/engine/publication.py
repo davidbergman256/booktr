@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
+from itertools import accumulate
 from pathlib import Path
 
 from ..errors import BookTrError
@@ -21,6 +22,42 @@ def _characters(text):
     # Ignore discretionary hyphens and smart punctuation. Normalize ligatures
     # and superscript digits before comparing printed prose, dates and figures.
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
+
+
+def _printed_characters(text, folio):
+    printed = text.rstrip()
+    return _characters(printed.removesuffix(str(folio)) if folio > 0 else printed)
+
+
+def _check_combining_marks(path, affected, pages, offset):
+    """Reconstruct overprinted combining glyphs from their physical advances.
+
+    PDFium may expand the entire cluster once per glyph. Only use the independent
+    reading on pages that contain a zero-advance mark mapped to its base too.
+    A second printed letter has its own advance and must never be collapsed.
+    """
+    import pdfplumber
+
+    with pdfplumber.open(path, pages=[i + 1 for i in affected]) as pdf:
+        for page in pdf.pages:
+            letters = []
+            changed = False
+            previous = None
+            for glyph in page.chars:
+                value = glyph["text"]
+                if (previous and previous["adv"] > 0 and glyph["adv"] == 0
+                        and previous["x0"] <= glyph["x0"] <= previous["x1"]
+                        and glyph["fontname"] == previous["fontname"]
+                        and abs(glyph["top"] - previous["top"]) < glyph["size"]
+                        and len(value) > 1 and previous["text"] in (value[0], value)
+                        and all(unicodedata.combining(c) for c in value[1:])):
+                    value = "" if previous["text"] == value else value[1:]
+                    changed = True
+                letters.append(value)
+                previous = glyph
+            if changed:
+                index = page.page_number - 1
+                pages[index] = _printed_characters("".join(letters), index + offset)
 
 
 def _targets(ids):
@@ -54,17 +91,18 @@ def _check_notes(path, references):
         raise BookTrError("typeset", "Rendered footnote link targets differ from the original")
 
 
-def _matches_reflow(pages, body, notes):
+def _reflow_boundaries(pages, body, notes):
     """Each page prints a slice of the prose followed by a slice of the notes.
 
     A note may span several pages. Track possible cuts at each page boundary
     when the first characters of a note could also belong to the body. The
     total length read determines the note offset from the body offset.
     """
+    history = []
     positions = {0}
     consumed = 0
     for page in pages:
-        following = set()
+        following = {}
         for start in positions:
             note_start = consumed - start
             prefix = 0
@@ -72,20 +110,47 @@ def _matches_reflow(pages, body, notes):
                    and page[prefix] == body[start+prefix]):
                 prefix += 1
             if prefix == len(page):
-                following.add(start + prefix)
+                following[start + prefix] = start
             if note_start < len(notes):
                 # Try only boundaries where the next note character occurs.
                 first = notes[note_start]
                 cut = page.find(first, max(0, len(page) - len(notes) + note_start), prefix+1)
                 while cut >= 0:
                     if notes.startswith(page[cut:], note_start):
-                        following.add(start + cut)
+                        following[start + cut] = start
                     cut = page.find(first, cut+1, prefix+1)
         if not following:
-            return False
+            return None
+        history.append(following)
         positions = following
         consumed += len(page)
-    return consumed == len(body) + len(notes) and len(body) in positions
+    end = len(body)
+    if consumed != end + len(notes) or end not in positions:
+        return None
+    # Follow a complete, verified layout backwards. A greedy split can
+    # mistake the beginning of a footnote for the end of a paragraph.
+    ends = []
+    for previous in reversed(history):
+        ends.append(end)
+        end = previous[end]
+    return ends[::-1]
+
+
+def _entry_pages(entries, ends):
+    """Intersect normalized manuscript spans with physical PDF pages."""
+    result = {}
+    start = index = 0
+    for key, text in entries.items():
+        end = start + len(text)
+        while index < len(ends) and ends[index] <= start:
+            index += 1
+        page = index
+        while page < len(ends) and (ends[page-1] if page else 0) < end:
+            if key and text and (not page or ends[page] > ends[page-1]):
+                result.setdefault(key, []).append(page + 1)
+            page += 1
+        start = end
+    return result
 
 
 def _assets(book):
@@ -141,10 +206,22 @@ def title_page_entries(book):
     return [p["id"] for p in paragraphs]
 
 
-def audit(path, book, final, *, directory=None):
+def audit(path, book, final, *, directory=None, simple=None):
+    import json
     import pypdfium2 as pdfium
 
-    expected, references = [], []
+    if simple is None:
+        # External verification can use the layout receipt only for these exact bytes.
+        receipt = (directory or path.parent) / "publication.json"
+        try:
+            saved = json.loads(receipt.read_bytes())
+            simple = (saved.get("simple") is True and saved.get("pdf_sha256") == _hash(path)
+                      and saved.get("manuscript_sha256") == fingerprint(book, final))
+        except (OSError, ValueError, AttributeError):
+            simple = False
+
+    expected, references = {}, []
+    image_pages = {}
     note_ids = {note["id"] for note in book.get("footnotes", [])}
     labels = {}
 
@@ -153,8 +230,9 @@ def audit(path, book, final, *, directory=None):
         return labels.setdefault(match[1], str(len(labels) + 1))
 
     pages, figures, captions = [], 0, 0
+    combining = []
     assets = list(_assets(book))
-    _, contents = contents_rows(book, final)
+    contents = {} if simple else contents_rows(book, final)[1]
     offset = int(book.get("layout") == "article") - int(bool(book.get("cover")))
     document = pdfium.PdfDocument(path)
     try:
@@ -175,18 +253,16 @@ def audit(path, book, final, *, directory=None):
             if key in contents:
                 title, target = contents[key]
                 text = title + (folios[target] if target else "")
-            expected.append(NOTE_TOKEN.sub(number, display_text(text)))
+            expected[key] = _characters(NOTE_TOKEN.sub(number, display_text(text)))
         for index in range(len(document)):
             page = document[index]
             try:
                 text = page.get_textpage()
                 try:
-                    printed = text.get_text_bounded().rstrip()
-                    # Books have an unnumbered title page. Articles start with body text.
-                    folio = index + offset
-                    if folio > 0:
-                        printed = printed.removesuffix(str(folio))
-                    pages.append(_characters(printed))
+                    printed = text.get_text_bounded()
+                    if any(map(unicodedata.combining, printed)):
+                        combining.append(index)
+                    pages.append(_printed_characters(printed, index + offset))
                 finally:
                     text.close()
                 for obj in page.get_objects(filter=[pdfium.raw.FPDF_PAGEOBJ_IMAGE], max_depth=15):
@@ -194,7 +270,8 @@ def audit(path, book, final, *, directory=None):
                         raise BookTrError("typeset", "Unexpected image in rendered PDF")
                     asset = assets[figures]
                     _check_art(obj, asset, directory or path.parent)
-                    if ident := asset.get("caption_id"):
+                    image_pages[asset['id']] = index + 1
+                    if not simple and (ident := asset.get("caption_id")):
                         caption = final[ident]
                         numbered = NOTE_TOKEN.sub(lambda m: labels[m[1]], display_text(caption))
                         if _characters(numbered) not in pages[-1]:
@@ -207,21 +284,44 @@ def audit(path, book, final, *, directory=None):
         document.close()
     if not pages or figures != len(assets):
         raise BookTrError("typeset", "Rendered illustration count differs from the source")
-    original = _characters("".join(expected))
-    count = sum(map(len, pages))
+    note_entries = {key: _characters(label + display_text(final[key])) for key, label in labels.items()}
     if references:
-        _check_notes(path, references)
-        notes = _characters("".join(label + display_text(final[ident]) for ident, label in labels.items()))
-        matches = _matches_reflow(pages, original, notes)
-    else:
-        matches = "".join(pages) == original
-    if not matches:
+        if simple:
+            expected[None] = _characters("Poznámky")
+            expected.update(note_entries)
+            note_entries.clear()
+        else:
+            _check_notes(path, references)
+
+    body = "".join(expected.values())
+    notes = "".join(note_entries.values())
+
+    def boundaries():
+        if notes:
+            return _reflow_boundaries(pages, body, notes)
+        if "".join(pages) == body:
+            return list(accumulate(map(len, pages)))
+
+    ends = boundaries()
+    if ends is None and combining:
+        _check_combining_marks(path, combining, pages, offset)
+        ends = boundaries()
+    if ends is None:
         raise BookTrError("typeset", "Rendered PDF text differs from the reviewed manuscript")
-    return {"pages": len(pages), "images": figures, "captions": captions, "characters": count,
-            "footnotes": len(set(references)), "links": len(references)}
+    entry_pages = _entry_pages(expected, ends)
+    if notes:
+        note_ends = [total - end for total, end in zip(accumulate(map(len, pages)), ends)]
+        entry_pages.update(_entry_pages(note_entries, note_ends))
+    if duplicate and "book-title" in entry_pages:
+        entry_pages[duplicate[0]] = entry_pages["book-title"]
+    count = sum(map(len, pages))
+    return {"entry_pages": entry_pages, "image_pages": image_pages,
+            "pages": len(pages), "images": figures, "captions": captions, "characters": count,
+            "footnotes": len(set(references)), "links": 0 if simple else len(references),
+            **({"simple": True} if simple else {})}
 
 
-def compile_checked(job, book, final, source, pdf, compiler):
+def compile_checked(job, book, final, source, pdf, compiler, *, simple=False):
     """Skip an exact reprint only if the PDF, source and every image still match."""
     digest = hashlib.sha256(b"publication-v5\0" + source.read_bytes())
     for image in _assets(book):
@@ -233,14 +333,13 @@ def compile_checked(job, book, final, source, pdf, compiler):
             last = job.read_json("publication.json")
             if (isinstance(last, dict) and last.get("input_sha256") == signature
                     and last.get("pdf_sha256") == _hash(pdf)):
-                if last.get("manuscript_sha256") != manuscript:
-                    # The rendered source, images and checked PDF are identical
-                    # to the previous publication. Register the current text too.
-                    job.write_json("publication.json", {**last, "manuscript_sha256": manuscript})
+                if last.get("manuscript_sha256") != manuscript or "entry_pages" not in last:
+                    checks = audit(pdf, book, final, simple=simple)
+                    job.write_json("publication.json", {**last, **checks, "manuscript_sha256": manuscript})
                 return
         except (ValueError, OSError):
             pass
     compiler(source, pdf)
-    checks = audit(pdf, book, final)
+    checks = audit(pdf, book, final, simple=simple)
     job.write_json("publication.json", {"input_sha256": signature, "pdf_sha256": _hash(pdf),
                                         "manuscript_sha256": manuscript, **checks})

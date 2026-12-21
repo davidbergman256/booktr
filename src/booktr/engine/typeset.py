@@ -4,6 +4,7 @@ Typst binárka je přibalená v .exe (PyInstaller), případně se vezme z PATH.
 """
 from __future__ import annotations
 
+import filecmp
 import json
 import logging
 import os
@@ -13,7 +14,7 @@ import subprocess
 import sys
 import tempfile
 from collections import defaultdict
-from itertools import groupby
+from itertools import count, groupby
 from pathlib import Path
 
 from ..errors import BookTrError
@@ -73,15 +74,16 @@ def compile_typ(typ_file: Path, out_pdf: Path) -> None:
         raise BookTrError("typeset", str(exc)) from exc
 
 
-def render_typ(book: dict, final: dict, preamble: str) -> str:
+def render_typ(book: dict, final: dict, preamble: str, *, simple=False) -> str:
     article = book.get("layout") == "article"
     parts = [preamble, ""]
     notes = {note["id"]: note for note in book.get("footnotes", [])}
     used_notes: set[str] = set()
+    endnotes = {}
     shown_images: set[str] = set()
     shown_captions: set[str] = set()
     assets = book.get("images", [])
-    contents_title, contents = contents_rows(book, final)
+    contents_title, contents = (None, {}) if simple else contents_rows(book, final)
     contents_end = next(reversed(contents), None)
     targets = {target for _, target in contents.values() if target}
     minor = minor_headings(book)
@@ -123,7 +125,11 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
             ident = match[1]
             if ident not in notes or ident not in final:
                 raise BookTrError("typeset", f"Footnote {ident} has no translated body")
-            if ident in used_notes:
+            if simple:
+                number = endnotes.setdefault(ident, len(endnotes) + 1)
+                result.append(f"#super[{number}]")
+                used_notes.add(ident)
+            elif ident in used_notes:
                 result.append(f"#footnote(<note-{ident}>)")
             else:
                 result.append(f"#footnote[{prose(final[ident], ident)}]<note-{ident}>")
@@ -157,7 +163,7 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                 width_percent = min(92, max(width_percent, min(78, 110 * width / max(1, height))))
         sizing = f"width: {max(1, width_percent):.2f}%"
         caption = ""
-        if ident := asset.get("caption_id"):
+        if not simple and (ident := asset.get("caption_id")):
             if ident not in final or ident in shown_captions:
                 raise BookTrError("typeset", "Invalid picture caption")
             caption = f'\n#v(0.45em)\n#text(size: 0.9em, style: "italic")[{content(final[ident], ident)}]'
@@ -203,6 +209,12 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
                                 if "table" in p else p["id"]):
             cells = list(group)
             p = cells[0]
+            if simple and "table" in p:
+                for cell in cells:
+                    place("before_paragraph", cell["id"])
+                    parts.extend([content(final[cell["id"]], cell["id"]), ""])
+                    place("after_paragraph", cell["id"])
+                continue
             if "table" in p:
                 cols = p["columns"]
                 slots = ["[]"] * ((cells[-1]["slot"] // cols + 1) * cols)
@@ -255,10 +267,37 @@ def render_typ(book: dict, final: dict, preamble: str) -> str:
     # An image-only document may have no text anchors at all.
     for asset in assets:
         image(asset)
+    if endnotes:
+        parts.extend(["#pagebreak(weak: true)", "== Poznámky", ""])
+        for ident, number in endnotes.items():
+            parts.extend([f"#strong[{number}.] " + prose(final[ident], ident), ""])
     unused = set(notes) - used_notes
     if unused:
         raise BookTrError("bad_pdf", f"Cannot locate source footnote anchors: {sorted(unused)[:5]}")
     return "\n".join(parts)
+
+
+def _publish_unique(pending: Path, dest: Path, previous=None) -> Path:
+    """Claim an unused export name atomically, even for simultaneous jobs."""
+    for number in count(1):
+        candidate = dest if number == 1 else dest.with_stem(f"{dest.stem} ({number})")
+        if candidate == previous and candidate.is_file():
+            try:
+                if filecmp.cmp(pending, candidate, shallow=False):
+                    return candidate
+            except OSError:
+                pass
+        if candidate.with_suffix(".kontrola.txt").exists() or candidate.exists():
+            continue
+        try:
+            if os.name == "nt":
+                # Windows rename fails if a concurrent publisher won the race.
+                os.rename(pending, candidate)
+            else:
+                os.link(pending, candidate)
+        except FileExistsError:
+            continue
+        return candidate
 
 
 def run(engine) -> Path:
@@ -269,7 +308,7 @@ def run(engine) -> Path:
     final = job.read_json("final.json")
     if book.get("chapters"):
         try:
-            validate_publication(book, final)
+            validate_publication(book, final, job)
         except ValueError as exc:
             raise BookTrError("validation", f"PDF publication stopped: {exc}") from exc
 
@@ -284,7 +323,16 @@ def run(engine) -> Path:
 
     out_tmp = job.dir / "book.pdf"
     if book.get("chapters"):
-        compile_checked(job, book, final, typ_file, out_tmp, compile_typ)
+        try:
+            compile_checked(job, book, final, typ_file, out_tmp, compile_typ)
+        except BookTrError as exc:
+            if exc.code != "typeset" or not (book.get("footnotes") or book.get("images")
+                    or contents_rows(book, final)[1] or any("table" in p for ch in book["chapters"]
+                                                            for p in ch["paragraphs"])):
+                raise
+            log.warning("Retrying publication with simpler layout: %s", exc)
+            typ_file.write_text(render_typ(book, final, preamble, simple=True), encoding="utf-8")
+            compile_checked(job, book, final, typ_file, out_tmp, compile_typ, simple=True)
     else:
         compile_typ(typ_file, out_tmp)
 
@@ -297,13 +345,24 @@ def run(engine) -> Path:
                                          delete=False) as pending:
             publication_tmp = Path(pending.name)
         shutil.copyfile(out_tmp, publication_tmp)
-        os.replace(publication_tmp, dest)
+        from . import document_ai
+        if document_ai.ENABLED:
+            previous = job.progress().get("output") if book.get("chapters") else None
+            dest = _publish_unique(publication_tmp, dest, Path(previous) if previous else None)
+        else:
+            os.replace(publication_tmp, dest)
     except PermissionError as exc:
         raise BookTrError("output_locked", str(exc)) from exc
     finally:
         if publication_tmp is not None:
             publication_tmp.unlink(missing_ok=True)
 
+    if book.get("chapters"):
+        from .quality import report
+        try:
+            report(job, book, dest)
+        except (OSError, ValueError, TypeError, KeyError, AttributeError):
+            log.warning("Cannot export the optional review report", exc_info=True)
     engine.report("typeset", 1, 1)
     log.info("book written to %s", dest)
     return dest

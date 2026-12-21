@@ -56,7 +56,21 @@ def _validate(data, field):
     return data
 
 
+DEFAULT_STYLE = "Use natural Czech. Preserve the author's voice, names and terminology consistently.\n"
+
+
 def run(engine):
+    try:
+        _prepare(engine)
+    except BookTrError as exc:
+        if exc.code not in ("validation", "truncated", "refused"):
+            raise
+        engine.job.write_text("stylesheet.md", DEFAULT_STYLE)
+        engine.job.write_json("synopses.json", {})
+        engine.report("stylesheet", 1, 1)
+
+
+def _prepare(engine):
     job = engine.job
     book = job.read_json("book.json")
     if book.get("source_lang") == "cs":

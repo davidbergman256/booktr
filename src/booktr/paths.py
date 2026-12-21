@@ -76,7 +76,8 @@ def speech_cache(job_dir: Path) -> Path:
     if sys.platform != "win32" or not local or not roaming or old.is_dir():
         return old
     # Explicit saved-job directories outside BookTr should stay self-contained.
-    if not job_dir.is_relative_to(Path(roaming) / "BookTr" / "jobs"):
+    libraries = ("jobs", "jobs-ocr", "jobs-v5", "jobs-v51", "jobs-v511", "jobs-v512")
+    if not any(job_dir.is_relative_to(Path(roaming) / "BookTr" / name) for name in libraries):
         return old
     key = hashlib.sha256(os.path.normcase(str(job_dir)).encode("utf-8")).hexdigest()[:32]
     return Path(local) / "BookTr" / "audio" / key

@@ -8,6 +8,22 @@ import booktr.gui as gui
 from booktr import config as settings
 
 
+@pytest.mark.parametrize("size,is_link", [(25_000_000, False), (25_000_001, True)])
+def test_email_switches_by_actual_size(tmp_path, monkeypatch, size, is_link):
+    from unittest.mock import Mock
+    from booktr.audio import sharing
+
+    path = tmp_path / "Audiokniha.m4b"
+    with path.open("wb") as stream:
+        stream.truncate(size)
+    window = Mock()
+    attachment = Mock()
+    monkeypatch.setattr(sharing, "compose_audio", attachment)
+    gui.App.email_audio(window, path)
+    assert window.share_link.called == is_link
+    assert attachment.called != is_link
+
+
 @pytest.fixture
 def app(tmp_path, monkeypatch):
     monkeypatch.setattr('booktr.credentials.native_vault', lambda: None)
@@ -327,7 +343,17 @@ def test_high_dpi_geometry_reserves_room_for_windows_taskbar():
         minsize=lambda *args: calls.append(args), geometry=lambda value: calls.append(value))
     width, height = gui.fit_window(window, (900, 660), (780, 580))
     assert width * 1.5 < 1366 and height * 1.5 <= 768 - 80
-    assert calls[0][1] <= height and calls[1] == f"{width}x{height}"
+    assert calls[0][1] <= height and calls[1] == f"{width}x{height}+24+30"
+
+
+def test_4k_desktop_at_250_percent_opens_full_size():
+    from types import SimpleNamespace
+    geometry = []
+    window = SimpleNamespace(
+        _get_window_scaling=lambda: 2.5, winfo_screenwidth=lambda: 3840, winfo_screenheight=lambda: 2160,
+        minsize=lambda *args: None, geometry=geometry.append)
+    assert gui.fit_window(window, (1060, 710), (780, 580)) == (1060, 710)
+    assert geometry == ["1060x710+595+138"]
 
 
 def test_paid_voice_failure_never_substitutes_a_voice_or_retries_unasked(app, tmp_path, monkeypatch):
@@ -531,7 +557,7 @@ def test_manage_keys_mask_save_verify_remove_without_a_book(app, tmp_path, monke
         entry.insert(0, 'private-value')
         click(w, 'Ověřit')
         deadline = time.monotonic() + 3
-        while not any(isinstance(c, gui.ctk.CTkLabel) and c.cget("text") == "Spojení funguje" for c in widgets(w)):
+        while not any(isinstance(c, gui.ctk.CTkLabel) and c.cget("text").startswith("Spojení funguje") for c in widgets(w)):
             assert time.monotonic() < deadline
             app.update()
             time.sleep(.01)
@@ -577,6 +603,79 @@ def test_remember_at_first_prompt_resumes_the_same_book(app, tmp_path, monkeypat
     assert credentials.ReaderKeys().saved[credentials.OPENAI] == "temporary-value"
     assert (tmp_path / "config.json").read_text() == "{}"
     assert "temporary-value" not in (job.dir / "progress.json").read_text()
+
+
+def test_error_details_survive_restart_and_retry_without_credentials(app, tmp_path, monkeypatch, caplog):
+    from booktr.errors import BookTrError
+    from booktr.state import Job
+
+    job = Job(tmp_path / 'recovery')
+    job.write_json("book.json", {"source_lang": "unknown"})
+    (tmp_path / 'config.json').write_text('{}')
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    calls = []
+
+    def fail_once(engine):
+        calls.append(engine.job.dir)
+        if len(calls) == 1:
+            job.set_progress(stage="translate", cur=19, tot=20)
+            err = BookTrError("validation", "Untranslated or incomplete prose in ['ch03-p017'] secret-book-text")
+            err.chunk = "ch03-2-" + "0" * 24
+            raise err
+        return tmp_path / 'done.pdf'
+
+    def click(label):
+        next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
+             and w.cget("text") == label).invoke()
+        app.update()
+
+    monkeypatch.setattr(gui.Engine, "run", fail_once)
+    app.start_job(job, "pdf")
+    _finish_audio(app)
+    report = job.progress()["last_error"]
+    assert "ch03-p017" in report and "ch03-2" in report and "19/20" in report
+    assert "secret-book-text" not in report + caplog.text
+    click("Podrobnosti")
+    box = next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkTextbox))
+    assert report in box.get("1.0", "end")
+    click("Zpět")
+    app.show_resume(job)
+    click("Podrobnosti")
+    click("Zpět")
+    click("Pokračovat")
+    _finish_audio(app)
+    assert calls == [job.dir, job.dir]
+    assert not job.progress().get("last_error")
+
+
+def test_diagnostics_show_page_and_status_without_provider_body():
+    from booktr.errors import BookTrError, diagnostic
+    error = BookTrError("network", "HTTP 503 Authorization: Bearer private-key")
+    error.chunk = "p0012"
+    report = diagnostic(error, {"stage": "ingest", "cur": 5, "tot": 23})
+    assert "HTTP 503" in report and "Strana PDF: 13" in report
+    assert "private-key" not in report
+
+def test_completed_pdf_exposes_page_report_beside_open_button(app, tmp_path, monkeypatch):
+    job = _saved_translation(tmp_path)
+    job.write_json("warnings.json", ["Strana 7 – Zkontrolujte přepis podle originálu."])
+    job.write_text("kontrola.txt", "Strana 7")
+    job.write_json("extraction-report.json", {"original_scans": {"7": "bad_pdf"}})
+    app.geometry("780x580")
+    app.current_job = job
+    app.mode = "pdf"
+    opened = []
+    monkeypatch.setattr(app, "open_path", opened.append)
+    app.show_done(tmp_path / "Kniha.pdf")
+    app.update()
+    buttons = {w.cget("text"): w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)}
+    assert "Vytvořit audioknihu" not in buttons
+    report = buttons["Co zkontrolovat?"]
+    assert report.winfo_rootx() >= buttons["Otevřít knihu"].winfo_rootx() + buttons["Otevřít knihu"].winfo_width()
+    assert report.winfo_rootx() + report.winfo_width() <= app.winfo_rootx() + app.winfo_width()
+    assert report.winfo_rooty() + report.winfo_height() <= app.winfo_rooty() + app.winfo_height()
+    report.invoke()
+    assert opened == [job.dir / "kontrola.txt"]
 
 
 def test_book_size_applies_to_one_translation(app, tmp_path, monkeypatch):

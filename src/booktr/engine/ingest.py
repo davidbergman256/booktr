@@ -10,13 +10,14 @@ import io
 import json
 import re
 import unicodedata
-from collections import Counter
+from collections import Counter, defaultdict
+from difflib import SequenceMatcher
 from contextlib import closing, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from ..errors import BookTrError
-from . import scans
+from . import scans, ocr_first
 from .checkpoints import checkpoint_key, fingerprint, model_settings
 from .document import (GAP, SCHEMA_VERSION, extract_layout, footnote_id,
                        margin_key, note_tokens, without_running_margins)
@@ -231,9 +232,9 @@ def _note_annotations(pdf) -> dict[int, list[dict]]:
     return annotations
 
 
-def _render_png(page) -> bytes:
+def _render_png(page, scale=RENDER_SCALE) -> bytes:
     w, h = page.get_size()
-    scale = min(RENDER_SCALE, (16_000_000 / (w * h)) ** .5)
+    scale = min(scale, (16_000_000 / (w * h)) ** .5)
     bitmap = page.render(scale=scale)
     try:
         buf = io.BytesIO()
@@ -247,7 +248,7 @@ def _block_text(blocks):
     return "\n\n".join(("## " if b["type"] == "heading" else "") + b["text"] for b in blocks)
 
 
-def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
+def _normalize_ocr(raw: str, metadata: dict, directory: Path, *, check_art=None, check_cover=None) -> dict:
     cleaned = raw.strip()
     if cleaned.startswith("```"):
         cleaned = re.sub(r"^```(?:json)?\s*|\s*```$", "", cleaned)
@@ -281,16 +282,17 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
             scans.normalize_boxes(data["blocks"] + figures + notes, directory / metadata["ocr_image"])
         if plan and plan["holding_hand"]:
             data["decorative_cover"] = False
-            if plan["art"] and len(figures) > len(plan["art"]):
-                raise ValueError("crop only the listed printed illustrations, excluding the scanner's hand")
         if plan and not plan["art"] and (plan["holding_hand"] or plan.get("outside")):
-            # The physical survey saw only camera surroundings. Do not let a
-            # second pass turn the scanner's hand into artwork or a cover.
-            figures = []
             data["decorative_cover"] = False
-            for block in data["blocks"]:
-                if block.get("type") == "caption":
-                    block["type"] = "paragraph"
+            if figures:
+                printed = check_art(figures) if check_art else False
+                if printed is None:
+                    raise ValueError("conflicting readings of printed art")
+                if not printed:
+                    figures = []
+                    for block in data["blocks"]:
+                        if block.get("type") == "caption":
+                            block["type"] = "paragraph"
         continued = []
         for continuation in continuations:
             text = continuation.get("text")
@@ -354,6 +356,10 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
             normalized = {"type": "heading" if kind in ("chapter", "heading") else "paragraph", "text": text}
             if kind in ("title", "section", "byline", "caption", "table", "equation", "verse"):
                 normalized["style"] = kind
+            if kind == "paragraph" and "type" in block:
+                from .segment import is_caption
+                if is_caption(normalized):
+                    normalized["explicit_prose"] = True
             if kind == "caption" and block.get("figure") is not None:
                 n = int(block["figure"])
                 if not 1 <= n <= len(figures):
@@ -370,12 +376,23 @@ def _normalize_ocr(raw: str, metadata: dict, directory: Path) -> dict:
         images = []
         # Keep the printed cover only with positive visual evidence and a
         # short lettering-only transcription. Never infer it from page number.
-        cover = (page_no == 1 and not metadata.get("panel") and not figures
-                 and data.get("decorative_cover") is True and not footnotes and not continued
-                 and len(blocks) <= 6 and sum(len(b["text"].split()) for b in blocks) <= 32
-                 and not any(re.search(r"\b(?:chapter|kapitola|chapitre|kapitel)\b|[.!?][”\"]?$",
-                                       b["text"], re.I) for b in blocks))
-        if cover:
+        candidate = (not metadata.get("panel") and not figures
+                     and data.get("decorative_cover") is True and not footnotes and not continued)
+        cover = candidate and all(b.get("style") in ("title", "byline") or b["type"] == "heading"
+                                  for b in blocks)
+        if candidate and not cover and page_no == 1 and plan and plan["art"] and check_cover:
+            # The reader saw a cover but labelled some lettering as ordinary prose.
+            # Resolve that conflict before discarding either the art or the text.
+            if not check_cover():
+                raise ValueError("Body prose on illustrated page. Return prose plus figure crops, not a cover.")
+            cover = True
+        if (cover and page_no != 1 and plan and plan["art"] and blocks
+                and any(b.get("style") == "title" for b in blocks)
+                and all(b.get("style") in ("title", "byline") for b in blocks)):
+            # We can only tell which page is first once all workers finish.
+            # Keep its lettering as ordinary text until then.
+            metadata = {**metadata, "possible_cover": True}
+        if cover and page_no == 1:
             metadata = {**metadata, "cover_lettering": blocks,
                         "cover": {"id": "cover", "path": "assets/cover.png", "source_page": 1}}
             (directory / "assets").mkdir(exist_ok=True)
@@ -501,8 +518,9 @@ def _visual_request(engine, system, request, png, parse, *, retry=""):
     recreates the figure crops. Never cache a failed or unparseable response.
     """
     job, cfg = engine.job, engine.config
+    images = png if isinstance(png, list) else [png]
     key = checkpoint_key("page", model_settings(cfg, cfg.model_vision), system, request,
-                         hashlib.sha256(png).hexdigest())
+                         *(hashlib.sha256(image).hexdigest() for image in images))
     if job.has_chunk("visual", key):
         try:
             saved = job.load_chunk("visual", key)
@@ -517,7 +535,7 @@ def _visual_request(engine, system, request, png, parse, *, retry=""):
     feedback = ""
     for suffix in (("", retry) if retry else ("",)):
         engine.checkpoint_wait()
-        raw = engine.api.complete(cfg.model_vision, system, request + suffix + feedback, images=[png], json_mode=True)
+        raw = engine.api.complete(cfg.model_vision, system, request + suffix + feedback, images=images, json_mode=True)
         try:
             result = parse(raw)
         except BookTrError as exc:
@@ -615,7 +633,7 @@ def _check_scans(engine, items, pages):
     from .contents import missing_headings
 
     scans = [(page, engine.job.dir / item[0]["ocr_image"]) for (_, item), page in zip(items, pages)
-             if item and len(item[1].strip()) < MIN_TEXT_CHARS and page["blocks"]]
+             if item and not page.get("reader") and len(item[1].strip()) < MIN_TEXT_CHARS and page["blocks"] and not page.get("facsimile")]
     if not scans:
         return
     # Compare spellings across independent readings, without replacing similar
@@ -629,35 +647,74 @@ def _check_scans(engine, items, pages):
         expected = missing.get(page["index"])
         key = checkpoint_key("check", page, repeated, expected)
         checks.append((key, (page, path, repeated, expected)))
-    checked = engine.run_chunks("ingest", checks, lambda args: _proofread_scan(engine, *args))
+    def check(args):
+        try:
+            return _proofread_scan(engine, *args)
+        except BookTrError as exc:
+            if exc.code not in PAGE_ERRORS:
+                raise
+            page = args[0]
+            page["check_failed"] = exc.code
+            page["warnings"].append(f"Scan review unavailable on page {page['index']} ({exc.code}).")
+            return page
+
+    checked = engine.run_chunks("ingest", checks, check,
+                                progress_stage="scan_check")
     for page in checked.values():
         pages[page["index"] - 1] = page
+
+
+def _recover_text(engine, metadata, native, reason):
+    """Use only evidence from this upright sheet. Never flatten known art into text."""
+    from . import windows_ocr
+
+    path = engine.job.dir / metadata["ocr_image"]
+    source = "pdf"
+    if len(native.strip()) < MIN_TEXT_CHARS:
+        engine.checkpoint_wait()
+        native = windows_ocr.read_lines(path)
+        source = "windows"
+    if len(native.strip()) < MIN_TEXT_CHARS:
+        return None
+    raw = scans.from_layer(engine, path.read_bytes(), native, _visual_request)
+    page = _normalize_ocr(raw, metadata, engine.job.dir)
+    page.pop("ocr_image")
+    page.update(visual=True, recovery={"source": source, "reason": reason})
+    page["warnings"].append(f"Check recovered {source} transcription on source page {metadata['index']}.")
+    return page
 
 
 def _read_image(engine, item, *, feedback=""):
     metadata, native = item
     directory = engine.job.dir
     path = directory / metadata["ocr_image"]
-    plan = scans.survey(engine, path, _visual_request) if metadata.get("raster") else None
+    plan = None
+    if metadata.get("raster"):
+        try:
+            plan = scans.survey(engine, path, _visual_request)
+        except BookTrError as exc:
+            if exc.code not in PAGE_ERRORS:
+                raise
+            # A failed preliminary survey need not prevent ordinary full-page OCR.
+            metadata = {**metadata, "survey_failed": exc.code}
 
     def read_panel(meta, image):
         layer = "" if meta.get("panel") else native
-        return _read_panel(engine, {**meta, "ocr_image": str(image.relative_to(directory))}, layer, feedback)
-
-    if not plan:
-        return read_panel(metadata, path)
-    try:
-        return scans.read(metadata, path, plan, read_panel)
-    except BookTrError as exc:
-        if (not isinstance(exc.__cause__, json.JSONDecodeError) or plan["art"]
-                or len(native.strip()) < MIN_TEXT_CHARS):
-            raise
-        raw = scans.from_layer(engine, path.read_bytes(), native, _visual_request)
-        page = _normalize_ocr(raw, metadata, directory)
-        page.pop("ocr_image")
-        page.update(visual=True, scan=plan)
-        page["warnings"].append(f"Check recovered PDF text on source page {metadata['index']}.")
+        meta = {**meta, "ocr_image": str(image.relative_to(directory))}
+        try:
+            page = _read_panel(engine, meta, "" if feedback else layer, feedback)
+        except BookTrError as exc:
+            if (exc.code not in PAGE_ERRORS or getattr(engine, "narration_only", False)
+                    or (plan and plan["art"])):
+                raise
+            page = _recover_text(engine, meta, layer, exc.code)
+            if page is None:
+                raise
+        if meta.get("survey_failed"):
+            page["warnings"].append(f"Check scan orientation and layout on source page {meta['index']}.")
         return page
+
+    return scans.read(metadata, path, plan, read_panel) if plan else read_panel(metadata, path)
 
 
 def _read_panel(engine, metadata, native, feedback):
@@ -677,7 +734,10 @@ def _read_panel(engine, metadata, native, feedback):
             feedback += " This image shows one half of a spread. Include only content visible in this half."
 
     def parse(raw):
-        page = _normalize_ocr(raw, metadata, directory)
+        page = _normalize_ocr(
+            raw, metadata, directory,
+            check_art=lambda figures: scans.printed_art(engine, png, figures, _visual_request),
+            check_cover=lambda: scans.confirm_cover(engine, png, _visual_request))
         page.pop("ocr_image")
         page["visual"] = True
         if page["warnings"]:
@@ -686,25 +746,24 @@ def _read_panel(engine, metadata, native, feedback):
         anchors = {b.get("figure_id", i) for i, b in enumerate(page["blocks"]) if is_caption(b)}
         if len(anchors) > len(page["images"]):
             raise BookTrError("bad_pdf", f"Missing figure on page {number}")
+        if (plan and not native.strip() and not page["blocks"] and not page["footnotes"]
+                and not page["footnote_continuations"] and len(page["images"]) == 1):
+            # Size and location cannot distinguish a printed ornament from a camera prop.
+            if scans.confirm_blank(engine, png, _visual_request):
+                page.update(images=[], blank_confirmed=True)
+                return page
         if not (page["blocks"] or page["images"] or page["cover"] or page["footnote_continuations"]):
             if plan and plan["blank"] and not plan["art"] and not native.strip():
                 return page
-            from PIL import Image
-            with Image.open(io.BytesIO(png)) as image:
-                gray = image.convert("L")
-                if metadata.get("raster") and gray.getextrema()[1] == 0 and not native.strip():
-                    return page
-                if metadata.get("panel"):
-                    # The other half can be a title page. Ignore the binding
-                    # and scanner border on an otherwise empty facing sheet.
-                    x, y = gray.width // 20, gray.height // 20
-                    gray = gray.crop((x, y, gray.width - x, gray.height - y))
-                if sum(gray.histogram()[:190]) > .003 * gray.width * gray.height:
-                    if (plan and not plan["art"] and not native.strip()
-                            and scans.confirm_blank(engine, png, _visual_request)):
-                        page["blank_confirmed"] = True
+            if metadata.get("raster") and not plan and not native.strip():
+                from PIL import Image
+                with Image.open(io.BytesIO(png)) as image:
+                    if image.convert("L").getextrema() in ((0, 0), (255, 255)):
                         return page
-                    raise BookTrError("bad_pdf", f"No content read on nonblank page {number}")
+            if plan and not native.strip() and scans.confirm_blank(engine, png, _visual_request):
+                page["blank_confirmed"] = True
+            else:
+                raise BookTrError("bad_pdf", f"No content read on nonblank page {number}")
         return page
 
     return _visual_request(
@@ -752,6 +811,61 @@ def _check_text(pdf, page):
     return recall is None or recall >= .85
 
 
+def _recover_omissions(engine, pdf, item, first, second):
+    """Use the text layer only when neither reading found non-prose content."""
+    meta, native = item
+    for page in (first, second):
+        scan = page.get("scan", {})
+        if (scan.get("layout", "single") != "single" or scan.get("top", "top") != "top"
+                or scan.get("art") or page.get("recovery") or page.get("images") or page.get("cover")
+                or page.get("footnotes") or page.get("footnote_continuations")
+                or any(b.get("style") in ("table", "equation", "verse", "caption") for b in page["blocks"])):
+            return None
+    try:
+        if second.get("scan"):
+            meta = {**meta, "scan": second["scan"]}
+        recovered = _recover_text(engine, meta, native, "missing_text")
+        if recovered and _check_text(pdf, recovered):
+            return recovered
+    except BookTrError as exc:
+        if exc.code not in PAGE_ERRORS:
+            raise
+    return None
+
+
+def _front_cover_after_blanks(pages, items, directory):
+    for page, (_, item) in zip(pages, items):
+        if page.get("possible_cover") and item:
+            path = directory / item[0]["ocr_image"]
+            upright = path.with_suffix(".upright.png")
+            (directory / "assets/cover.png").write_bytes((upright if upright.exists() else path).read_bytes())
+            page.update(cover={"id": "cover", "path": "assets/cover.png", "source_page": page["index"]},
+                        cover_lettering=page["blocks"], blocks=[], text="")
+            return
+        if any(page.get(k) for k in ("blocks", "images", "cover", "footnotes", "footnote_continuations")):
+            return
+
+
+PAGE_ERRORS = {"bad_pdf", "truncated", "refused"}
+
+
+def _facsimile(job, item, reason):
+    """Preserve the complete physical page, including any unresolved notes and art."""
+    meta = dict(item[0])
+    path = job.dir / meta.pop("ocr_image")
+    number = meta["index"]
+    ident = f"original-{number:04d}"
+    relative = f"assets/{ident}.png"
+    (job.dir / relative).write_bytes(path.read_bytes())
+    label = f"[Strana {number} z původního PDF – přepis se nezdařil.]"
+    image = {"id": ident, "path": relative, "source_page": number,
+             "bbox": [0, 0, meta["width"], meta["height"]], "role": "facsimile"}
+    block = {"type": "paragraph", "text": label, "style": "facsimile", "figure_id": ident}
+    return {**meta, "visual": True, "facsimile": reason, "word_recall": None, "images": [image],
+            "text": label, "blocks": [block], "footnotes": [], "footnote_continuations": [],
+            "warnings": [f"Original scan retained on page {number} ({reason})."]}
+
+
 def run(engine):
     import pdfplumber
     import pypdfium2 as pdfium
@@ -772,7 +886,6 @@ def run(engine):
         previous = None
         candidate = None
         scanned_body = False
-        last_scan = None
         # Only Typst's reciprocal note links need a PDF annotation walk.
         # Arbitrary embedded annotations can contain recursive object graphs.
         typst = pdf.get_metadata_value("Creator").startswith("Typst ")
@@ -780,18 +893,18 @@ def run(engine):
             annotations = _note_annotations(layout) if typst else {}
             for index in range(len(pdf)):
                 engine.checkpoint_wait()
-                prior_scan, last_scan = last_scan, None
+                if index % 10 == 0:
+                    engine.report("prepare_pages", index + 1, len(pdf))
                 key = f"p{index:04d}"
                 if job.has_chunk("ingest", key):
                     try:
                         cached = job.load_chunk("ingest", key)
                     except (OSError, ValueError):
                         cached = None
-                    if (_page_valid(cached, job.dir, index + 1)
+                    if (_page_valid(cached, job.dir, index + 1) and not cached.get("facsimile")
                             and (not cached.get("visual") or cached.get("cover") or "word_recall" in cached)):
                         if cached["footnotes"]:
                             previous = cached["footnotes"][-1]
-                        last_scan = cached.get("scan_sha256")
                         scanned_body |= index > 0 and bool(cached.get("visual"))
                         items.append((key, None))
                         continue
@@ -823,16 +936,11 @@ def run(engine):
                                 meta["raster"] = True
                                 break
                     path = Path(temp) / f"{key}.png"
-                    png = _render_png(page)
-                    if meta.get("raster") and not text.strip():
-                        # Only identical adjacent scans qualify. Keep the original
-                        # page numbering for references, artwork and diagnostics.
-                        last_scan = meta["scan_sha256"] = hashlib.sha256(png).hexdigest()
-                        if last_scan == prior_scan:
-                            job.save_chunk("ingest", key, {**meta, "duplicate_of": index,
-                                           "blocks": [], "footnotes": [], "text": "", "warnings": []})
-                            items.append((key, None))
-                            continue
+                    if ocr_first.ENABLED and meta.get("raster") and not narration:
+                        meta["ocr_first"] = True
+                        png = _render_png(page, 220 / 72)
+                    else:
+                        png = _render_png(page)
                     path.write_bytes(png)
                     meta["ocr_image"] = str(path.relative_to(job.dir.absolute()))
                     items.append((key, (meta, text)))
@@ -843,28 +951,57 @@ def run(engine):
         if candidate and len(pdf) > 1 and not scanned_body:
             candidate.pop("ocr_image")
             job.save_chunk("ingest", "p0000", {**candidate, "blocks": [], "footnotes": [], "text": "", "warnings": []})
-        pages = list(engine.run_chunks("ingest", items, lambda item: _read_image(engine, item)).values())
+        allow_original = not narration and len(pdf) > 1
+
+        def read(item, feedback=""):
+            try:
+                if item[0].get("ocr_first"):
+                    return ocr_first.read(engine, item)
+                return _read_image(engine, item, feedback=feedback) if feedback else _read_image(engine, item)
+            except BookTrError as exc:
+                if not allow_original or exc.code not in PAGE_ERRORS:
+                    raise
+                return _facsimile(job, item, exc.code)
+
+        pages = list(engine.run_chunks("ingest", items, read).values())
         if not narration:
+            from . import document_ai, structure
+            if (document_ai.ENABLED and document_ai.STRUCTURE and
+                    any(p.get("reader",{}).get("method") == "inventory" for p in pages)):
+                structure.reconcile(engine, items, pages)
+            _front_cover_after_blanks(pages, items, job.dir)
             _check_scans(engine, items, pages)
         last_note = None
         for index, page in enumerate(pages):
             if page.get("visual") and not page["cover"] and "word_recall" not in page:
-                if not _check_text(pdf, page):
+                if page.get("reader"):
+                    if not _check_text(pdf, page):
+                        page["warnings"].append("Check differences from the PDF text layer.")
+                elif not _check_text(pdf, page):
                     # Retry only this page, with the omission detected against the actual PDF.
                     key, item = items[index]
                     first, native = page, item[1]
-                    page = pages[index] = _read_image(engine, (item[0], ""), feedback=(
+                    page = pages[index] = read(item, feedback=(
                         "\nRead the image independently. Include all columns, table cells and note bodies."))
-                    if not _check_text(pdf, page):
+                    if not page.get("facsimile") and not _check_text(pdf, page):
                         # A damaged hidden OCR layer can be worse than the scan.
                         # Require two agreeing readings of comparable length.
                         if (page.get("raster") and .75 < len(page["text"]) / len(native) < 1.2
                                 and (word_recall(first["text"], page) or 0) > .95
                                 and (word_recall(page["text"], first) or 0) > .95):
                             page["warnings"].append(f"Check unreliable text layer on source page {index+1}.")
+                        elif not narration and (recovered := _recover_omissions(engine, pdf, item, first, page)):
+                            page = pages[index] = recovered
+                        elif allow_original:
+                            page = pages[index] = _facsimile(job, item, "missing_text")
                         else:
                             job._chunk_path("ingest", key).unlink()
                             raise BookTrError("bad_pdf", f"Possible missing text on page {index+1} ({page['word_recall']:.0%} matched)")
+            if page.get("facsimile"):
+                last_note = None
+            if (allow_original and not last_note and items[index][1] and
+                    any(not c.get("id") for c in page.get("footnote_continuations", []))):
+                page = pages[index] = _facsimile(job, items[index][1], "orphan_note")
             for continuation in page.get("footnote_continuations", []):
                 if continuation.get("id"):
                     continue
@@ -877,9 +1014,91 @@ def run(engine):
             page["asset_hashes"] = {a["path"]: _asset_hash(job.dir / a["path"]) for a in assets}
             job.save_chunk("ingest", f"p{index:04d}", page)
 
+        def pixels(index):
+            item = items[index][1]
+            if item:
+                return (job.dir / item[0]["ocr_image"]).read_bytes()
+            with closing(pdf[index]) as source:
+                return _render_png(source)
+
+        def confirm(first, second):
+            engine.report("compare_scans", first + 1, second + 1)
+            try:
+                return scans.same_sheet(engine, [pixels(first), pixels(second)], _visual_request)
+            except BookTrError as exc:
+                if exc.code not in PAGE_ERRORS:
+                    raise
+                return False
+
+        if not narration:
+            pages = _omit_repeated_runs(pages, confirm)
+            if any(p.get("facsimile") for p in pages) and not any(
+                    p["blocks"] and not p.get("facsimile") for p in pages):
+                write_report(job, pages)
+                raise BookTrError("bad_pdf", "No body text extracted. Retry the failed scans.")
     job.write_json("pages.json", pages)
     write_report(job, pages)
     return pages
+
+
+def _omit_repeated_runs(pages, confirm):
+    """Recognize a camera operator backing up and reshooting a run of prose.
+
+    Require two or more distinct, consecutive full pages immediately repeated
+    in the same order. A recurring quote, form, single page or similar opening
+    is insufficient. Leave all individual OCR checkpoints available for audit.
+    """
+    def words(page):
+        if (not page.get("raster") or not page.get("visual")
+                or any(page.get(k) for k in ("images", "cover", "footnotes", "footnote_continuations",
+                                             "external_footnotes", "duplicate_of"))
+                or any(b.get("style") in ("table", "equation", "verse", "caption") for b in page["blocks"])):
+            return []
+        tokens = re.findall(r"\w+", unicodedata.normalize("NFKC", page["text"]).casefold())
+        return tokens if len(tokens) >= 100 and len(set(tokens)) >= 60 else []
+
+    def matches(a, b):
+        if not a or not b or a[:3] != b[:3] or a[-3:] != b[-3:]:
+            return False
+        if [w for w in a if any(c.isdigit() for c in w)] != [w for w in b if any(c.isdigit() for c in w)]:
+            return False
+        return a == b or SequenceMatcher(None, a, b, autojunk=False).ratio() >= .99
+
+    result = list(pages)
+    texts = [words(p) for p in pages]
+    starts = defaultdict(list)
+    for i, tokens in enumerate(texts):
+        if not tokens or result[i].get("duplicate_of"):
+            continue
+        key = tuple(tokens[:3] + tokens[-3:])
+        for start in reversed(starts[key]):
+            length = i - start
+            if (length < 2 or i + length > len(pages)
+                    or not any(t[:3] != tokens[:3] for t in texts[start:i])
+                    or any(p.get("duplicate_of") for p in result[start:i])):
+                continue
+            if not all(matches(texts[start+j], texts[i+j]) for j in range(length)):
+                continue
+            # Keep one coherent run, preferring intact pages over clipped scans.
+            # Never combine readings to invent the missing part of a word.
+            keep, omit = start, i
+            if any(GAP in p["text"] for p in pages[start:i]):
+                if any(GAP in p["text"] for p in pages[i:i+length]):
+                    continue
+                keep, omit = i, start
+            if not all(confirm(start+j, i+j) for j in range(length)):
+                for j in range(length):
+                    page = pages[i+j]
+                    result[i+j] = {**page, "possible_repeat": True, "warnings": [
+                        *page.get("warnings", []), f"Possible rescan retained on page {page['index']}."]}
+                continue
+            for j in range(length):
+                result[omit+j] = {**pages[omit+j], "duplicate_of": pages[keep+j]["index"],
+                                  "blocks": [], "text": ""}
+            break
+        else:
+            starts[key].append(i)
+    return result
 
 
 def write_report(job, pages):
@@ -893,8 +1112,16 @@ def write_report(job, pages):
         "source_pages": len(pages),
         "visual_pages": [p["index"] for p in pages if p.get("visual")],
         "scan_checks": [p["index"] for p in pages if "scan_check" in p],
-        "uncertain_pages": [p["index"] for p in pages if p.get("warnings") or str(p["index"]) in gaps],
+        "word_checks": [p["index"] for p in pages if p.get("source_audit", {}).get("verified")],
+        "continued_notes": sum(len(p.get("footnote_continuations", [])) for p in pages),
+        "uncertain_pages": [p["index"] for p in pages if not p.get("duplicate_of")
+                            and (p.get("warnings") or str(p["index"]) in gaps)],
         "unreadable_spans_by_page": gaps,
+        "reader_pages": {str(p["index"]): p["reader"] for p in pages if p.get("reader")},
+        "recovered_pages": {str(p["index"]): p["recovery"] for p in pages if p.get("recovery")},
+        "failed_checks": [p["index"] for p in pages if p.get("check_failed")],
+        "original_scans": {str(p["index"]): p["facsimile"] for p in pages if p.get("facsimile")},
+        "possible_repeats": [p["index"] for p in pages if p.get("possible_repeat")],
         "duplicate_scans": {str(p["index"]): p["duplicate_of"] for p in pages if "duplicate_of" in p},
         "confirmed_blank_pages": [p["index"] for p in pages if p.get("blank_confirmed")],
         "skipped_pages": [p["index"] for p in pages if not any(p.get(field)

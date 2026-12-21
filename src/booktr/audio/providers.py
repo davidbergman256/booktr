@@ -305,6 +305,8 @@ class ElevenLabsProvider(HttpProvider):
         self._api_key = getattr(config, "elevenlabs_api_key", "")
         self.voice = getattr(config, "elevenlabs_voice_id", "") or GEORGE_VOICE
         self.flash = getattr(config, "voice_mode", "") == "flash"
+        # Billing metadata must never change the audio cache fingerprint.
+        self.model_rates = None
         self.model = eleven_model(config)
         self.turbo = getattr(config, "voice_mode", "") == "turbo"
         if self.flash:
@@ -323,8 +325,11 @@ class ElevenLabsProvider(HttpProvider):
         if not self.flash and not self.turbo and self.model != "eleven_v4":
             raise BookTrError("config", "Advanced narration requires the Eleven v4 model")
         models = self._request("GET", "https://api.elevenlabs.io/v1/models").json()
-        if not any(model.get("model_id") == self.model and model.get("can_do_text_to_speech") for model in models):
+        selected = next((model for model in models if model.get("model_id") == self.model
+                         and model.get("can_do_text_to_speech")), None)
+        if selected is None:
             raise BookTrError("audio_config", "The selected ElevenLabs model is unavailable")
+        self.model_rates = selected.get("model_rates")
         voice = self._request("GET", f"https://api.elevenlabs.io/v1/voices/{self.voice}").json()
         if voice.get("voice_id") != self.voice:
             raise BookTrError("config", "The configured ElevenLabs narrator voice is unavailable")
