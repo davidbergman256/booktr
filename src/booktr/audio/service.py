@@ -279,7 +279,8 @@ def _destination(directory, title, identity):
 
 
 class AudiobookService:
-    def __init__(self, job, config, progress_cb=None, pause_event: threading.Event | None = None, *, provider=None, cancel_event=None, output_mode="audio", provider_validated=False):
+    def __init__(self, job, config, progress_cb=None, pause_event: threading.Event | None = None, *, provider=None, cancel_event=None, output_mode="audio", provider_validated=False, credit_check=None):
+        self.credit_check = credit_check
         self.job, self.config = job, config
         self.output_mode = output_mode
         self.progress_cb = progress_cb or (lambda stage, cur, tot: None)
@@ -406,6 +407,11 @@ class AudiobookService:
             if todo:
                 if not self.provider_validated:
                     provider.validate()  # Account/voice validation before paid generation.
+                if self.credit_check and provider.identity.get("provider") == "elevenlabs":
+                    from .balance import read_balance, review
+                    balance = read_balance(provider.client, self.config.elevenlabs_api_key)
+                    self.credit_check(*review(balance, usage))
+                    self._checkpoint_wait()
                 workers = _worker_count(self.config, provider)
                 def narrate(chunk, path):
                     self._checkpoint_wait()

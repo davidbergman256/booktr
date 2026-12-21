@@ -157,6 +157,9 @@ def test_estimates_are_local_and_count_only_missing_work_and_per_request_roundin
         no_calls.setattr(HttpProvider, "_request", lambda *a, **kw: pytest.fail("estimate accessed provider"))
         before = estimate_saved(job, cfg)
         assert before["new_requests"] == 2
+        assert before["list_usd"] == pytest.approx(before["characters"] * .00004)
+        advanced = estimate_saved(job, replace(cfg, voice_mode="advanced"))
+        assert advanced["list_usd"] == pytest.approx(advanced["characters"] * .00008)
         assert before["estimated_credits"] == sum((len(t)+1)//2 for t in
             ["Kapitola 1. Za oknem pršelo.", "Kapitola 2. Matka otevřela dopis."])
         assert estimate_saved(job, replace(cfg, voice_mode="advanced"))["estimated_credits"] == before["characters"]
@@ -340,3 +343,27 @@ def test_retry_wait_ends_when_another_speech_worker_fails():
             finally:
                 voice.stop_event.set()
                 cancel.set()
+
+
+def test_narration_price_is_scoped_to_remaining_audio():
+    from booktr.audio.usage import summary
+    assert "0,00 Kč" in summary({"new_requests": 0})
+    for amount, label in [(0.00004, "< 0,01 Kč"), (21.5, "491,88 Kč")]:
+        data = {"new_requests": 1, "list_usd": amount, "credits": 123}
+        assert label in summary(data)
+        assert label in summary(data, finished=True)
+
+
+def test_cnb_conversion_stays_fixed_after_first_price(monkeypatch):
+    from booktr import usage
+    monkeypatch.setattr(usage, "_price_shown", False)
+    monkeypatch.setattr(usage, "_czk_rate", 22.878)
+    def rate(value):
+        return httpx.Response(200, request=httpx.Request("GET", usage._CNB_URL),
+                              text=f"USA|dollar|1|USD|{value}")
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: rate("24.50"))
+    usage.refresh_czk_rate()
+    assert usage.crowns(100) == "2 450,00 Kč"
+    monkeypatch.setattr(httpx, "get", lambda *a, **k: rate("25.50"))
+    usage.refresh_czk_rate()
+    assert usage.crowns(100) == "2 450,00 Kč"

@@ -4,6 +4,44 @@ from __future__ import annotations
 import threading
 from collections import Counter, defaultdict
 
+import httpx
+
+# ČNB fixing for 18 December 2026. Keep one consistent rate from the first
+# displayed price through confirmation, including when the network is slow.
+_CNB_URL = ("https://www.cnb.cz/en/financial-markets/foreign-exchange-market/"
+            "central-bank-exchange-rate-fixing/central-bank-exchange-rate-fixing/daily.txt")
+_czk_rate = 22.878
+_price_shown = False
+_rate_lock = threading.Lock()
+
+
+def refresh_czk_rate():
+    global _czk_rate
+    try:
+        response = httpx.get(_CNB_URL, timeout=3)
+        response.raise_for_status()
+        for row in response.text.splitlines():
+            fields = row.split("|")
+            if len(fields) == 5 and fields[2:4] == ["1", "USD"]:
+                rate = float(fields[4])
+                with _rate_lock:
+                    if not _price_shown and 5 < rate < 100:
+                        _czk_rate = rate
+                return
+    except (httpx.HTTPError, OSError, ValueError):
+        pass
+
+
+def crowns(usd):
+    global _price_shown
+    with _rate_lock:
+        _price_shown = True
+        amount = usd * _czk_rate
+    if 0 < amount < .01:
+        return "< 0,01 Kč"
+    return f"{amount:,.2f} Kč".replace(",", " ").replace(".", ",")
+
+
 # USD per million short-context tokens, Standard service, 30-minute writes.
 # https://developers.openai.com/api/docs/pricing (2026-12-12)
 # Unknown/custom models still report actual token counts, never a guessed cost.
@@ -79,8 +117,7 @@ def completion_summary(job):
         if report.get("by_stage") == []:
             fields.append("Bez nových volání API")
         elif (cost := report.get("estimated_usd")) is not None:
-            amount = "< 0,01" if cost < .01 else f"{cost:.2f}".replace(".", ",")
-            fields.append(f"Odhad za tento běh {amount} USD")
+            fields.append(f"Odhad za tento běh {crowns(cost)}")
         if job.exists("extraction-report.json"):
             uncertain = job.read_json("extraction-report.json").get("uncertain_pages", [])
             if uncertain:

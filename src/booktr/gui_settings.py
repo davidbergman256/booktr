@@ -27,41 +27,24 @@ def fit_window(window, preferred, minimum):
     return width, height
 
 
-def show_settings(app, *, after_save=None):
-    if app.settings_window is not None and app.settings_window.winfo_exists():
-        app.settings_window.focus()
-        return
-    window = ctk.CTkToplevel(app, fg_color=BG)
-    app.settings_window = window
-    window.title('Nastavení')
-    fit_window(window, (690, 760), (580, 420))
-    window.transient(app)
-    window.grid_columnconfigure(0, weight=1)
-    window.grid_rowconfigure(0, weight=1)
-    panel = ctk.CTkScrollableFrame(window, fg_color=BG, corner_radius=0)
-    panel.grid(row=0, column=0, sticky='nsew', padx=24, pady=(20, 8))
-    panel.grid_columnconfigure(0, weight=1)
-    ctk.CTkLabel(panel, text='Nastavení', font=app.font_head, text_color=INK,
-                 anchor='w').grid(row=0, column=0, sticky='ew', pady=(0, 24))
+def font_picker(app, panel, size):
     ctk.CTkLabel(panel, text='Velikost písma v PDF', font=app.font_button,
                  text_color=INK, anchor='w').grid(row=1, column=0, sticky='ew')
-    size = app.settings_size
-    size.set(str(app.config_obj.font_size))
     preview = ctk.CTkLabel(panel, text='Příběh začíná na další stránce…',
-                          font=(app.font_family, app.config_obj.font_size),
+                          font=(app.font_family, int(size.get())),
                           text_color=INK, fg_color=PAPER, corner_radius=12,
-                          height=82, wraplength=500)
+                          height=58, wraplength=500)
     def update_preview(value):
         preview.configure(font=(app.font_family, int(value)))
     ctk.CTkSegmentedButton(panel, values=['12', '14', '16', '18', '20', '22', '24'], variable=size,
                           command=update_preview, font=app.font_body,
-                          selected_color=GREEN, selected_hover_color='#1d503b',
-                          height=46).grid(row=2, column=0, sticky='ew', pady=(12, 14))
+                          fg_color='#e0eae7', unselected_color='#e0eae7', unselected_hover_color='#c5ded6',
+                          text_color=INK, selected_color='#93d7c6', selected_hover_color='#07544e',
+                          height=46).grid(row=2, column=0, sticky='ew', pady=(8, 10))
     preview.grid(row=3, column=0, sticky='ew')
-    ctk.CTkLabel(panel, text='Hlas audioknihy', font=app.font_button, text_color=INK,
-                 anchor='w').grid(row=4, column=0, sticky='ew', pady=(28, 16))
-    voice = app.settings_voice
-    voice.set(app.config_obj.voice_mode)
+
+
+def preview_controls(window):
     player = PreviewPlayer()
     active = None
     reset = None
@@ -91,12 +74,40 @@ def show_settings(app, *, after_save=None):
         button.configure(text='Zastavit')
         reset = window.after(duration + 100, stop)
 
+    window.bind('<Destroy>', lambda event: player.stop() if event.widget is window else None, add='+')
+    return listen, stop
+
+
+def show_settings(app, *, after_save=None):
+    if app.settings_window is not None and app.settings_window.winfo_exists():
+        app.settings_window.focus()
+        return
+    window = ctk.CTkToplevel(app, fg_color=BG)
+    app.settings_window = window
+    window.title('Nastavení')
+    fit_window(window, (690, 760), (580, 420))
+    window.transient(app)
+    window.grid_columnconfigure(0, weight=1)
+    window.grid_rowconfigure(0, weight=1)
+    panel = ctk.CTkScrollableFrame(window, fg_color=BG, corner_radius=0)
+    panel.grid(row=0, column=0, sticky='nsew', padx=24, pady=(20, 8))
+    panel.grid_columnconfigure(0, weight=1)
+    ctk.CTkLabel(panel, text='Nastavení', font=app.font_head, text_color=INK,
+                 anchor='w').grid(row=0, column=0, sticky='ew', pady=(0, 12))
+    size = app.settings_size
+    size.set(str(app.config_obj.font_size))
+    font_picker(app, panel, size)
+    ctk.CTkLabel(panel, text='Hlas audioknihy', font=app.font_button, text_color=INK,
+                 anchor='w').grid(row=4, column=0, sticky='ew', pady=(15, 4))
+    voice = app.settings_voice
+    voice.set(app.config_obj.voice_mode)
+    listen, stop = preview_controls(window)
+
     def close():
         stop()
         window.destroy()
 
     window.protocol('WM_DELETE_WINDOW', close)
-    window.bind('<Destroy>', lambda event: player.stop() if event.widget is window else None, add='+')
     ctk.CTkLabel(panel, text='Ukázky jsou už nahrané. Poslech nic nestojí.',
                  font=(app.font_family, 16), text_color=MUTED, anchor='w').grid(
                      row=5, column=0, sticky='ew', pady=(0, 8))
@@ -107,11 +118,11 @@ def show_settings(app, *, after_save=None):
         (9, 'flash', 'Rychlejší čtení s nižší spotřebou kreditů.'),
     ):
         item = ctk.CTkFrame(panel, fg_color=BG)
-        item.grid(row=row, column=0, sticky='ew', pady=(0, 10))
+        item.grid(row=row, column=0, sticky='ew', pady=(0, 6))
         item.grid_columnconfigure(0, weight=1)
         ctk.CTkRadioButton(item, text=voice_label(app.config_obj, mode), variable=voice, value=mode,
                            font=app.font_body, text_color=INK, fg_color=GREEN, hover_color=GREEN,
-                           radiobutton_width=26, radiobutton_height=26, height=40).grid(
+                           radiobutton_width=26, radiobutton_height=26, height=32).grid(
                                row=0, column=0, sticky='w')
         path = preview_path(app.config_obj, mode)
         if path:
@@ -127,12 +138,12 @@ def show_settings(app, *, after_save=None):
                  font=(app.font_family, 15), text_color=MUTED, wraplength=520,
                  anchor='w', justify='left').grid(row=11, column=0, sticky='ew', pady=(4, 8))
     error = ctk.CTkLabel(panel, text='', text_color='#a23832', font=(app.font_family, 15), wraplength=520)
-    error.grid(row=12, column=0, sticky='ew')
     def save():
         try:
             updated = replace(app.config_obj, font_size=int(size.get()), voice_mode=voice.get())
             save_preferences(updated)
         except (OSError, ValueError):
+            error.grid(row=12, column=0, sticky='ew')
             error.configure(text='Nastavení se nepodařilo uložit. Zkuste to prosím znovu.')
             return
         app.config_obj = updated
@@ -141,6 +152,6 @@ def show_settings(app, *, after_save=None):
             (after_save or app.show_start)()
     footer = ctk.CTkFrame(window, fg_color=BG)
     footer.grid(row=1, column=0, sticky='ew', padx=34, pady=(8, 26))
-    app.button(footer, 'Uložit nastavení', save).pack(side='right')
+    app.button(footer, 'Uložit nastavení', save, width=196).pack(side='right')
     app.button(footer, 'Zpět', close, secondary=True).pack(side='left')
     window.after(50, window.grab_set)

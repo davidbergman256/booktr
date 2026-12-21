@@ -28,7 +28,13 @@ Klíč vložte do skrytého pole. **Ověřit** načte seznam modelů nebo hlasů
 
 ## První kniha
 
-**Přeložit knihu** vytvoří české PDF. V **Audiokniha** si vyberte hotový překlad nebo vlastní české PDF či TXT. **Odhad ceny** u uložené knihy nic neúčtuje. **Namluvit** spustí placené čtení. Překlad a čtení používají samostatné služby. Text knihy se odesílá příslušné službě. U skenů, ilustrací a složitějších stránek se při překladu posílá do OpenAI také obrázek celé stránky.
+Po výběru souboru v **Přeložit knihu** zvolte velikost písma podle náhledu. Volba platí pro tuto knihu. Potvrďte ji tlačítkem **Spustit překlad**.
+
+V části **Audiokniha** zvolte u konkrétní knihy **Namluvit** nebo **Hlasy a ceny**. Můžete také vybrat vlastní české PDF či TXT. Tlačítko **Poslechnout** přehraje bezplatnou ukázku. U každého hlasu uvidíte odhad v Kč za zbývající text. **0,00 Kč** platí pouze pro uvedenou knihu a hlas. Vyberte hlas a potvrďte tlačítkem **Namluvit** s cenou.
+
+Odhad vychází z ceníku služby a kurzu ČNB. Při nedostupnosti aktuálního kurzu se použije kurz z 18. 12. 2026. Skutečná platba závisí na tarifu, volných kreditech a kurzu banky.
+
+Překlad a čtení používají samostatné služby. Text knihy se odesílá příslušné službě. U skenů, ilustrací a složitějších stránek se při překladu posílá do OpenAI také obrázek celé stránky.
 
 Tlačítko **Přehrát** otevře hotovou audioknihu bez dalšího placení. Ponechte soubor `.chapters.json` vedle nahrávky. Po přerušení vyberte stejnou knihu a hlas.
 
