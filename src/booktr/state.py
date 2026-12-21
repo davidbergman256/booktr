@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import threading
+import time
 import uuid
 from pathlib import Path
 
@@ -18,17 +19,40 @@ from .config import app_dir
 
 
 def jobs_base_dir() -> Path:
-    d = app_dir() / "jobs"
+    # Keep experimental OCR jobs separate from published libraries and paid checkpoints.
+    from .engine.ocr_first import ENABLED
+    from .engine import document_ai
+    if document_ai.ENABLED:
+        name = {"v5.1": "jobs-v51", "v5.1.1": "jobs-v511", "v5.1.2": "jobs-v512"}.get(document_ai.EDITION, "jobs-v5")
+    else:
+        name = "jobs-ocr" if ENABLED else "jobs"
+    d = app_dir() / name
     d.mkdir(parents=True, exist_ok=True)
     return d
 
 
+def replace_checkpoint(tmp: Path, path: Path) -> None:
+    """A Windows reader without FILE_SHARE_DELETE briefly blocks atomic rename."""
+    for delay in (0, .02, .05, .1, .2, .4, .8):
+        if delay:
+            time.sleep(delay)
+        try:
+            os.replace(tmp, path)
+            return
+        except PermissionError as exc:
+            if getattr(exc, "winerror", None) not in (5, 32, 33):
+                raise
+            last = exc
+    raise last
+
+
 def atomic_write_text(path: Path, text: str) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex}.tmp")
+    # A long book title can leave no room for a UUID appended to the filename.
+    tmp = path.with_name(f".{uuid.uuid4().hex}.tmp")
     try:
         tmp.write_text(text, encoding="utf-8")
-        os.replace(tmp, path)
+        replace_checkpoint(tmp, path)
     finally:
         tmp.unlink(missing_ok=True)
 
@@ -138,10 +162,11 @@ class Job:
 
     # ---- průběh ---------------------------------------------------------------
     def progress(self) -> dict:
-        try:
-            return self.read_json("progress.json")
-        except (OSError, ValueError):
-            return {}
+        with self._lock:
+            try:
+                return self.read_json("progress.json")
+            except (OSError, ValueError):
+                return {}
 
     def set_progress(self, **fields) -> None:
         with self._lock:
@@ -221,4 +246,5 @@ def list_unfinished(base_dir: Path | None = None) -> list[Job]:
                 (progress.get('output_mode') == 'audio_saved' and
                  job.exists('book.json') and job.exists('final.json'))):
             found.append(job)
-    return found
+    # Resume the last active book rather than picking the first PDF hash.
+    return sorted(found, key=lambda job: (job.dir / "progress.json").stat().st_mtime_ns, reverse=True)

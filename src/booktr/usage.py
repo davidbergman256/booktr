@@ -86,6 +86,12 @@ def completion_summary(job):
             if uncertain:
                 pages = ", ".join(map(str, uncertain[:12])) + ("…" if len(uncertain) > 12 else "")
                 fields.append(f"Zkontrolujte přepis předlohy na str. {pages}")
+        if job.exists("quality.json"):
+            quality = job.read_json("quality.json")
+            if count := len(quality.get("originals", [])):
+                fields.append(f"Počet částí v původním znění – {count}")
+            if count := len(quality.get("unchecked", [])):
+                fields.append(f"Počet částí bez kontroly – {count}")
         return "  ·  ".join(fields)
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return ""

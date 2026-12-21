@@ -56,6 +56,18 @@ def safe_filename(name: str, directory: Path | None = None) -> str:
     return value
 
 
+def windows_cache_path(path: Path) -> Path:
+    """Use Win32 extended paths for internal cache files without changing their keys."""
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\") or len(absolute.encode("utf-16-le")) // 2 < 248:
+        return path
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
 def speech_cache(job_dir: Path) -> Path:
     """Keep new large WAV checkpoints off roaming Windows profiles."""
     old = job_dir / "audio"
@@ -64,7 +76,8 @@ def speech_cache(job_dir: Path) -> Path:
     if sys.platform != "win32" or not local or not roaming or old.is_dir():
         return old
     # Explicit saved-job directories outside BookTr should stay self-contained.
-    if not job_dir.is_relative_to(Path(roaming) / "BookTr" / "jobs"):
+    libraries = ("jobs", "jobs-ocr", "jobs-v5", "jobs-v51", "jobs-v511", "jobs-v512")
+    if not any(job_dir.is_relative_to(Path(roaming) / "BookTr" / name) for name in libraries):
         return old
     key = hashlib.sha256(os.path.normcase(str(job_dir)).encode("utf-8")).hexdigest()[:32]
     return Path(local) / "BookTr" / "audio" / key

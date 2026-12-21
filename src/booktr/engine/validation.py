@@ -3,17 +3,44 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 
 from .document import GAP
 
 FOOTNOTE_MARKER = re.compile(r"\[\[FN:([^\]\s]+)\]\]")
-CONTRACT_VERSION = "source-text-v4"
+CONTRACT_VERSION = "source-text-v5"
+
+
+def _check_rendering(source, result, key):
+    """Reject unsupported expansions and script debris before saving any model pass."""
+    if result == source or result == ORIGINAL + source:
+        return
+    before = FOOTNOTE_MARKER.sub("", source)
+    after = FOOTNOTE_MARKER.sub("", result)
+    # A few damaged glyphs are not evidence for a new sentence. Allow normal
+    # expansions of short words, abbreviations and languages with dense scripts.
+    if len(before.strip()) <= 12 and (len(after) > max(36, 8 * len(before.strip()))
+            or (sum(c.isalpha() for c in before) <= 2 and len(after.split()) > 4)):
+        raise ValueError(f"excessive expansion of a short fragment in {key}")
+    if after.count("}") + after.count("{") > before.count("}") + before.count("{") + 2:
+        raise ValueError(f"unexpected markup in {key}")
+
+    def scripts(text):
+        return [unicodedata.name(c, "UNKNOWN").split()[0] for c in text
+                if not c.isascii() and c.isalpha() and not unicodedata.name(c, "").startswith("LATIN ")]
+
+    foreign = scripts(after)
+    if foreign:
+        present = set(scripts(before))
+        added = [name for name in foreign if name not in present]
+        if len(set(added)) > 1 or len(added) >= 5:
+            raise ValueError(f"unexpected writing system in {key}")
 
 
 def fixed_entries(book):
     """Standalone equations and table identifiers stay out of both model passes."""
     return {p["id"]: p["text"] for ch in book["chapters"] for p in ch["paragraphs"]
-            if p.get("style") == "equation"
+            if p.get("style") in ("equation", "facsimile")
             or (p.get("style") == "table" and re.fullmatch(r"(?=.*\d)[A-Z0-9./*-]+", p["text"]))}
 
 
@@ -85,6 +112,7 @@ def validate_text_map(source: dict[str, str], output: dict[str, str], *, partial
             raise ValueError(f"unreadable scan gaps changed in {key}")
         if key in immutable and translated != source[key]:
             raise ValueError(f"nonlinguistic source changed in {key}; preserve it verbatim")
+        _check_rendering(source[key], translated, key)
     return output
 
 
@@ -128,96 +156,58 @@ def text_schema(source: dict[str, str]) -> dict | bool:
 
 
 _WORDS = re.compile(r"[^\W\d_]+(?:[’'][^\W\d_]+)*")
-_CONTACT = re.compile(r"(?:\b(?:https?://|www\.)\S+|\S+@\S+\.\S+)", re.I)
-_BOOK_LABEL = re.compile(
-    r"(?:(?:chapter|part|volume|section|plate|figure|table|appendix)\s+"
-    r"(?:[ivxlcdm]+|\d+|one|two|three|four|five|six|seven|eight|nine|ten)\b"
-    r"|(?:the end|table of contents|contents|foreword|afterword|preface|acknowledgements?)\.?$)"
-)
-_ENGLISH_GRAMMAR = frozenset("""
-the an their them this those these which they with his her there where when him
-had has have been being would could will should shall must can may she he is was
-were are did not do you your and but from into for that through out
-on at of by in to as it about after said no we what who all then how why just
-""".split())
-_DISTINCT_ENGLISH = frozenset("""
-the their them this those these which they with there where when him
-had have been being would could should shall she was were did you your
-and but from into that through about after said what who then how why
-""".split())
+ORIGINAL = "[Původní znění – překlad se nezdařil] "
 
 
 def suspect_entries(source, translated, language):
-    """Detect copied prose across languages, with finer checks for English."""
+    """Route possible copies and omissions to the editor. No language or genre guesses."""
     if language == "cs":
         return []
     suspect = []
     for key, text in source.items():
-        # A publisher's address can contain enough lowercase URL components
-        # to look like prose. Still check any sentences surrounding the links.
-        plain = FOOTNOTE_MARKER.sub("", text)
-        original = plain.casefold()
-        result = FOOTNOTE_MARKER.sub("", translated[key]).casefold()
-        if language == "en" and len(original) > 150 and len(result) < .37 * len(original):
-            suspect.append(key)
-            continue
-        words = _WORDS.findall(original)
+        plain = FOOTNOTE_MARKER.sub("", text).replace(GAP, "")
+        result = FOOTNOTE_MARKER.sub("", translated[key]).replace(GAP, "")
+        words = _WORDS.findall(plain.casefold())
         if not words:
             continue
-        # Compare words so punctuation, spacing and note placement cannot
-        # disguise a verbatim copy. Short names and citations can stay intact.
-        if language not in ("en", "unknown") and words == _WORDS.findall(result):
-            prose = [w for w in _WORDS.findall(_CONTACT.sub(" ", plain)) if len(w) > 1 and w.islower()]
-            if (len(prose) >= 8 and len(set(prose)) >= 6) or re.search(r"[\u3040-\u9fff]{16}", original):
-                suspect.append(key)
-                continue
-        if language not in ("en", "unknown"):
-            continue
-        unchanged = original.strip() == result.strip()
-        # Captions and chapter headings may only contain one function word.
-        # Keep capitalized names such as "The Times" out of this shortcut.
-        if unchanged and (_BOOK_LABEL.match(original.strip()) or
-                          (language == "en" and len(words) <= 8
-                           and re.match(r"^[Tt]he\s+[a-z]", text.strip()))):
+        printed = _WORDS.findall(result.casefold())
+        if words == printed or (len(plain) >= 80 and len(result) < .4 * len(plain)):
             suspect.append(key)
-            continue
-        # Several common Czech words (on, do, to, by) are English too.
-        if language == "unknown" and len(_DISTINCT_ENGLISH.intersection(words)) < 2:
-            continue
-        if (unchanged
-                and (re.fullmatch(r"chapter\s+\w+\.?", original.strip())
-                     or (len(words) >= 3 and len(_ENGLISH_GRAMMAR.intersection(words)) >= 2))):
-            suspect.append(key)
-            continue
-        # Search for an English sentence pasted into otherwise translated text.
-        if len(words) < 8:
-            continue
-        # A long proper name (e.g. a conference or journal in a citation)
-        # routinely stays in English even when the prose has been translated.
-        printed = _WORDS.findall(FOOTNOTE_MARKER.sub("", translated[key]))
-        output_words = [word.casefold() for word in printed]
-        shared = _ENGLISH_GRAMMAR.intersection(words).intersection(output_words)
-        if len(shared) < (3 if language == "unknown" else 2):
-            continue
-        phrases = {tuple(words[i:i+8]) for i in range(len(words)-7)}
-        for i in range(len(output_words)-7):
-            window = output_words[i:i+8]
-            if (tuple(window) in phrases and len(shared.intersection(window)) >= 2
-                    and sum(word[0].isupper() for word in printed[i:i+8]) < 3):
+        elif len(words) >= 8:
+            phrases = {tuple(words[i:i+8]) for i in range(len(words)-7)}
+            if any(tuple(printed[i:i+8]) in phrases for i in range(len(printed)-7)):
                 suspect.append(key)
-                break
     return suspect
 
 
-def validate_publication(book, final):
-    """Recheck the complete manuscript, including handoffs from stored jobs."""
+def validate_publication(book, final, job=None, *, audio=False):
+    """Only matching editorial evidence can clear a flagged passage."""
+    from .checkpoints import fingerprint
+
     original = source_entries(book)
     validate_text_map(original, final)
     fixed = fixed_entries(book)
     if any(final[k] != text for k, text in fixed.items()):
-        raise ValueError("A formula or table identifier changed during translation")
+        raise ValueError("A fixed entry changed during translation")
+    if audio and (any(t.startswith(ORIGINAL) for t in final.values())
+                  or any(a.get("role") == "facsimile" for a in book.get("images", []))):
+        raise ValueError("Audiobook contains untranslated source pages")
     failed = suspect_entries({k: v for k, v in original.items() if k not in fixed},
                              final, book.get("source_lang", "unknown"))
+    if job is not None and job.exists("quality.json"):
+        proof = job.read_json("quality.json")
+        if not isinstance(proof, dict) or not isinstance(proof.get("approved"), dict):
+            raise ValueError("Invalid editorial evidence")
+        approved = {k for k in failed if proof["approved"].get(k) == fingerprint(k, original[k], final[k])}
+        for key in proof["originals"]:
+            if final[key] != ORIGINAL + original[key]:
+                raise ValueError("Original passage changed")
+            approved.add(key)
+        failed = [key for key in failed if key not in approved]
+    elif failed and job is not None and job.exists("publication.json"):
+        # Previously published editions can still be resized offline.
+        if job.read_json("publication.json").get("manuscript_sha256") == fingerprint(book, final):
+            failed = []
     if failed:
         raise ValueError(f"untranslated or shortened text in {failed[:5]}")
     return final

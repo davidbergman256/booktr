@@ -112,7 +112,8 @@ def test_czech_preface_does_not_bypass_translation_of_foreign_body(fake_engine):
 
 
 @pytest.mark.parametrize("answers,expected", [
-    (["cs", "cs", "cs"], "cs"),
+    (["cs", "cs", "cs", "cs"], "cs"),
+    (["cs", "cs", "cs", "unknown"], "unknown"),
     (["cs", "unknown", "cs"], "unknown"),
     (["cs", "Czech", "cs"], "unknown"),
     (["en", "en", "en"], "en"),
@@ -162,3 +163,63 @@ def test_orphan_footnote_continuation_fails_instead_of_losing_original_text():
     with pytest.raises(BookTrError, match="bad_pdf"):
         build_book([{"index": 2, "blocks": [],
                      "footnote_continuations": [{"id": "missing-note", "text": "Original continued note.", "source_page": 2}]}], "T")
+
+
+@pytest.mark.parametrize("reference", [
+    "Původní název (The Shape and Meaning of Time), University Press, Oxford 1998.",
+    "Viz J. DOE, How the journeys were planned, Example Books, London 2009; "
+    "A. HILL, The Sea and the Sky, Test Press, New York, 2012.",
+    "Časopis, vol. VII, č. 2: „The City and Its Streets“.",
+])
+def test_czech_references_survive_fresh_and_cached_detection(fake_engine, reference):
+    job = fake_engine.job
+    job.write_json("pages.json", ["Tento český text pojednává o dějinách cestování. " * 150 + reference])
+    fake_engine.api.complete = lambda *a, **kw: "cs"
+    book = segment.run(fake_engine)
+    assert book["source_lang"] == "cs"
+    assert reference in str(book)
+    book["source_lang"] = "unknown"
+    job.write_json("book.json", book)
+    fake_engine.api.complete = lambda *a, **kw: pytest.fail("unnecessary paid retry")
+    segment.recover_czech_source(fake_engine, book)
+    assert job.read_json("book.json") == {**book, "source_lang": "cs"}
+
+
+def test_citation_does_not_hide_real_english_or_authorize_unrelated_recovery(fake_engine):
+    citation = "Viz J. DOE, The Sea and the Sky, Test Press, Boston 2001."
+    prose = "They had left the house before the storm arrived."
+    fake_engine.api.complete = lambda model, system, text: "unknown" if prose in text else "cs"
+    assert not segment._all_czech(fake_engine, {"p": citation + " " + prose})
+    assert not segment._all_czech(fake_engine, {"p": citation, "note": prose})
+    assert not segment._all_czech(fake_engine, {"p": "Úryvek v textu (" + prose + ")"})
+    job = fake_engine.job
+    pages = ["Toto je česká kniha. " * 40 + citation]
+    book = segment.build_book(pages, "Název", "unknown")
+    job.write_json("book.json", book)
+    job.write_json("pages.json", pages)
+    job.save_chunk("language", segment._language_key(fake_engine.config, ["jiná kniha"]), "cs")
+    segment.recover_czech_source(fake_engine, book)
+    assert job.read_json("book.json")["source_lang"] == "unknown"
+    job.save_chunk("language", segment._language_key(fake_engine.config, segment.language_samples(pages)), "cs")
+    job.write_json("final.json", {})
+    segment.recover_czech_source(fake_engine, book)
+    assert job.read_json("book.json")["source_lang"] == "unknown"
+
+
+def test_contents_part_labels_do_not_hide_later_chapters():
+    from booktr.engine.contents import contents_rows
+    from booktr.engine.validation import source_entries
+    pages = [{"index": 1, "blocks": [
+        {"type": "paragraph", "style": "section", "text": "Contents"},
+        {"type": "paragraph", "text": "Preface ix"},
+        {"type": "paragraph", "style": "section", "text": "Part One: First Steps"},
+        {"type": "paragraph", "text": "1 The Road 9"},
+        {"type": "paragraph", "style": "section", "text": "Part Two: Going Home"},
+        {"type": "paragraph", "text": "2 The Return 21"}]},
+        {"index": 2, "blocks": [{"type": "paragraph", "style": "section", "text": "Preface"},
+                                {"type": "paragraph", "text": "This is the introduction."}]},
+        {"index": 3, "blocks": [{"type": "heading", "text": "Chapter 1 The Road"}]},
+        {"index": 4, "blocks": [{"type": "heading", "text": "Chapter 2 The Return"}]}]
+    book = build_book(pages, "Title")
+    _, rows = contents_rows(book, source_entries(book))
+    assert [target for _, target in rows.values()] == ["ch01-p007", "ch02-h000", "ch03-h000"]

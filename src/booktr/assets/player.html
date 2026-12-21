@@ -66,6 +66,7 @@ time{white-space:nowrap}
     </div>
   </section>
   <p id="notice"></p>
+  <a id="download" download style="color:var(--green);font-weight:700">Stáhnout audioknihu</a>
   <p id="problem" role="alert" hidden>Nahrávku nelze otevřít. Zkontrolujte, zda je stále na původním místě, nebo ji otevřete v jiném přehrávači.</p>
   <section id="index" aria-label="Kapitoly"><h2>Kapitoly</h2></section>
 </main>
@@ -158,6 +159,7 @@ for(const chapter of book.tracks){
 }
 const source=document.createElement("source");
 source.src=book.src;
+$("#download").href=book.src;
 source.type=book.type;
 source.onerror=fail;
 audio.onerror=fail;

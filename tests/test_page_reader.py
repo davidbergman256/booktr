@@ -56,22 +56,22 @@ def test_table_is_text_and_figure_stays_with_its_own_caption():
     assert segment.has_body(book)
 
 
-def test_translated_title_can_keep_a_conference_name():
+def test_conference_name_is_routed_to_editor_like_other_long_copies():
     from booktr.engine.validation import suspect_entries
 
     venue = "In Proceedings of the Annual Meeting of the Association for Computational Linguistics."
-    assert not suspect_entries({"a": "Discovery of new relations. " + venue},
-                               {"a": "Objevování nových vztahů. " + venue}, "en")
+    assert suspect_entries({"a": "Discovery of new relations. " + venue},
+                               {"a": "Objevování nových vztahů. " + venue}, "en") == ["a"]
     assert suspect_entries({"a": "We had to leave the train at the next station."},
                            {"a": "Odjeli. We had to leave the train at the next station."}, "en") == ["a"]
 
 
-def test_publisher_contacts_are_not_prose_but_surrounding_sentences_are():
+def test_publisher_contacts_cannot_hide_untranslated_sentences():
     from booktr.engine.validation import suspect_entries
 
     address = "© Editori del centro\nVia Roma 8\ntel. 123\ninfo@editore.it\nwww.editore.it"
     text = {"a": address, "b": address + "\nPer ulteriori informazioni consultare il sito della nostra casa editrice."}
-    assert suspect_entries(text, text, "it") == ["b"]
+    assert suspect_entries(text, text, "it") == ["a", "b"]
 
 
 def test_blank_check_requires_explicit_independent_confirmation():
@@ -85,3 +85,81 @@ def test_blank_check_requires_explicit_independent_confirmation():
 
     assert check('{"blank":true}')
     assert not any(check(r) for r in ('{}', '{"blank":false}', '{"blank":1}', 'invalid'))
+
+
+def test_consecutive_rescans_ignore_small_ocr_differences_but_keep_source_evidence():
+    from booktr.engine.ingest import _omit_repeated_runs
+    from booktr.engine.segment import build_book
+
+    def scan(index, text):
+        return dict(index=index, visual=True, raster=True, text=text,
+                    blocks=[{"type": "paragraph", "text": text}], images=[], footnotes=[])
+
+    prose = " ".join(f"word{i}" for i in range(150))
+    a = f"An early example of transcription {prose} comes to an end."
+    b = f"Another chapter begins {prose} and leads to"
+    pages = [scan(1, a), scan(2, b), scan(3, a.replace("transcription", "transcrlption")),
+             scan(4, b), scan(5, "a new beginning.")]
+    def confirmed(pages):
+        return _omit_repeated_runs(pages, lambda a, b: b == a + 2)
+
+    uncertain = _omit_repeated_runs(pages, lambda a, b: a == 0)
+    assert [p["text"] for p in uncertain] == [p["text"] for p in pages]
+    assert uncertain[2]["possible_repeat"]
+    result = confirmed(pages)
+    assert [p.get("duplicate_of") for p in result] == [None, None, 1, 2, None]
+    assert pages[2]["text"] and not result[2]["text"]
+    joined = build_book(result, "Test")["chapters"][0]["paragraphs"][-1]
+    assert joined["source_pages"] == [2, 5]
+    assert joined["text"].endswith("leads to a new beginning.")
+    for replacement in [scan(4, b.replace("word100", "word101")),
+                        dict(pages[3], images=[{"path": "art.png"}]),
+                        dict(pages[3], footnotes=[{"text": "additional note"}]),
+                        dict(pages[3], raster=False), scan(4, "A short heading.")]:
+        control = pages[:3] + [replacement] + pages[4:]
+        assert confirmed(control) == control
+    assert confirmed(pages[:3]) == pages[:3]
+    damaged = [scan(1, a.replace("transcription", "trans[illegible]")), *pages[1:]]
+    clearer = confirmed(damaged)
+    assert [p.get("duplicate_of") for p in clearer] == [3, 4, None, None, None]
+    assert clearer[2] == pages[2]
+
+
+def test_cover_must_be_first_printed_page_after_empty_frames(tmp_path):
+    import json
+    from PIL import Image
+    from booktr.engine.segment import build_book
+    (tmp_path / "assets").mkdir()
+    Image.new("RGB", (240, 300), "blue").save(tmp_path / "page.png")
+    meta = {"index": 2, "ocr_image": "page.png", "width": 240, "height": 300, "cover": None,
+            "scan": {"art": ["printed landscape"], "holding_hand": False}}
+    data = {"decorative_cover": True, "blocks": [{"text": "The House", "type": "title"},
+                                                {"text": "J. Smith", "type": "byline"}]}
+    page = ingest._normalize_ocr(json.dumps(data), meta, tmp_path)
+    items = [("a", None), ("b", (meta, ""))]
+    ingest._front_cover_after_blanks([{"blocks": [{"text": "Body"}]}, page], items, tmp_path)
+    assert not page["cover"] and page["text"]
+    pages = [{"index": 1, "blocks": []}, page]
+    ingest._front_cover_after_blanks(pages, items, tmp_path)
+    book = build_book(pages, "scan", "en")
+    assert book["cover"]["source_page"] == 2 and book["title"] == "The House"
+    assert (tmp_path / book["cover"]["path"]).read_bytes() == (tmp_path / "page.png").read_bytes()
+
+
+def test_only_independently_confirmed_blank_loses_marginal_clip(fake_engine, monkeypatch):
+    from PIL import Image
+    import json
+    directory = fake_engine.job.dir
+    (directory / "assets").mkdir()
+    Image.new("RGB", (400, 600), "white").save(directory / "page.png")
+    meta = {"index": 4, "ocr_image": "page.png", "width": 400, "height": 600, "cover": None,
+            "scan": {"art": ["small object"], "holding_hand": False}}
+    raw = json.dumps({"blocks": [], "figures": [{"bbox": [20, 430, 180, 540]}]})
+    def request(engine, system, prompt, png, parse, **kwargs):
+        return parse(raw)
+    monkeypatch.setattr(ingest, "_visual_request", request)
+    monkeypatch.setattr(ingest.scans, "confirm_blank", lambda *args: False)
+    assert len(ingest._read_panel(fake_engine, meta, "", "")["images"]) == 1
+    monkeypatch.setattr(ingest.scans, "confirm_blank", lambda *args: True)
+    page = ingest._read_panel(fake_engine, meta, "", "")
+    assert not page["images"] and page["blank_confirmed"]

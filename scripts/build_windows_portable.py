@@ -116,14 +116,37 @@ def verify_folder(root: Path):
             verify_pe(path)
 
 
-def build(destination: Path):
+def enable_document_ai(root):
+    (root / "runtime/Lib/site-packages/tessdata/document-ai").write_text("v5.1.2\n", encoding="ascii")
+    shutil.copyfile(ROOT / "scripts/connect_document_ai.py", root / "runtime/connect_document_ai.py")
+    (root / "Connect Google.cmd").write_text(
+        '@echo off\n"%~dp0runtime\\python.exe" -I -B -X utf8 "%~dp0runtime\\connect_document_ai.py"\npause\n',
+        encoding="ascii", newline="\r\n")
+    (root / "OCR.txt").write_text(
+        "BookTr V5.1.2 – Google Document AI (EU) + OpenAI\n"
+        "Snímky skenovaných stránek se posílají Googlu a OpenAI. Překlad vyžaduje internet.\n"
+        "Pro nové přihlášení nainstalujte Google Cloud CLI a spusťte Connect Google.cmd.\n"
+        "Použijte účet s přístupem k projektu booktr-ocr-benchmark. Přihlášení se uloží do\n"
+        "Správce pověření Windows pod názvem BookTr / Document AI. Zde jej můžete odebrat.\n"
+        "Při nedostupnosti Google OCR použije aplikace místní OCR a upozorní na to ve zprávě.\n"
+        "Pracovní soubory včetně rozpoznaného textu jsou v %APPDATA%\\BookTr\\jobs-v512.\n",
+        encoding="utf-8-sig")
+
+
+def build(destination: Path, *, ocr_first=False, document_ai=False):
     destination.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="bt-") as tmp:
         work = Path(tmp)
-        root = work / NAME
+        name = "BookTr-Windows-V5.1.2" if document_ai else "BookTr-Windows-OCRFirst" if ocr_first else NAME
+        root = work / name
         root.mkdir()
         build_launcher(work, root / "BookTr.exe")
         install_runtime(work, root / "runtime")
+        if ocr_first or document_ai:
+            from install_windows_ocr import install
+            install(root / "runtime/Lib/site-packages")
+        if document_ai:
+            enable_document_ai(root)
         for src, dest in (("Verify.cmd", "Verify.cmd"), ("windows-start.txt", "START.txt")):
             text = (BUILD / src).read_text(encoding="utf-8")
             (root / dest).write_bytes(text.replace("\n", "\r\n").encode("utf-8"))
@@ -131,7 +154,7 @@ def build(destination: Path):
         if os.name == "nt":
             run(root / "BookTr.exe", "--self-test", timeout=180)
         with tempfile.TemporaryDirectory(prefix=".booktr-", dir=destination) as staging:
-            archive = Path(staging) / f"{NAME}.zip"
+            archive = Path(staging) / f"{name}.zip"
             with zipfile.ZipFile(archive, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as out:
                 for path in sorted(root.rglob("*")):
                     if path.is_file():
@@ -151,9 +174,11 @@ def build(destination: Path):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, default=ROOT / "dist")
+    parser.add_argument("--ocr-first", action="store_true", help="Bundle local OCR and use a separate job library")
+    parser.add_argument("--document-ai", action="store_true", help="Google EU OCR, local fallback and line-based layout")
     parser.add_argument("--refresh-lock", action="store_true")
     args = parser.parse_args()
     if args.refresh_lock:
         run("uv", "pip", "compile", "pyproject.toml", *TARGET, "--only-binary", ":all:",
             "--generate-hashes", "--no-annotate", "--no-header", "--quiet", "-o", LOCK)
-    build(args.output.resolve())
+    build(args.output.resolve(), ocr_first=args.ocr_first, document_ai=args.document_ai)

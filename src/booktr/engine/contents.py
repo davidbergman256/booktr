@@ -42,6 +42,11 @@ def _rows(blocks):
     start = next((p for p in blocks if _TITLE.fullmatch(p["text"].strip().rstrip(":"))), None)
     rows = []
     for p in blocks:
+        # A printed part label inside the contents page is not the end
+        # of the list. Keep it as a heading without inventing a folio.
+        if (p.get("style") == "section" and start and start.get("source_page")
+                and p.get("source_page") == start["source_page"] and not _FOLIO.search(p["text"])):
+            continue
         if (p.get("style") or p.get("type") == "heading" or "table" in p
                 or NOTE_TOKEN.search(p["text"]) or not _FOLIO.search(p["text"])):
             break
@@ -67,11 +72,31 @@ def missing_headings(pages):
 
 def contents_rows(book, final):
     """Only replace a run of folios with several confirmed forward targets."""
+    targets = {}
+    mapped = {}
+    start = None
+    for ch in book["chapters"]:
+        if ch.get("structure_id"):
+            targets[ch["structure_id"]] = ch["id"] + "-h000"
+        for p in ch["paragraphs"]:
+            if p.get("structure_id"):
+                targets[p["structure_id"]] = p["id"]
+            if p.get("toc_title") and not start:
+                start = p["id"]
+            if p.get("toc"):
+                mapped[p["id"]] = p.get("target_structure")
+    if mapped:
+        result = {}
+        for ident, key in mapped.items():
+            target = targets.get(key)
+            title = final[target] if target else _FOLIO.sub("",final[ident])
+            result[ident] = (" ".join(title.split()), target)
+        return start or next(iter(mapped)), result
     heading, rows = _rows(p for ch in book["chapters"] for p in ch["paragraphs"])
     if len(rows) < 2:
         return None, {}
     start = heading["id"]
-    titles = dict(headings(book, after=start))
+    titles = dict(headings(book, after=rows[-1]["id"]))
     result = {}
     used = set()
     for p in rows:

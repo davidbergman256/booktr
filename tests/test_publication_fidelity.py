@@ -30,7 +30,7 @@ def _scanned_story(job, config):
     Image.new("RGB", (320, 460), "#b0bece").save(job.source_pdf, format="PDF")
     config.output_dir = str(job.dir)
     Engine(job, api, config).run()
-    assert api.calls == ["OCR", "LANG", "TRANSLATE", "REVIEW"]
+    assert api.calls == ["OCR", "LANG", "TRANSLATE", "REVIEW", "CHECK"]
     return api
 
 
@@ -41,7 +41,7 @@ def test_asset_repair_replays_only_matching_valid_ocr_responses(job, config):
     figure.unlink()
     Engine(job, api, config).run()
     assert figure.read_bytes() == original
-    assert len(api.calls) == 4
+    assert len(api.calls) == 5
     # Even an intact, same-size image from another book must be replaced.
     with Image.open(figure) as img:
         size = img.size
@@ -49,7 +49,7 @@ def test_asset_repair_replays_only_matching_valid_ocr_responses(job, config):
     assert not ingest.artifacts_valid(job)
     Engine(job, api, config).run()
     assert figure.read_bytes() == original
-    assert len(api.calls) == 4
+    assert len(api.calls) == 5
     # Damaged saved output cannot silently replace the printed text.
     saved = next((job.dir / "chunks").glob("visual-*.json"))
     record = json.loads(saved.read_text())
@@ -57,12 +57,12 @@ def test_asset_repair_replays_only_matching_valid_ocr_responses(job, config):
     saved.write_text(json.dumps(record))
     figure.unlink()
     Engine(job, api, config).run()
-    assert api.calls[4:] == ["OCR"]
+    assert api.calls[5:] == ["OCR"]
     assert figure.read_bytes() == original
     # Changing the raster requires fresh OCR even at the same page index.
     Image.new("RGB", (320, 460), "#ff8800").save(job.source_pdf, format="PDF")
     Engine(job, api, config).run()
-    assert api.calls[5:] == ["OCR"]
+    assert api.calls[6:] == ["OCR"]
     assert figure.read_bytes() != original
 
 
@@ -313,3 +313,21 @@ They both went home.
     assert picture.read_bytes() == original
     assert job.read_json("final.json") == texts and job.read_json("patches.json") == patches
     assert actual.read_bytes() == expected
+
+
+@pytest.mark.parametrize("formula", ["F̂(x) + F̂(y)", "FF̂(x) + F̂(y)", "Q̂(x) + Q̂(y)"])
+def test_combining_glyphs_keep_the_exact_number_of_printed_letters(fake_engine, formula):
+    job = fake_engine.job
+    book = segment.build_book([{"index": 1, "blocks": [
+        {"type": "paragraph", "text": "Výpočet pravděpodobnosti."},
+        {"type": "paragraph", "style": "equation", "text": formula},
+    ]}], "Vzorce", "cs")
+    final = source_entries(book)
+    job.write_json("book.json", book)
+    job.write_json("final.json", final)
+    fake_engine.config.output_dir = str(job.dir / "out")
+    out = typeset.run(fake_engine)
+    publication.audit(out, book, final)
+    for wrong in (formula[1:], formula[0] + formula):
+        with pytest.raises(BookTrError, match="Rendered PDF text"):
+            publication.audit(out, book, {**final, "ch01-p002": wrong})

@@ -4,11 +4,12 @@ from types import SimpleNamespace
 
 import pytest
 
-from booktr.engine import typeset
+from booktr.engine import document_ai, typeset
 from booktr.errors import BookTrError
 
 
 def publication_engine(tmp_path, monkeypatch):
+    monkeypatch.setattr(document_ai, "ENABLED", False)
     job_dir = tmp_path / 'job'
     job_dir.mkdir()
     output_dir = tmp_path / 'output'
@@ -59,3 +60,37 @@ def test_successful_publication_replaces_previous_pdf_and_cleans_temporary_file(
     assert typeset.run(engine) == destination
     assert destination.read_bytes() == b'new PDF'
     assert list(destination.parent.iterdir()) == [destination]
+
+
+def test_document_ai_preserves_same_title_and_orphan_report(tmp_path, monkeypatch):
+    engine, original = publication_engine(tmp_path, monkeypatch)
+    monkeypatch.setattr(document_ai, "ENABLED", True)
+    report = original.with_stem(original.stem + " (2)").with_suffix(".kontrola.txt")
+    report.write_text("existing")
+    result = typeset.run(engine)
+    assert result == original.with_stem(original.stem + " (3)")
+    assert original.read_bytes() == b"previous good PDF"
+    assert result.read_bytes() == b"new PDF"
+    assert report.read_text() == "existing"
+
+
+def test_concurrent_publication_preserves_all_files(tmp_path):
+    from concurrent.futures import ThreadPoolExecutor
+    def publish(i):
+        pending = tmp_path / str(i)
+        pending.write_text(str(i))
+        return typeset._publish_unique(pending, tmp_path / "same.pdf")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        paths = list(pool.map(publish, range(8)))
+    assert len(set(paths)) == 8
+    assert [int(p.read_text()) for p in paths] == list(range(8))
+
+
+def test_same_job_reuses_only_an_unchanged_export(tmp_path):
+    pending, previous = tmp_path / "new", tmp_path / "prior.pdf"
+    pending.write_bytes(b"identical")
+    previous.write_bytes(b"identical")
+    assert typeset._publish_unique(pending, previous, previous) == previous
+    previous.write_bytes(b"edited")
+    assert typeset._publish_unique(pending, previous, previous) != previous
+    assert previous.read_bytes() == b"edited"

@@ -24,6 +24,10 @@ class MockApi:
         tag = system.split("]", 1)[0].lstrip("[")
         self.calls.append(tag)
 
+        if tag == "COMPARE":
+            return json.dumps({k: "uncertain" for k in json.loads(user)})
+        if tag == "CHECK":
+            return json.dumps({k: "keep" for k in json.loads(user)})
         if tag == "TRANSLATE":
             paragraphs = _paragraphs_from(user, "PARAGRAPHS_JSON:")
             return json.dumps({k: self.translate(v) for k, v in paragraphs.items()}, ensure_ascii=False)

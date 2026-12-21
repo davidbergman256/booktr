@@ -154,7 +154,7 @@ def chunk_user_prompt(chunk: dict, synopses: dict, book: dict) -> str:
     return chunk_context(chunk, synopses, book) + task + "PARAGRAPHS_JSON:\n" + json.dumps(source, ensure_ascii=False)
 
 
-def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict, depth: int = 0) -> dict:
+def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict, depth: int = 0, *, failed=None) -> dict:
     source = {p["id"]: p["text"] for p in chunk["paragraphs"]}
     immutable = immutable_source_entries(source)
     mutable = {key: text for key, text in source.items() if key not in immutable}
@@ -170,7 +170,7 @@ def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict
         try:
             raw = engine.api.complete(engine.config.model_draft, system, user, json_mode=text_schema(mutable))
         except BookTrError as exc:
-            if exc.code != "truncated" or len(mutable) == 1 or depth >= 4:
+            if exc.code not in ("truncated", "refused") or (failed is None and (len(mutable) == 1 or depth >= 4)):
                 raise
             break
         try:
@@ -191,7 +191,7 @@ def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict
                     log.info("retrying %d malformed entries in %s", len(rejected), chunk["key"])
                     translated.update(translate_chunk(
                         engine, system + "\nRestore all supplied IDs. Preserve original footnote markers exactly. "
-                        "If an entry has no footnote marker, do not add one.", repair, synopses, book, depth+1))
+                        "If an entry has no footnote marker, do not add one.", repair, synopses, book, depth+1, failed=failed))
             validate_text_map(mutable, translated)
             return validate_text_map(source, {**immutable, **translated})
         except (ValueError, TypeError) as exc:
@@ -202,7 +202,10 @@ def translate_chunk(engine, system: str, chunk: dict, synopses: dict, book: dict
         mid = len(chunk["paragraphs"]) // 2
         first = {**chunk, "paragraphs": chunk["paragraphs"][:mid], "context_after": _neighbor_text(chunk["paragraphs"][mid:])}
         second = {**chunk, "paragraphs": chunk["paragraphs"][mid:], "context_before": _neighbor_text(chunk["paragraphs"][:mid], tail=True)}
-        translated = {**translate_chunk(engine, system, first, synopses, book, depth + 1),
-                      **translate_chunk(engine, system, second, synopses, book, depth + 1)}
+        translated = {**translate_chunk(engine, system, first, synopses, book, depth + 1, failed=failed),
+                      **translate_chunk(engine, system, second, synopses, book, depth + 1, failed=failed)}
         return validate_text_map(source, {**immutable, **translated})
+    if failed is not None:
+        failed.update(mutable)
+        return source
     raise BookTrError("validation", f"Translation validation failed for {chunk['key']}: {last_error}")

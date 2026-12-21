@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from ..errors import BookTrError
-from ..paths import safe_filename, speech_cache
+from ..paths import safe_filename, speech_cache, windows_cache_path
 from ..state import has_audio_receipt
 from ..engine.validation import FOOTNOTE_MARKER
 from .chunking import split_text
@@ -223,8 +223,8 @@ def _existing_export(job, destination: Path, fingerprint: str) -> tuple[Path, st
 def _checkpoint_path(directory: Path, chunk: SpeechChunk, uses_context: bool) -> Path:
     def path(previous, following):
         key = {"text": chunk.text, "previous_text": previous, "future_text": following}
-        return directory / (hashlib.sha256(json.dumps(
-            key, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest() + ".wav")
+        digest = hashlib.sha256(json.dumps(key, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
+        return windows_cache_path(directory / (digest + ".wav"))
 
     if uses_context:
         return path(chunk.previous_text, chunk.future_text)
@@ -279,7 +279,8 @@ def _destination(directory, title, identity):
 
 
 class AudiobookService:
-    def __init__(self, job, config, progress_cb=None, pause_event: threading.Event | None = None, *, provider=None, cancel_event=None, output_mode="audio", provider_validated=False):
+    def __init__(self, job, config, progress_cb=None, pause_event: threading.Event | None = None, *, provider=None, cancel_event=None, output_mode="audio", provider_validated=False, credit_check=None):
+        self.credit_check = credit_check
         self.job, self.config = job, config
         self.output_mode = output_mode
         self.progress_cb = progress_cb or (lambda stage, cur, tot: None)
@@ -311,7 +312,7 @@ class AudiobookService:
         directory = Path(self.config.output_path)
         destination = _destination(directory, title, provider.identity)
         provider_fingerprint = hashlib.sha256(json.dumps(provider.identity, sort_keys=True).encode()).hexdigest()
-        checkpoint_dir = speech_cache(self.job.dir) / provider_fingerprint
+        checkpoint_dir = windows_cache_path(speech_cache(self.job.dir) / provider_fingerprint)
         if not checkpoint_dir.is_dir():
             checkpoint_dir = checkpoint_dir.with_name(provider_fingerprint[:32])
         elif getattr(provider, "spoken_pauses", False):
@@ -406,6 +407,11 @@ class AudiobookService:
             if todo:
                 if not self.provider_validated:
                     provider.validate()  # Account/voice validation before paid generation.
+                if self.credit_check and provider.identity.get("provider") == "elevenlabs":
+                    from .balance import read_balance, review
+                    balance = read_balance(provider.client, self.config.elevenlabs_api_key)
+                    self.credit_check(*review(balance, usage))
+                    self._checkpoint_wait()
                 workers = _worker_count(self.config, provider)
                 def narrate(chunk, path):
                     self._checkpoint_wait()

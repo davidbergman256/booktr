@@ -154,6 +154,8 @@ def check_connection(field, key, config, *, transport=None):
                 data = get("https://api.elevenlabs.io/v1/voices/" + quote(voice, safe=""), headers)
                 if data.get("voice_id") != voice:
                     return False, "Připojeno. Vybraný hlas není dostupný."
+                from .audio.balance import read_balance
+                return True, "Hlas je dostupný. " + read_balance(client, key).description()
     except httpx.HTTPStatusError as exc:
         if exc.response.status_code == 429:
             return False, "Služba teď omezuje požadavky. Zkuste to později."

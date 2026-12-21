@@ -17,7 +17,10 @@ OFFLINE_BANNER = "Internet je odpojen. Až bude připojení znovu fungovat, budu
 TIME_LEFT = "Zbývá asi {minutes} min"
 
 STAGE_LABELS = {
+    "prepare_pages": "Připravuji stránky… ({cur} z {tot})",
     "ingest": "Čtu knihu… (strana {cur} z {tot})",
+    "scan_check": "Ověřuji přečtený text podle skenů… ({cur} z {tot})",
+    "compare_scans": "Porovnávám možné opakování stran {cur} a {tot}…",
     "segment": "Připravuji text…",
     "stylesheet": "Připravuji se na překlad… (kapitola {cur} z {tot})",
     "translate": "Překládám a kontroluji… (část {cur} z {tot})",
@@ -43,8 +46,9 @@ ERRORS = {
     "network": "Služba překladu neodpovídá. Zkontrolujte připojení a zkuste to znovu. Hotové části jsou uložené.",
     "model": "Tento účet nemá přístup ke zvolenému modelu. Zkontrolujte názvy modelů a oprávnění v účtu OpenAI.",
     "request": "Služba odmítla požadavek. Zkontrolujte modely a nastavení překladu v souboru config.json.",
+    "refused": "Služba odmítla zpracovat tuto část knihy. Podrobnosti najdete v záznamu.",
     "truncated": "Překlad byl příliš dlouhý. Zkuste to znovu s menšími částmi knihy.",
-    "validation": "Překlad se nepodařilo ověřit. Hotové části jsou uložené. Zkuste prosím pokračovat.",
+    "validation": "Překlad neprošel kontrolou. Hotové části jsou uložené. Pokud se chyba opakuje, otevřete Podrobnosti. Opakování může stát další kredit.",
     "cancelled": "Práci jsme zastavili. Hotové části jsou uložené a můžete pokračovat.",
     "audio_config": "Hlas audioknihy ještě není nastavený.\nZavolejte prosím: {helper_name} {helper_phone}",
     "audio_payment": "Zvolený hlas vyžaduje placený tarif nebo další kredit. Hotové části jsou uložené.\nV Nastavení můžete vybrat jiný hlas. Normální volbou je Google Chirp 3 HD.\nPřípadně zavolejte: {helper_name} {helper_phone}",
@@ -55,9 +59,10 @@ ERRORS = {
     "config": "Program ještě není nastavený.\nPožádejte prosím o pomoc toho, kdo vám program nainstaloval.",
     "bad_pdf": "Tento soubor se nepodařilo přečíst.\nZkuste prosím jiný soubor s knihou.",
     "disk_full": "Na počítači není dost místa.\nSmažte prosím nepotřebné soubory, nebo zavolejte: {helper_name}",
+    "state_locked": "BookTr nemůže uložit průběh práce. Zkontrolujte, zda knihu nezpracovává jiné okno BookTr, a zkuste to znovu.",
     "output_locked": "Kniha je otevřená v jiném programu.\nZavřete ji prosím a zkuste to znovu.",
     "typeset": "Nepodařilo se vytvořit PDF soubor.\nZavolejte prosím: {helper_name} {helper_phone}",
-    "unknown": "Něco se nepovedlo, ale kniha není ztracena.\nZkuste program vypnout a znovu zapnout.",
+    "unknown": "Práce se zastavila. V Podrobnostech najdete informace pro řešení chyby.",
 }
 
 # Akce nabízená u jednotlivých chyb
@@ -65,6 +70,7 @@ ERROR_ACTIONS = {
     "network": RETRY,
     "model": RETRY,
     "request": RETRY,
+    "refused": RETRY,
     "truncated": RETRY,
     "validation": RETRY,
     "cancelled": RETRY,
@@ -77,6 +83,7 @@ ERROR_ACTIONS = {
     "config": RETRY,
     "bad_pdf": PICK_OTHER,
     "disk_full": RETRY,
+    "state_locked": RETRY,
     "output_locked": RETRY,
     "typeset": RETRY,
     "unknown": QUIT,

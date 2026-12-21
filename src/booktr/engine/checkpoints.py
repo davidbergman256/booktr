@@ -23,7 +23,7 @@ def model_settings(config, model: str, *, review=False) -> dict:
     return {"model": model, "reasoning_effort": effort}
 
 
-def cached_call(engine, stage: str, key: str, work, validate=None, normalize=None):
+def cached_call(engine, stage: str, key: str, work, validate=None, normalize=None, *, save_if=None):
     job = engine.job
     if job.has_chunk(stage, key):
         try:
@@ -42,5 +42,6 @@ def cached_call(engine, stage: str, key: str, work, validate=None, normalize=Non
     result = work()
     if validate:
         validate(result)
-    job.save_chunk(stage, key, result)
+    if save_if is None or save_if():
+        job.save_chunk(stage, key, result)
     return result

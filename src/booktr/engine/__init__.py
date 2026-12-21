@@ -51,7 +51,7 @@ class JobContext:
                 return
 
     def run_chunks(self, stage: str, items: list[tuple[str, object]], work, max_workers: int | None = None,
-                   validate=None, normalize=None) -> dict:
+                   validate=None, normalize=None, progress_stage=None) -> dict:
         """Concurrent API-only work, ordered results and durable per-item commits.
 
         PDF page parsing/rendering stays outside this pool; PDFium is not thread
@@ -78,7 +78,9 @@ class JobContext:
             todo.append((key, item))
         total = len(items)
         done = len(results)
-        self.report(stage, done, total)
+        # Multiple passes can share a cache without resetting the same progress label.
+        progress_stage = progress_stage or stage
+        self.report(progress_stage, done, total)
         workers = max_workers if max_workers is not None else getattr(self.config, "translation_workers", MAX_WORKERS)
         if workers == "auto":
             # The live client gates actual requests and can raise concurrency
@@ -90,10 +92,15 @@ class JobContext:
 
         def one(key: str, item: object):
             self.checkpoint_wait()
-            data = work(item)
-            if validate:
-                validate(item, data)
-            self.job.save_chunk(stage, key, data)
+            try:
+                data = work(item)
+                if validate:
+                    validate(item, data)
+                self.job.save_chunk(stage, key, data)
+            except BookTrError as exc:
+                exc.stage = progress_stage
+                exc.chunk = key
+                raise
             return key, data
 
         if todo:
@@ -104,13 +111,17 @@ class JobContext:
                     key, data = future.result()
                     results[key] = data
                     done += 1
-                    self.report(stage, done, total)
+                    self.report(progress_stage, done, total)
             finally:
                 for future in futures:
                     future.cancel()
                 # Running requests finish and checkpoint; queued requests are not
                 # started after a failure. Resuming keeps every completed result.
                 pool.shutdown(wait=True, cancel_futures=True)
+                # A failure can arrive before other paid requests finish saving.
+                saved = total - len(todo) + sum(not f.cancelled() and f.exception() is None for f in futures)
+                if saved > done:
+                    self.report(progress_stage, saved, total)
         return {key: results[key] for key, _ in items}
 
     def save_usage(self, started):
@@ -133,6 +144,14 @@ class Engine(JobContext):
         signature = fingerprint(digest, SCHEMA_VERSION, ingest.EXTRACTION_VERSION, ingest.OCR_SYSTEM,
                                 ingest.SCAN_CHECK, ingest.scans.SURVEY, ingest.scans.LAYOUT,
                                 segment.LANG_SYSTEM, model_settings(self.config, self.config.model_vision))
+        if ingest.ocr_first.ENABLED:
+            signature = fingerprint(signature, "ocr-first-v2-coverage", ingest.ocr_first.ALIGN, ingest.ocr_first.INSPECT)
+            from . import document_ai, line_layout
+            if document_ai.ENABLED:
+                signature = fingerprint(signature, "document-ai-v1", document_ai.VERSION, line_layout.PROMPT, line_layout.VERIFY)
+                if document_ai.STRUCTURE:
+                    from . import structure, evidence_review
+                    signature = fingerprint(signature, "v5.1", structure.OUTLINE, evidence_review.CHECK)
         artifacts = ["pages.json", "book.json", "layout.json", "extraction-report.json"]
         job = self.job
         # A published pre-upgrade book can still be resized offline. Only adopt
@@ -175,7 +194,7 @@ class Engine(JobContext):
             source = source_entries(book)
             draft = validate_text_map(source, self.job.read_json("draft.json"))
             patches = validate_text_map(source, self.job.read_json("patches.json"), partial=True)
-            validate_publication(book, {**draft, **patches})
+            validate_publication(book, {**draft, **patches}, self.job)
             return True
         except (OSError, ValueError, KeyError, TypeError):
             return False
@@ -213,7 +232,7 @@ class Engine(JobContext):
                         return
         self.job.ensure_fingerprint(
             "translation", signature,
-            ["profiles.json", "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json"],
+            ["profiles.json", "stylesheet.md", "chapter-guides.json", "synopses.json", "draft.json", "patches.json", "final.json", "quality.json", "warnings.json"],
             [],  # Per-item keys include their complete input, prompt and model;
                  # retaining them preserves independent paid work across changes.
         )
@@ -226,6 +245,7 @@ class Engine(JobContext):
         started = time.monotonic()
         if hasattr(self.api, "start_job"):
             self.api.start_job()
+        stage = "ingest"
         try:
             self.job.set_progress(status="running")
             self._prepare_extraction(ingest, segment)
@@ -249,6 +269,8 @@ class Engine(JobContext):
                         source_entries(book)
                     except (OSError, ValueError, KeyError, TypeError, AttributeError):
                         complete = False
+                    if complete:
+                        segment.recover_czech_source(self, book)
                 if stage == "translate":
                     complete = complete and self.job.exists("draft.json") and self._reviewed_maps_valid(
                         self.job.read_json("book.json"))
@@ -276,10 +298,11 @@ class Engine(JobContext):
                 raise BookTrError("unknown", "Typesetting produced no output")
             self.job.set_progress(status="done", output=str(output))
             return output
-        except BookTrError:
-            raise
         except Exception as exc:
-            log.exception("engine failed")
-            raise categorize(exc) from exc
+            error = categorize(exc)
+            error.stage = error.stage or stage
+            if error is exc:
+                raise
+            raise error from exc
         finally:
             self.save_usage(started)

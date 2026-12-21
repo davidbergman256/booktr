@@ -5,6 +5,14 @@
 3. V rozbalené složce otevřete **BookTr.exe**. Složku **runtime** nechte vedle programu. Python ani další programy nemusíte instalovat.
 4. V **Nastavení** si zdarma poslechněte hlasy přes **Poslechnout**. Vyberte hlas a klikněte na **Uložit nastavení**.
 
+## Jak si poslat audioknihu v nastavené verzi 5.1.2
+
+V části **Audiokniha** u nahrávky klikněte na **Poslat e-mailem** nebo **Poslat odkaz e-mailem**. Pro soubor uložený jinde použijte **Poslat soubor e-mailem**.
+
+Do 25 MB se soubor přiloží přímo. U větší knihy potvrďte nahrání do Google Cloud. V otevřeném e-mailu vyplňte svou adresu a klikněte na **Odeslat**. Pokud se pošta neotevře, zvolte **Kopírovat odkaz** a vložte ho do zprávy.
+
+Každý s odkazem může knihu stáhnout bez přihlášení po dobu sedmi dnů od vytvoření odkazu. Po vypršení vytvořte ze stejné nahrávky nový odkaz. Tlačítkem **Stáhnout** si kdykoli uložíte kopii do počítače.
+
 ## Jak připojit službu
 
 Na hlavní obrazovce klikněte na **Klíče API**. Stačí klíč služby, kterou chcete použít.
@@ -31,5 +39,19 @@ Klíč vložte do skrytého pole. **Ověřit** načte seznam modelů nebo hlasů
 **Přeložit knihu** vytvoří české PDF. V **Audiokniha** si vyberte hotový překlad nebo vlastní české PDF či TXT. **Odhad ceny** u uložené knihy nic neúčtuje. **Namluvit** spustí placené čtení. Překlad a čtení používají samostatné služby. Text knihy se odesílá příslušné službě. U skenů, ilustrací a složitějších stránek se při překladu posílá do OpenAI také obrázek celé stránky.
 
 Tlačítko **Přehrát** otevře hotovou audioknihu bez dalšího placení. Ponechte soubor `.chapters.json` vedle nahrávky. Po přerušení vyberte stejnou knihu a hlas.
+
+## Když je kniha hotová s upozorněním
+
+Klikněte na **Co zkontrolovat?**. Stejný seznam najdete vedle knihy v souboru s koncovkou `.kontrola.txt`. Čísla stran odpovídají původnímu PDF. Výpustka (…) může označovat nečitelné místo ve skenu.
+
+Pokud první přepis selže, BookTr se pokusí obnovit běžný text z textové vrstvy PDF nebo pomocí rozpoznávání textu ve Windows. Výsledek porovná s obrázkem stránky. V seznamu najdete čísla obnovených stran, abyste mohli zkontrolovat hlavně jména a čísla. Nic dalšího nemusíte instalovat.
+
+Když se nepodaří přečíst stránku, zůstane v knize její obrázek. Pokud selže překlad části textu, uvidíte označené původní znění. Když selže jen následná kontrola, zůstane překlad. Z knih s nepřeloženými částmi nebo původními skeny nelze přímo vytvořit audioknihu.
+
+## Když se práce zastaví
+
+Pokud se chyba opakuje, klikněte na **Podrobnosti** a pak na **Kopírovat podrobnosti**. Zprávu můžete vložit do e-mailu člověku, který vám s programem pomáhá. Zpráva se sama nikam neodesílá. Klíče ani soubory knihy neposílejte.
+
+Po novém spuštění BookTr nabídne poslední rozpracovanou knihu. Zkontrolujte název a zvolte **Pokračovat**. Program využije uložené části. Za nové požadavky na překlad nebo hlas může služba účtovat poplatek.
 
 Aplikace není digitálně podepsaná. Stahujte ji pouze z [oficiální stránky vydání](https://github.com/davidbergman256/booktr/releases/latest). Soubor **Verify.cmd** v rozbalené složce ověří program bez použití klíčů.
