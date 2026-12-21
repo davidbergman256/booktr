@@ -42,7 +42,7 @@ Tlačítko **Přehrát** otevře hotovou audioknihu bez dalšího placení. Pone
 
 ## Když je kniha hotová s upozorněním
 
-Klikněte na **Co zkontrolovat?**. Stejný seznam najdete vedle knihy v souboru s koncovkou `.kontrola.txt`. Čísla stran odpovídají původnímu PDF. Výpustka (…) může označovat nečitelné místo ve skenu.
+Klikněte na **Co zkontrolovat?**. Stejný seznam najdete vedle knihy v souboru s koncovkou `.kontrola.txt`. Do políčka pro číslo stránky v prohlížeči zadejte číslo u **České PDF**. Započítává se i obálka a titulní strana. Číslo u **Původní PDF** použijte jen pro porovnání s originálem. Výpustka (…) může označovat nečitelné místo ve skenu.
 
 Pokud první přepis selže, BookTr se pokusí obnovit běžný text z textové vrstvy PDF nebo pomocí rozpoznávání textu ve Windows. Výsledek porovná s obrázkem stránky. V seznamu najdete čísla obnovených stran, abyste mohli zkontrolovat hlavně jména a čísla. Nic dalšího nemusíte instalovat.
 

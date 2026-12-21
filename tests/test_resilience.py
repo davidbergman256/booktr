@@ -61,8 +61,11 @@ def test_one_failed_entry_reaches_pdf_with_report_and_offline_reprint(job, confi
     with pdfplumber.open(output) as doc:
         text = " ".join(page.extract_text() for page in doc.pages)
         assert ("Vlak odjel" if mode == "review" else "The train") in text
+        page = next(p.page_number for p in doc.pages if
+                    ("Vlak odjel" if mode == "review" else "The train") in p.extract_text())
     report = output.with_suffix(".kontrola.txt").read_text(encoding="utf8")
-    assert "Strany 2 (ch01-p002)" in report and SECOND not in report
+    assert f"České PDF – str. {page}" in report and "Původní PDF – str. 2" in report
+    assert key not in report and SECOND not in report
     assert len(job.read_json("warnings.json")) == 1
     if mode != "review":
         with pytest.raises(BookTrError, match="untranslated"):
@@ -115,7 +118,8 @@ def test_scan_failure_preserves_evidence_in_output(job, config, mode, monkeypatc
     output = Engine(job, api, config).run()
     report = job.read_json("extraction-report.json")
     assert report["uncertain_pages"] == [2]
-    assert "Strana 2" in output.with_suffix(".kontrola.txt").read_text(encoding="utf8")
+    checklist = output.with_suffix(".kontrola.txt").read_text(encoding="utf8")
+    assert "Původní PDF – str. 2" in checklist
     assert ingest.artifacts_valid(job)
     with pdfplumber.open(output) as pdf:
         text = " ".join(p.extract_text() for p in pdf.pages)
@@ -124,6 +128,9 @@ def test_scan_failure_preserves_evidence_in_output(job, config, mode, monkeypatc
             assert report["original_scans"] == {"2": "bad_pdf"}
             assert sum(len(p.images) for p in pdf.pages) == 1
             assert "Strana 2" in text
+            page = next(p.page_number for p in pdf.pages if p.images)
+            assert f"České PDF – str. {page}" in checklist
+            assert "Celá stránka je bez překladu" in checklist
             with pytest.raises(BookTrError, match="untranslated"):
                 load_saved(job)
         else:
@@ -309,3 +316,21 @@ def test_verified_publication_when_every_visual_reading_is_unavailable(job, conf
     with pdfplumber.open(out) as pdf:
         text = " ".join(page.extract_text() for page in pdf.pages)
         assert all(text.count(phrase) == 2 for phrase in ("Cesta vedla", "Vlak odjel", "Les se táhl"))
+
+
+def test_report_points_to_image_in_shorter_book_even_when_label_is_elsewhere(job):
+    from booktr.engine.quality import report
+
+    book = {"cover": {"id": "cover"}, "chapters": [{"id": "ch01", "paragraphs": [
+        {"id": "label", "source_page": 365}, {"id": "text", "source_pages": [7, 8]}]}],
+        "images": [{"role": "facsimile", "id": "scan", "source_page": 365}]}
+    job.write_json("publication.json", {"pages": 291, "image_pages": {"scan": 280},
+                                       "entry_pages": {"label": [279], "text": [5, 6]}})
+    job.write_json("extraction-report.json", {"uncertain_pages": [8, 365],
+                                               "original_scans": {"365": "bad_pdf"}})
+    report(job, book, job.dir / "test.pdf")
+    scan, text = job.read_json("warnings.json")
+    assert scan.startswith("České PDF – str. 280 (dole na stránce 278)")
+    assert "Původní PDF – str. 365" in scan and "279" not in scan
+    assert text.startswith("České PDF – str. 5–6")
+    assert job.read_text("kontrola.txt") == job.read_text("test.kontrola.txt")

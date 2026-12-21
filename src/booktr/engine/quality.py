@@ -164,6 +164,16 @@ def settle(engine, book, source, final, missed, unchecked, keyed):
     })
 
 
+def _page_list(numbers):
+    ranges = []
+    for n in sorted(set(numbers)):
+        if ranges and n == ranges[-1][1] + 1:
+            ranges[-1][1] = n
+        else:
+            ranges.append([n, n])
+    return ", ".join(str(a) if a == b else f"{a}–{b}" for a, b in ranges)
+
+
 def report(job, book, dest):
     """Explain local fallbacks in Czech without exporting any text or provider details."""
     from ..state import atomic_write_text
@@ -172,55 +182,86 @@ def report(job, book, dest):
     scan = job.read_json("extraction-report.json") if job.exists("extraction-report.json") else {}
     proof = job.read_json("quality.json") if job.exists("quality.json") else {}
     pages = locations(book)
-    lines = []
-    if job.exists("publication.json") and job.read_json("publication.json").get("simple"):
+    publication = job.read_json("publication.json") if job.exists("publication.json") else {}
+    entries = publication.get("entry_pages", {})
+    by_source = {}
+    for key, sources in pages.items():
+        for n in sources:
+            by_source.setdefault(n, set()).update(entries.get(key, []))
+    scans = {}
+    for asset in book.get("images", []):
+        page = publication.get("image_pages", {}).get(asset["id"])
+        if page:
+            n = asset["source_page"]
+            by_source.setdefault(n, set()).add(page)
+            if asset.get("role") == "facsimile":
+                scans[n] = [page]
+
+    issues = []
+    # The title and cover are included in the viewer's count. The printed
+    # counter starts over after them (see render_typ).
+    front = int(bool(book.get("cover"))) + int(book.get("layout") != "article")
+
+    def add(targets, sources, reason, *, untranslated=False):
+        where = "České PDF – stranu se nepodařilo určit"
+        if targets:
+            where = f"České PDF – str. {_page_list(targets)}"
+            if front and min(targets) > front:
+                where += f" (dole na stránce {_page_list(n - front for n in targets)})"
+        if sources:
+            where += f"  |  Původní PDF – str. {_page_list(sources)}"
+        order = (not untranslated, min(targets, default=float("inf")))
+        issues.append((order, f"{where}\n{reason}"))
+
+    originals = scan.get("original_scans", {})
+    for n in sorted(set(scan.get("uncertain_pages", [])) | set(map(int, originals))):
+        reader = scan.get("reader_pages", {}).get(str(n), {})
+        if str(n) in originals:
+            add(scans.get(n, []), [n], "Celá stránka je bez překladu. Najdete tu obrázek původní stránky. "
+                "Pro přečtení textu obrázek zvětšete.", untranslated=True)
+            continue
+        if n in scan.get("possible_repeats", []):
+            reason = "Porovnejte text s předchozí stránkou. Část se možná opakuje."
+        elif reader.get("method") == "inventory":
+            details = []
+            if reader.get("restored") or n in scan.get("failed_checks", []):
+                details.append("Zkontrolujte pořadí řádků a odstavců.")
+            if reader.get("detached"):
+                details.append("V textu mohou být poznámky bez odkazu. Ověřte, kam patří.")
+            if reader.get("removed"):
+                details.append("Ověřte, zda na obrázcích něco nechybí.")
+            if reader.get("rejected") or reader.get("failure") or not details:
+                details.append("Přepis je nejistý. Porovnejte hlavně jména a čísla s originálem.")
+            reason = " ".join(details)
+        elif reader.get("rejected_layout") or reader.get("method") == "plain":
+            reason = "Rozvržení stránky je nejisté. Ověřte pořadí textu, obrázky a poznámky."
+        elif scan.get("recovered_pages", {}).get(str(n)):
+            reason = "Text se podařilo obnovit. Porovnejte hlavně jména a čísla s originálem."
+        elif n in scan.get("failed_checks", []):
+            reason = "Přepis se nepodařilo ověřit. Porovnejte text s originálem."
+        else:
+            reason = "Přepis je nejistý. Ověřte podle originálu, zda nějaký text nechybí."
+        if count := scan.get("unreadable_spans_by_page", {}).get(str(n)):
+            reason += f" Hledejte výpustku (…). Počet nečitelných míst je {count}."
+        add(by_source.get(n, []), [n], reason)
+
+    for field, reason in (("originals", "Část textu není přeložená. Hledejte označení „Původní znění“ "
+                           "a porovnejte tento úsek s originálem."),
+                          ("unchecked", "Překlad se nepodařilo ověřit. Porovnejte jeho význam s originálem.")):
+        for key in proof.get(field, []):
+            add(entries.get(key, []), pages.get(key, []), reason, untranslated=field == "originals")
+    lines = [line for _, line in sorted(issues, key=lambda item: item[0])]
+    if publication.get("simple"):
         lines.append("Kniha má zjednodušenou sazbu. Poznámky pod čarou najdete na konci knihy."
                      if book.get("footnotes") else "Kniha má zjednodušenou sazbu.")
-    for n in scan.get("uncertain_pages", []):
-        if str(n) in scan.get("original_scans", {}):
-            reason = "Přepis selhal. V knize je zachována původní stránka jako obrázek."
-        elif (reader := scan.get("reader_pages", {}).get(str(n), {})).get("method") == "inventory":
-            details = []
-            if n in scan.get("failed_checks", []):
-                details.append("Kontrola rozvržení nebyla dostupná. Ponechán původní přepis.")
-            if reader.get("failure"):
-                details.append(f"Google OCR nedostupné ({reader['failure']}). Použit náhradní přepis.")
-            if reader.get("restored"):
-                details.append(f"Obnovené řádky z OCR: {reader['restored']}. Ověřte pořadí.")
-            if reader.get("detached"):
-                details.append(f"Poznámky ponechané v textu bez odkazu: {reader['detached']}.")
-            if reader.get("rejected"):
-                details.append(f"Neověřené opravy, ponechán přepis OCR: {reader['rejected']}.")
-            if reader.get("removed"):
-                details.append("Zkontrolujte výřezy obrázků.")
-            reason = " ".join(details) or "Zkontrolujte přepis podle originálu."
-        elif scan.get("reader_pages", {}).get(str(n), {}).get("rejected_layout"):
-            reason = ("Při rozpoznání rozvržení zřejmě chyběla část textu. Použit celý nezávislý přepis. "
-                      "Zkontrolujte pořadí textu, obrázky a poznámky.")
-        elif scan.get("reader_pages", {}).get(str(n), {}).get("method") == "plain":
-            reason = "Použit samostatný přepis bez kontroly rozvržení. Ověřte text, obrázky a poznámky."
-        elif recovery := scan.get("recovered_pages", {}).get(str(n)):
-            method = ("Text rozpoznaly Windows." if recovery["source"] == "windows"
-                      else "Přepis byl obnoven z textové vrstvy PDF.")
-            reason = f"{method} Zkontrolujte přepis podle originálu."
-        elif n in scan.get("failed_checks", []):
-            reason = "Druhá kontrola selhala. V knize zůstal první přepis."
-        elif n in scan.get("possible_repeats", []):
-            reason = "Možné opakování. Obě stránky zůstaly v knize."
-        else:
-            reason = "Zkontrolujte přepis podle originálu."
-        if count := scan.get("unreadable_spans_by_page", {}).get(str(n)):
-            reason += f" Počet nečitelných míst označených výpustkou (…) je {count}."
-        lines.append(f"Strana {n} – {reason}")
     if job.exists("stylesheet.md") and job.read_text("stylesheet.md") == DEFAULT_STYLE:
         lines.append("Nepodařilo se vytvořit pokyny pro styl. Použity obecné pokyny pro češtinu.")
-    for field, reason in (("originals", "Překlad se nezdařil. Zachováno původní znění."),
-                          ("unchecked", "Kontrola selhala. Zachován překlad před kontrolou.")):
-        for k in proof.get(field, []):
-            where = ", ".join(map(str, pages.get(k, []))) or "?"
-            lines.append(f"Strany {where} ({k}) – {reason}")
     job.write_json("warnings.json", lines)
     if lines:
-        text = "Kontrola knihy – čísla stran odpovídají původnímu PDF.\n\n" + "\n".join(lines) + "\n"
+        text = (f"Co zkontrolovat v knize {dest.name}\n\n"
+                "Otevřete české PDF. Do políčka pro číslo stránky v prohlížeči zadejte číslo "
+                "u „České PDF“. Počítá se i obálka a titulní strana. "
+                "Číslo u „Původní PDF“ slouží jen k porovnání s originálem.\n\n"
+                + "\n\n".join(lines) + "\n")
         job.write_text("kontrola.txt", text)
         atomic_write_text(dest.with_suffix(".kontrola.txt"), text)

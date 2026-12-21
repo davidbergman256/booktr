@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import hashlib
 import unicodedata
+from itertools import accumulate
 from pathlib import Path
 
 from ..errors import BookTrError
@@ -90,17 +91,18 @@ def _check_notes(path, references):
         raise BookTrError("typeset", "Rendered footnote link targets differ from the original")
 
 
-def _matches_reflow(pages, body, notes):
+def _reflow_boundaries(pages, body, notes):
     """Each page prints a slice of the prose followed by a slice of the notes.
 
     A note may span several pages. Track possible cuts at each page boundary
     when the first characters of a note could also belong to the body. The
     total length read determines the note offset from the body offset.
     """
+    history = []
     positions = {0}
     consumed = 0
     for page in pages:
-        following = set()
+        following = {}
         for start in positions:
             note_start = consumed - start
             prefix = 0
@@ -108,20 +110,47 @@ def _matches_reflow(pages, body, notes):
                    and page[prefix] == body[start+prefix]):
                 prefix += 1
             if prefix == len(page):
-                following.add(start + prefix)
+                following[start + prefix] = start
             if note_start < len(notes):
                 # Try only boundaries where the next note character occurs.
                 first = notes[note_start]
                 cut = page.find(first, max(0, len(page) - len(notes) + note_start), prefix+1)
                 while cut >= 0:
                     if notes.startswith(page[cut:], note_start):
-                        following.add(start + cut)
+                        following[start + cut] = start
                     cut = page.find(first, cut+1, prefix+1)
         if not following:
-            return False
+            return None
+        history.append(following)
         positions = following
         consumed += len(page)
-    return consumed == len(body) + len(notes) and len(body) in positions
+    end = len(body)
+    if consumed != end + len(notes) or end not in positions:
+        return None
+    # Follow a complete, verified layout backwards. A greedy split can
+    # mistake the beginning of a footnote for the end of a paragraph.
+    ends = []
+    for previous in reversed(history):
+        ends.append(end)
+        end = previous[end]
+    return ends[::-1]
+
+
+def _entry_pages(entries, ends):
+    """Intersect normalized manuscript spans with physical PDF pages."""
+    result = {}
+    start = index = 0
+    for key, text in entries.items():
+        end = start + len(text)
+        while index < len(ends) and ends[index] <= start:
+            index += 1
+        page = index
+        while page < len(ends) and (ends[page-1] if page else 0) < end:
+            if key and text and (not page or ends[page] > ends[page-1]):
+                result.setdefault(key, []).append(page + 1)
+            page += 1
+        start = end
+    return result
 
 
 def _assets(book):
@@ -191,7 +220,8 @@ def audit(path, book, final, *, directory=None, simple=None):
         except (OSError, ValueError, AttributeError):
             simple = False
 
-    expected, references = [], []
+    expected, references = {}, []
+    image_pages = {}
     note_ids = {note["id"] for note in book.get("footnotes", [])}
     labels = {}
 
@@ -223,7 +253,7 @@ def audit(path, book, final, *, directory=None, simple=None):
             if key in contents:
                 title, target = contents[key]
                 text = title + (folios[target] if target else "")
-            expected.append(NOTE_TOKEN.sub(number, display_text(text)))
+            expected[key] = _characters(NOTE_TOKEN.sub(number, display_text(text)))
         for index in range(len(document)):
             page = document[index]
             try:
@@ -240,6 +270,7 @@ def audit(path, book, final, *, directory=None, simple=None):
                         raise BookTrError("typeset", "Unexpected image in rendered PDF")
                     asset = assets[figures]
                     _check_art(obj, asset, directory or path.parent)
+                    image_pages[asset['id']] = index + 1
                     if not simple and (ident := asset.get("caption_id")):
                         caption = final[ident]
                         numbered = NOTE_TOKEN.sub(lambda m: labels[m[1]], display_text(caption))
@@ -253,24 +284,39 @@ def audit(path, book, final, *, directory=None, simple=None):
         document.close()
     if not pages or figures != len(assets):
         raise BookTrError("typeset", "Rendered illustration count differs from the source")
-    original = _characters("".join(expected))
-    notes = _characters("".join(label + display_text(final[ident]) for ident, label in labels.items()))
+    note_entries = {key: _characters(label + display_text(final[key])) for key, label in labels.items()}
     if references:
         if simple:
-            original += _characters("Poznámky") + notes
+            expected[None] = _characters("Poznámky")
+            expected.update(note_entries)
+            note_entries.clear()
         else:
             _check_notes(path, references)
 
-    def matches():
-        return _matches_reflow(pages, original, notes) if references and not simple else "".join(pages) == original
+    body = "".join(expected.values())
+    notes = "".join(note_entries.values())
 
-    if not matches():
-        if combining:
-            _check_combining_marks(path, combining, pages, offset)
-        if not matches():
-            raise BookTrError("typeset", "Rendered PDF text differs from the reviewed manuscript")
+    def boundaries():
+        if notes:
+            return _reflow_boundaries(pages, body, notes)
+        if "".join(pages) == body:
+            return list(accumulate(map(len, pages)))
+
+    ends = boundaries()
+    if ends is None and combining:
+        _check_combining_marks(path, combining, pages, offset)
+        ends = boundaries()
+    if ends is None:
+        raise BookTrError("typeset", "Rendered PDF text differs from the reviewed manuscript")
+    entry_pages = _entry_pages(expected, ends)
+    if notes:
+        note_ends = [total - end for total, end in zip(accumulate(map(len, pages)), ends)]
+        entry_pages.update(_entry_pages(note_entries, note_ends))
+    if duplicate and "book-title" in entry_pages:
+        entry_pages[duplicate[0]] = entry_pages["book-title"]
     count = sum(map(len, pages))
-    return {"pages": len(pages), "images": figures, "captions": captions, "characters": count,
+    return {"entry_pages": entry_pages, "image_pages": image_pages,
+            "pages": len(pages), "images": figures, "captions": captions, "characters": count,
             "footnotes": len(set(references)), "links": 0 if simple else len(references),
             **({"simple": True} if simple else {})}
 
@@ -287,10 +333,9 @@ def compile_checked(job, book, final, source, pdf, compiler, *, simple=False):
             last = job.read_json("publication.json")
             if (isinstance(last, dict) and last.get("input_sha256") == signature
                     and last.get("pdf_sha256") == _hash(pdf)):
-                if last.get("manuscript_sha256") != manuscript:
-                    # The rendered source, images and checked PDF are identical
-                    # to the previous publication. Register the current text too.
-                    job.write_json("publication.json", {**last, "manuscript_sha256": manuscript})
+                if last.get("manuscript_sha256") != manuscript or "entry_pages" not in last:
+                    checks = audit(pdf, book, final, simple=simple)
+                    job.write_json("publication.json", {**last, **checks, "manuscript_sha256": manuscript})
                 return
         except (ValueError, OSError):
             pass
