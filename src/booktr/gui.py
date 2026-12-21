@@ -10,7 +10,7 @@ import threading
 import time
 from dataclasses import replace
 from pathlib import Path
-from tkinter import StringVar, filedialog, messagebox
+from tkinter import DoubleVar, StringVar, filedialog, messagebox
 
 import customtkinter as ctk
 
@@ -60,9 +60,9 @@ class App(ctk.CTk):
         self.settings_window = None
         # Keep the two Tcl variables alive across dialog closes. Otherwise a
         # worker collecting an old widget cycle can run Variable.__del__ off Tk.
-        self.settings_size = StringVar(master=self)
+        self.settings_size = DoubleVar(master=self)
         self.settings_voice = StringVar(master=self)
-        self.book_size = StringVar(master=self)
+        self.book_size = DoubleVar(master=self)
         self.book_voice = StringVar(master=self)
         self.stop_sample = None
         self.pending_estimates = {}
@@ -153,7 +153,7 @@ class App(ctk.CTk):
             description.pack(fill='x', expand=True, padx=20)
         footer = ctk.CTkFrame(self.frame, fg_color='transparent')
         footer.pack(fill='x', pady=(12, 0))
-        self.label(footer, f'Písmo PDF   ·   {self.config_obj.font_size} bodů', muted=True,
+        self.label(footer, f'Písmo PDF   ·   {self.config_obj.font_size:g} bodů', muted=True,
                    font=(self.font_family, 16)).pack(side='left')
         self.label(footer, f'Hlas   ·   {voice_label(self.config_obj)}', muted=True,
                    font=(self.font_family, 16)).pack(side='right')
@@ -345,7 +345,7 @@ class App(ctk.CTk):
         panel = ctk.CTkFrame(self.frame, fg_color=BG)
         panel.pack(fill='x')
         panel.grid_columnconfigure(0, weight=1)
-        self.book_size.set(str(self.config_obj.font_size))
+        self.book_size.set(self.config_obj.font_size)
         font_picker(self, panel, self.book_size)
         self.label(self.frame, 'Překlad se platí z účtu OpenAI. Jeho zůstatek BookTr nevidí. '
                    'Pokud kredit dojde, hotové části se uloží a po dobití můžete pokračovat.',
@@ -359,7 +359,7 @@ class App(ctk.CTk):
         self.button(footer, 'Zpět', self.show_audio_sources if mode == 'audio' else self.show_start,
                     secondary=True).pack(side='left')
         self.button(footer, 'Spustit překlad', lambda: self.start_job(
-            job, mode, font_size=int(self.book_size.get())), width=220).pack(side='right')
+            job, mode, font_size=round(self.book_size.get(), 1)), width=220).pack(side='right')
 
     def show_progress(self, title):
         self.clear()
@@ -759,7 +759,7 @@ class App(ctk.CTk):
         if progress.get('status') == 'running':
             font_size = font_size or progress.get('book_size')
             voice_mode = voice_mode or progress.get('book_voice')
-        if isinstance(font_size, int) and 12 <= font_size <= 24:
+        if type(font_size) in (int, float) and 10 <= font_size <= 24:
             cfg = replace(cfg, font_size=font_size)
         if voice_mode in ('normal', 'charon', 'advanced', 'flash', 'turbo'):
             cfg = replace(cfg, voice_mode=voice_mode)

@@ -37,7 +37,7 @@ class Config:
     helper_phone: str = ""
     output_dir: str | None = None
     page_format: str = "a4"
-    font_size: int = 14
+    font_size: float = 14
     voice_mode: str = "normal"
     translation_workers: int | str = "auto"
     chunk_words: int = 1200
@@ -62,8 +62,8 @@ class Config:
                 raise ValueError("missing translation model")
             if model.startswith("gpt-6") and ("-sol" in model or "-astra" in model) and getattr(self, effort) in ("none", "minimal"):
                 setattr(self, effort, 'low')
-        if isinstance(self.font_size, bool) or not isinstance(self.font_size, int) or not 12 <= self.font_size <= 24:
-            raise ValueError("font_size must be an integer from 12 to 24")
+        if isinstance(self.font_size, bool) or not isinstance(self.font_size, (int, float)) or not 10 <= self.font_size <= 24:
+            raise ValueError("font_size must be a number from 10 to 24")
         if self.voice_mode not in ("normal", "charon", "turbo", "advanced", "flash"):
             raise ValueError("voice_mode must be normal, turbo, advanced or flash")
         if self.page_format not in ("a4", "a5"):

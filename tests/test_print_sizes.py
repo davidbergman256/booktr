@@ -37,7 +37,7 @@ def _dense_book(seed):
 
 
 @pytest.mark.parametrize("paper", ["a4", "a5"])
-@pytest.mark.parametrize("font", range(12, 25))
+@pytest.mark.parametrize("font", [10, 10.7, 11.3, *range(12, 25)])
 def test_first_note_begins_on_reference_page_and_adjacent_notes_can_flow(fake_engine, paper, font):
     job = fake_engine.job
     cfg = fake_engine.config
@@ -47,6 +47,8 @@ def test_first_note_begins_on_reference_page_and_adjacent_notes_can_flow(fake_en
     job.write_json("final.json", source_entries(book))
     output = typeset.run(fake_engine)
     with pdfplumber.open(output) as pdf:
+        assert any(char["size"] == pytest.approx(font, abs=0.01)
+                   for page in pdf.pages for char in page.chars)
         links = [(index + 1, int(a["note_label"]), a["note_source_page"])
                  for index, page in ingest._note_annotations(pdf).items()
                  for a in page if a.get("note_id")]

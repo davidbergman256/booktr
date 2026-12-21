@@ -65,15 +65,16 @@ def test_reader_can_save_settings_without_touching_provider_keys(app, tmp_path):
     app.update()
     window = app.settings_window
     controls = list(widgets(window))
-    selector = next(w for w in controls if isinstance(w, gui.ctk.CTkSegmentedButton))
-    selector.set('20')
+    selector = next(w for w in controls if isinstance(w, gui.ctk.CTkSlider))
+    assert (selector.cget('from_'), selector.cget('to'), selector.cget('number_of_steps')) == (10, 20, 100)
+    selector.set(10.7)
     advanced = next(w for w in controls if isinstance(w, gui.ctk.CTkRadioButton) and w.cget('value') == 'advanced')
     advanced.invoke()
     save = next(w for w in controls if isinstance(w, gui.ctk.CTkButton) and w.cget('text') == 'Uložit nastavení')
     save.invoke()
-    assert app.config_obj.font_size == 20
+    assert app.config_obj.font_size == 10.7
     assert app.config_obj.voice_mode == 'advanced'
-    assert json.loads((tmp_path / 'preferences.json').read_text())['font_size'] == 20
+    assert json.loads((tmp_path / 'preferences.json').read_text())['font_size'] == 10.7
     assert json.loads((tmp_path / 'config.json').read_text()) == {'openai_api_key': 'test'}
 
 
@@ -513,7 +514,7 @@ def test_repeated_settings_dialogs_reuse_tk_state_and_remove_widget_traces(app):
         assert app.settings_size is size and app.settings_voice is voice
         assert voice.get() == app.config_obj.voice_mode and int(size.get()) == app.config_obj.font_size
         voice.set("turbo")
-        size.set("22")
+        size.set(11.3)
         next(w for w in widgets(app.settings_window) if isinstance(w, gui.ctk.CTkButton)
              and w.cget("text") == "Zpět").invoke()
         app.update()
@@ -726,11 +727,11 @@ def test_book_size_applies_to_one_translation(app, tmp_path, monkeypatch):
         return tmp_path / "Velké písmo.pdf"
     monkeypatch.setattr(gui.Engine, "run", translate)
     app.show_book_options(job, "pdf")
-    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkSegmentedButton)).set("22")
+    next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkSlider)).set(11.3)
     next(w for w in widgets(app.frame) if isinstance(w, gui.ctk.CTkButton)
          and w.cget("text") == "Spustit překlad").invoke()
     _finish_audio(app)
-    assert sizes == [22] and app.config_obj.font_size == 14
+    assert sizes == [11.3] and app.config_obj.font_size == 14
     assert not (tmp_path / "preferences.json").exists()
 
 

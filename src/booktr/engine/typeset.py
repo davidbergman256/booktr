@@ -315,7 +315,7 @@ def run(engine) -> Path:
     preamble_path = Path(__file__).resolve().parent.parent / "assets" / "book.typ"
     preamble = preamble_path.read_text(encoding="utf-8")
     preamble = preamble.replace("{{PAPER}}", "a5" if cfg.page_format == "a5" else "a4")
-    font_size = max(12, min(24, int(getattr(cfg, "font_size", 14))))
+    font_size = max(10, min(24, getattr(cfg, "font_size", 14)))
     preamble = preamble.replace("{{FONT_SIZE}}", str(font_size))
 
     typ_file = job.dir / "book.typ"

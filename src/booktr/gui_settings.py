@@ -32,17 +32,25 @@ def fit_window(window, preferred, minimum):
 def font_picker(app, panel, size):
     ctk.CTkLabel(panel, text='Velikost písma v PDF', font=app.font_button,
                  text_color=INK, anchor='w').grid(row=1, column=0, sticky='ew')
+    controls = ctk.CTkFrame(panel, fg_color='transparent')
+    controls.grid(row=2, column=0, sticky='ew', pady=(8, 10))
+    controls.grid_columnconfigure(0, weight=1)
+    value_label = ctk.CTkLabel(controls, width=80, font=app.font_button, text_color=INK)
+    value_label.grid(row=0, column=1, padx=(10, 0))
     preview = ctk.CTkLabel(panel, text='Příběh začíná na další stránce…',
-                          font=(app.font_family, int(size.get())),
                           text_color=INK, fg_color=PAPER, corner_radius=12,
                           height=58, wraplength=500)
+
     def update_preview(value):
-        preview.configure(font=(app.font_family, int(value)))
-    ctk.CTkSegmentedButton(panel, values=['12', '14', '16', '18', '20', '22', '24'], variable=size,
-                          command=update_preview, font=app.font_body,
-                          fg_color='#e0eae7', unselected_color='#e0eae7', unselected_hover_color='#c5ded6',
-                          text_color=INK, selected_color='#93d7c6', selected_hover_color='#07544e',
-                          height=46).grid(row=2, column=0, sticky='ew', pady=(8, 10))
+        value_label.configure(text=f'{value:.1f} pt')
+        preview.configure(font=(app.font_family, round(value)))
+
+    slider = ctk.CTkSlider(controls, from_=10, to=20, number_of_steps=100, variable=size,
+                           command=update_preview, progress_color=GREEN, button_color=GREEN,
+                           button_hover_color='#07544e', fg_color='#c5ded6', height=30)
+    slider.grid(row=0, column=0, sticky='ew')
+    slider.set(size.get())
+    update_preview(slider.get())
     preview.grid(row=3, column=0, sticky='ew')
 
 
@@ -97,7 +105,7 @@ def show_settings(app, *, after_save=None):
     ctk.CTkLabel(panel, text='Nastavení', font=app.font_head, text_color=INK,
                  anchor='w').grid(row=0, column=0, sticky='ew', pady=(0, 12))
     size = app.settings_size
-    size.set(str(app.config_obj.font_size))
+    size.set(app.config_obj.font_size)
     font_picker(app, panel, size)
     ctk.CTkLabel(panel, text='Hlas audioknihy', font=app.font_button, text_color=INK,
                  anchor='w').grid(row=4, column=0, sticky='ew', pady=(15, 4))
@@ -142,7 +150,7 @@ def show_settings(app, *, after_save=None):
     error = ctk.CTkLabel(panel, text='', text_color='#a23832', font=(app.font_family, 15), wraplength=520)
     def save():
         try:
-            updated = replace(app.config_obj, font_size=int(size.get()), voice_mode=voice.get())
+            updated = replace(app.config_obj, font_size=round(size.get(), 1), voice_mode=voice.get())
             save_preferences(updated)
         except (OSError, ValueError):
             error.grid(row=12, column=0, sticky='ew')
