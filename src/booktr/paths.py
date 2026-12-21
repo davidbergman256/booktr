@@ -56,6 +56,18 @@ def safe_filename(name: str, directory: Path | None = None) -> str:
     return value
 
 
+def windows_cache_path(path: Path) -> Path:
+    """Use Win32 extended paths for internal cache files without changing their keys."""
+    if os.name != "nt":
+        return path
+    absolute = os.path.abspath(path)
+    if absolute.startswith("\\\\?\\") or len(absolute.encode("utf-16-le")) // 2 < 248:
+        return path
+    if absolute.startswith("\\\\"):
+        return Path("\\\\?\\UNC\\" + absolute[2:])
+    return Path("\\\\?\\" + absolute)
+
+
 def speech_cache(job_dir: Path) -> Path:
     """Keep new large WAV checkpoints off roaming Windows profiles."""
     old = job_dir / "audio"

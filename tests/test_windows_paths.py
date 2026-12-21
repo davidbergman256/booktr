@@ -38,3 +38,21 @@ def test_filename_is_portable_and_distinguishes_long_unicode_titles(tmp_path, mo
     assert a != b and a.startswith("Čtení")
     assert len((a + " — audiokniha.chapters.json").encode("utf-8")) <= 255
     assert len((a + " — audiokniha.chapters.json").encode("utf-16-le")) < 255 * 2
+
+
+def test_real_windows_long_wav_can_be_reopened_without_changing_key(tmp_path):
+    import os
+    import pytest
+    from booktr.audio.providers import PcmAudio
+    from booktr.audio.service import SpeechChunk, _checkpoint_path, _write_wav, _wav_info
+
+    if os.name != "nt":
+        pytest.skip("Requires Windows filesystem")
+    directory = tmp_path / ("Čtení" * 16) / ("b" * 70)
+    chunk = SpeechChunk(0, "ch01", "Úvod", "Text.")
+    path = _checkpoint_path(directory, chunk, True)
+    assert len(str(path)) > 260
+    assert path.name == _checkpoint_path(tmp_path, chunk, True).name
+    path.parent.mkdir(parents=True, exist_ok=True)
+    _write_wav(path, PcmAudio(bytes(48000)))
+    assert _wav_info(_checkpoint_path(directory, chunk, True))[0] == (1, 2, 24000)
